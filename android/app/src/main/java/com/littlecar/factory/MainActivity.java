@@ -4,13 +4,13 @@ import android.annotation.SuppressLint;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.webkit.WebResourceErrorCompat;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
@@ -61,7 +61,7 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(
                     @NonNull WebView view,
                     @NonNull WebResourceRequest request,
-                    @NonNull WebResourceError error) {
+                    @NonNull WebResourceErrorCompat error) {
                 // 断网或访问 GitHub Pages 失败时，自动无缝切回内置离线版
                 if (!fellBack && request.isForMainFrame()) {
                     fellBack = true;

@@ -233,7 +233,16 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
   .advCard img { width: 72px; height: 72px; }
 }
 
-/* 大冒险：自由路线小地图与暂停遮罩 */
+/* 大冒险：自由路线小地图、路线节点圆点进度条与暂停遮罩 */
+#advNodes { display: flex; align-items: center; padding: 5px 14px; background: var(--paper); border: 3.5px solid var(--ink); border-radius: 99px; box-shadow: 0 4px 0 var(--ink); }
+.advNode { display: inline-flex; align-items: center; font-size: 14px; font-weight: 900; color: #5b6470; }
+.advNode .dot { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--ink); background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; margin-right: 4px; }
+.advNode.done { color: #227a4d; }
+.advNode.done .dot { background: #52d681; color: #fff; }
+.advNode.now { color: var(--ink); }
+.advNode.now .dot { background: var(--sun); transform: scale(1.14); box-shadow: 0 0 0 4px rgba(249, 181, 43, .45); }
+.advNodeLine { width: 18px; height: 4px; background: #cbd5e1; border-radius: 4px; margin: 0 6px; }
+.advNodeLine.done { background: #52d681; }
 #advRouteBar { font-size: 15px; font-weight: 900; color: #2d5c55; margin: 0 0 8px; padding: 6px 12px; background: #eef7f4; border: 2.5px solid var(--ink); border-radius: 14px; }
 .advLv.picked { background: var(--sun); }
 .advLv .lvCheck { display: inline-block; margin-right: 4px; }

@@ -60,22 +60,38 @@ def upsert_prop(text, key, url, aspect):
     return re.sub(r'(\n\};\s*)$', lambda m: '\n' + line + m.group(1), text, count=1)
 
 
+def upsert_sky(text, key, url):
+    line = f"  {key}: '{url}',"
+    pat = re.compile(rf"^  {key}: 'data:image/jpeg;base64,[^']*',$", re.M)
+    if pat.search(text):
+        return pat.sub(lambda _m: line, text, count=1)
+    return re.sub(r'(export const ART_SKY = \{[\s\S]*?)(\n\};)', lambda m: m.group(1) + '\n' + line + m.group(2), text, count=1)
+
+
 def main():
     text = ART_JS.read_text(encoding='utf-8')
 
-    # 1) 天空：晴天用新效果图（裁掉中间的小蛮腰剪影附近区域），沙漠/雪景裁成同比例
+    # 1) 天空：广州专属 sunny（含广州塔剪影）、南岭/长江专属 hills（青山无广州塔）、沙漠/雪景同比例裁剪
     concept = Image.open(ASSETS / 'adventure-concept.png').convert('RGB')
-    sunny = crop_to_aspect(concept, 424, 0, 424 + 816, 330)  # 816 / 330 ≈ 2.47
+    sunny = crop_to_aspect(concept, 424, 0, 424 + 816, 330)
+    hills_im = Image.open(ASSETS / 'art-sky-hills.png').convert('RGB')
+    # 裁掉边缘留白，按 SKY_ASPECT 居中取青山天空
+    hw = hills_im.width - 80
+    hh = round(hw / SKY_ASPECT)
+    hills = crop_to_aspect(hills_im, 40, hills_im.height - 40 - hh, 40 + hw, hills_im.height - 40)
     sand = Image.open(ASSETS / 'art-sky-sand.png').convert('RGB')
     sand = crop_to_aspect(sand, 0, sand.height - 413, sand.width, sand.height)
     snow = Image.open(ASSETS / 'art-sky-snow.png').convert('RGB')
     snow = crop_to_aspect(snow, 0, snow.height - 413, snow.width, snow.height)
 
-    sky = {'sunny': sky_jpeg_url(sunny), 'sand': sky_jpeg_url(sand), 'snow': sky_jpeg_url(snow)}
+    sky = {
+        'sunny': sky_jpeg_url(sunny),
+        'hills': sky_jpeg_url(hills),
+        'sand': sky_jpeg_url(sand),
+        'snow': sky_jpeg_url(snow),
+    }
     for key, url in sky.items():
-        pat = re.compile(rf"^  {key}: 'data:image/jpeg;base64,[^']*',$", re.M)
-        assert pat.search(text), f'sky key not found: {key}'
-        text = pat.sub(lambda _m, k=key, u=url: f"  {k}: '{u}',", text, count=1)
+        text = upsert_sky(text, key, url)
 
     # 2) 地标与路边全套水彩道具（按真实像素比例写入 aspect，绝不拉伸变形）
     props = {}
@@ -91,6 +107,9 @@ def main():
 
     split_2x2(ASSETS / 'art-extra-1.png', ['windmill', 'lamp', 'arcade', 'pagoda'], 520)
     split_2x2(ASSETS / 'art-extra-2.png', ['sunflower', 'castle', 'cow', 'deer'], 440)
+    split_2x2(ASSETS / 'art-region-1.png', ['palm', 'bamboo', 'tulou', 'willow'], 480)
+    split_2x2(ASSETS / 'art-region-2.png', ['jiangnan', 'bridgeTower', 'poplar', 'courtyard'], 480)
+    split_2x2(ASSETS / 'art-region-3.png', ['silo', 'passGate', 'birch', 'station'], 480)
 
     for k, (url, aspect) in props.items():
         text = upsert_prop(text, k, url, aspect)

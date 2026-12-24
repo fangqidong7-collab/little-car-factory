@@ -1,6 +1,6 @@
 // 每种车的专属场景：路上会遇到只有它最拿手的事
 import * as THREE from 'three';
-import { PAL, cyl, prof } from './kit.js';
+import { PAL, cyl, prof, canvasTex } from './kit.js';
 import { model, flat, storyCard } from './road.js';
 
 // kind: stop = 停下来点大按钮；river = 下水游过去；slalom = 花门弯道
@@ -210,13 +210,21 @@ const LAND = {
   ],
 };
 
-export function addLandmarks(scene, type, goal, edge, avoid, storybook = false) {
-  // 冒险模式：三套沿途地标与小动物全部统一为手绘水彩卡片，按真实宽高比排版不变形
-  const kinds = storybook ? {
-    south: [storyCard('landmark', 26), storyCard('arcade', 9.5), storyCard('cow', 2.5)],
-    north: [storyCard('pagoda', 15), storyCard('sunflower', 3.6), storyCard('pony', 2.6)],
-    snow: [storyCard('castle', 12.5), storyCard('snowHouse', 7.2), storyCard('deer', 2.7)],
-  }[type] : LAND[type]();
+export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null) {
+  // 冒险模式：8 关按地理位置各自配专属水彩地标与小动物（只有广州有广州塔）
+  const REGION_LAND = {
+    gz: () => [storyCard('landmark', 26), storyCard('arcade', 9.5), storyCard('cow', 2.5)],
+    nanling: () => [storyCard('tulou', 10.5), storyCard('bamboo', 10.0), storyCard('cow', 2.5)],
+    yangtze: () => [storyCard('bridgeTower', 22), storyCard('jiangnan', 8.8), storyCard('cow', 2.5)],
+    huabei: () => [storyCard('pagoda', 15.5), storyCard('courtyard', 8.6), storyCard('pony', 2.6)],
+    huanghuai: () => [storyCard('silo', 10.5), storyCard('sunflower', 3.8), storyCard('pony', 2.6)],
+    shanhaiguan: () => [storyCard('passGate', 13.5), storyCard('castle', 12.0), storyCard('deer', 2.7)],
+    dongbei: () => [storyCard('castle', 13.0), storyCard('snowHouse', 7.4), storyCard('deer', 2.7)],
+    forest: () => [storyCard('station', 8.8), storyCard('birch', 10.5), storyCard('deer', 2.7)],
+  };
+  const kinds = storybook
+    ? (REGION_LAND[region] || (type === 'snow' ? REGION_LAND.dongbei : type === 'north' ? REGION_LAND.huabei : REGION_LAND.gz))()
+    : LAND[type]();
   const out = [];
   for (let i = 0, x = 50; x < goal; i++, x += 52) {
     if (avoid(x)) continue;
@@ -232,4 +240,185 @@ export function addLandmarks(scene, type, goal, edge, avoid, storybook = false) 
     }
   }
   return out;
+}
+
+/* ---------- 路上经过的其他可爱小车 ---------- */
+export function makeTrafficCar(kind = 0) {
+  const colors = [0xe88b7a, 0x7cb8d9, 0xf2c96b, 0x8bc49e, 0xd49ac4];
+  const body = colors[kind % colors.length];
+  if (kind % 3 === 1) {
+    // 圆润小巴士
+    return model((b) => {
+      b.box(4.6, 1.9, 2.0, body, 0, 1.45, 0, { r: 0.35, ink: 0.05 });
+      b.box(4.3, 0.75, 2.04, 0xfff8e7, 0, 1.85, 0, { r: 0.14, ink: 0.03, shade: 0 });
+      [-1, 1].forEach((s) => [-1.4, 1.4].forEach((x) => b.cyl('z', 0.48, 0.32, PAL.tire, x, 0.48, s * 0.96, { ink: 0.03 })));
+      [-0.55, 0.55].forEach((z) => {
+        b.ball(0.16, 0xfff1a8, 2.32, 0.95, z, { ink: 0.02, shade: 0 });
+        b.ball(0.15, 0xe85d5d, -2.32, 0.95, z, { ink: 0.02, shade: 0 });
+      });
+    });
+  }
+  if (kind % 3 === 2) {
+    // 小货车
+    return model((b) => {
+      b.box(1.7, 1.5, 1.9, body, 1.35, 1.25, 0, { r: 0.25, ink: 0.05 });
+      b.box(2.7, 1.75, 1.98, 0xf7efe0, -0.9, 1.45, 0, { r: 0.12, ink: 0.05 });
+      b.box(0.12, 0.65, 1.55, 0xd8eef7, 2.2, 1.52, 0, { r: 0.05, ink: 0.02, shade: 0 });
+      [-1, 1].forEach((s) => [-1.35, 1.35].forEach((x) => b.cyl('z', 0.46, 0.32, PAL.tire, x, 0.46, s * 0.95, { ink: 0.03 })));
+    });
+  }
+  // 卡通小轿车
+  return model((b) => {
+    b.prof([[-1.85, 0.42], [-1.85, 1.12, 0.3], [1.85, 1.12, 0.3], [1.85, 0.42]], 1.9, body, 0, { bevel: 0.14 });
+    b.prof([[-1.15, 1.05], [-0.82, 1.88, 0.3], [0.65, 1.88, 0.3], [1.05, 1.05]], 1.62, 0xfff8eb, 0, { bevel: 0.12 });
+    [-1, 1].forEach((s) => {
+      [-1.12, 1.12].forEach((x) => b.cyl('z', 0.42, 0.3, PAL.tire, x, 0.42, s * 0.92, { ink: 0.03 }));
+      b.ball(0.14, 0xfff1a8, 1.86, 0.85, s * 0.62, { ink: 0.02, shade: 0 });
+      b.ball(0.13, 0xe85d5d, -1.86, 0.85, s * 0.62, { ink: 0.02, shade: 0 });
+    });
+  });
+}
+
+/* ---------- 公路设施：高速龙门架、红绿灯、收费站、立交桥、隧道 ---------- */
+export function addRoadStructures(scene, lv, edge, avoid) {
+  const list = lv.theme.structures || ['gantry', 'trafficLight', 'overpass', 'toll'];
+  const W = edge - 0.8;
+  const anims = [];
+
+  const signFace = (text, bg = '#2e8b57', fg = '#ffffff') => {
+    const tex = canvasTex(768, 160, (c) => {
+      c.fillStyle = bg;
+      c.fillRect(0, 0, 768, 160);
+      c.strokeStyle = fg;
+      c.lineWidth = 10;
+      c.strokeRect(10, 10, 748, 140);
+      c.fillStyle = fg;
+      c.font = '900 72px "Yuanti SC", "PingFang SC", sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(text, 384, 84);
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 2.3), new THREE.MeshBasicMaterial({ map: tex }));
+    m.rotation.y = -Math.PI / 2;
+    return m;
+  };
+
+  // 均匀分布在整条路的 4 个安全位置（避开专属场景和中段事件）
+  const anchors = [0.11, 0.36, 0.58, 0.86].map((k) => Math.round(lv.road.goal * k));
+  list.forEach((kind, idx) => {
+    let x = anchors[idx % anchors.length];
+    if (avoid(x)) x += 44;
+    if (avoid(x) || x >= lv.road.goal - 50) return;
+
+    if (kind === 'gantry') {
+      // 高速龙门架 + 绿色高速指路牌
+      const g = model((b) => {
+        [-1, 1].forEach((s) => b.cyl('y', 0.28, 8.6, 0xd8dee6, 0, 4.3, s * W, { ink: 0.04 }));
+        b.box(0.45, 0.45, W * 2 + 0.6, 0xd8dee6, 0, 8.3, 0, { ink: 0.04 });
+      });
+      const board = signFace(`${lv.place}高速  ↑`);
+      board.position.set(-0.26, 7.9, 0);
+      g.add(board);
+      g.position.x = x;
+      scene.add(g);
+    } else if (kind === 'trafficLight') {
+      // 红绿灯路口 + 斑马线（车开近自动由红变绿）
+      const g = new THREE.Group();
+      for (let i = -3; i <= 3; i++) {
+        const stripe = flat(2.6, 0.9, 0xfffaf0, 0.01);
+        stripe.position.set(0, 0.01, i * 1.9);
+        g.add(stripe);
+      }
+      g.add(model((b) => {
+        b.cyl('y', 0.22, 8.2, 0x7b8694, 0, 4.1, W, { ink: 0.04 });
+        b.box(0.32, 0.32, W * 1.6, 0x7b8694, 0, 7.8, W * 0.22, { ink: 0.04 });
+        b.box(0.55, 1.4, 3.0, 0x3b3d47, 0, 7.6, 0, { r: 0.12, ink: 0.04 });
+      }));
+      const redMat = new THREE.MeshBasicMaterial({ color: 0xff5a5f });
+      const grnMat = new THREE.MeshBasicMaterial({ color: 0x2f5e42 });
+      const mkBulb = (mat, z) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), mat);
+        m.position.set(-0.32, 7.6, z);
+        g.add(m);
+      };
+      mkBulb(redMat, -0.85);
+      mkBulb(new THREE.MeshBasicMaterial({ color: 0x6e5f28 }), 0);
+      mkBulb(grnMat, 0.85);
+      g.position.x = x;
+      scene.add(g);
+      anims.push((dt, cx) => {
+        const green = cx > x - 48;
+        redMat.color.setHex(green ? 0x662e30 : 0xff5a5f);
+        grnMat.color.setHex(green ? 0x52e07c : 0x2f5e42);
+      });
+    } else if (kind === 'toll') {
+      // 高速收费站（ETC 顶棚 + 抬杆，车靠近自动抬杆放行）
+      const g = model((b) => {
+        [-1, 1].forEach((s) => {
+          b.box(2.4, 4.2, 1.6, 0xfff4dd, 0, 2.1, s * (W - 0.3), { r: 0.15, ink: 0.05 });
+          b.box(1.5, 1.2, 1.7, 0xb8e0f5, 0, 2.5, s * (W - 0.3), { r: 0.06, ink: 0.03, shade: 0 });
+          b.cyl('y', 0.28, 7.6, 0xdbe3ec, 0, 3.8, s * (W + 0.6), { ink: 0.04 });
+        });
+        b.box(4.2, 1.5, W * 2 + 3.2, 0x4d9de0, 0, 7.8, 0, { r: 0.2, ink: 0.06 });
+        b.box(4.35, 0.32, W * 2 + 3.3, 0xffd166, 0, 7.25, 0, { ink: 0.03, shade: 0 });
+      });
+      const board = signFace(`${lv.place}收费站  ETC`, '#2b6cb0', '#fff8e7');
+      board.position.set(-2.16, 7.85, 0);
+      g.add(board);
+      // 抬杆（挂在右侧柱子上）
+      const pivot = new THREE.Group();
+      pivot.position.set(-0.6, 1.25, W - 1.2);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, W * 1.6), new THREE.MeshBasicMaterial({ color: 0xff6b6b }));
+      bar.position.z = -W * 0.8;
+      pivot.add(bar);
+      g.add(pivot);
+      g.position.x = x;
+      scene.add(g);
+      anims.push((dt, cx) => {
+        const open = cx > x - 34;
+        const target = open ? -1.35 : 0;
+        pivot.rotation.x += (target - pivot.rotation.x) * Math.min(1, dt * 6);
+      });
+    } else if (kind === 'overpass') {
+      // 跨线立交桥（上方桥面有小车缓缓开过）
+      const g = model((b) => {
+        [-1, 1].forEach((s) => {
+          b.box(2.2, 9.2, 1.8, 0xd8cfc2, 0, 4.6, s * (W + 1.6), { r: 0.14, ink: 0.05 });
+        });
+        b.box(7.6, 1.2, 74, 0xe8dfd1, 0, 9.2, 0, { r: 0.12, ink: 0.06 });
+        [-1, 1].forEach((s) => b.box(0.45, 1.1, 74, 0xf7efe0, s * 3.6, 10.2, 0, { r: 0.06, ink: 0.04 }));
+      });
+      const bridgeCar = makeTrafficCar(idx + 1);
+      bridgeCar.rotation.y = Math.PI / 2;
+      bridgeCar.position.set(0, 9.8, -28);
+      g.add(bridgeCar);
+      g.position.x = x;
+      scene.add(g);
+      anims.push((dt) => {
+        bridgeCar.position.z += dt * 11;
+        if (bridgeCar.position.z > 34) bridgeCar.position.z = -34;
+      });
+    } else if (kind === 'tunnel') {
+      // 山体隧道（拱形洞口 + 洞内暖黄顶灯 + 两侧青山岩壁）
+      const len = 34;
+      const g = model((b) => {
+        // 两侧山坡岩壁
+        [-1, 1].forEach((s) => {
+          b.box(len, 10.5, 11, 0x8ea885, 0, 5.2, s * (W + 5.2), { r: 0.8, ink: 0.06 });
+          b.box(len + 1.2, 7.6, 1.2, 0xc9bfb0, 0, 3.8, s * (W - 0.1), { ink: 0.05 });
+        });
+        // 顶部山丘与拱顶
+        b.box(len + 1.4, 4.2, W * 2 + 12, 0x7f9c78, 0, 10.2, 0, { r: 1.0, ink: 0.06 });
+        b.box(len + 1.6, 1.1, W * 2 + 1.2, 0xd8cfc0, 0, 7.8, 0, { ink: 0.05 });
+        // 洞内暖黄顶灯
+        for (let lx = -12; lx <= 12; lx += 8) {
+          b.box(1.8, 0.2, 0.8, 0xffe89e, lx, 7.15, 0, { ink: 0, shade: 0 });
+        }
+      });
+      g.position.x = x;
+      scene.add(g);
+    }
+  });
+
+  return (dt, carX) => { for (const fn of anims) fn(dt, carX); };
 }

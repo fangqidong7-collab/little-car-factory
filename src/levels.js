@@ -158,6 +158,7 @@ export const LEVELS = [
       event: { at: 1150, type: 'hold', label: '稳住', prompt: '一阵大风来啦！快点“稳住”！', line: 'adv_l1_ev', taps: 3, doneLine: 'adv_l1_ev_ok' },
     },
     theme: {
+      region: 'gz', skyArt: 'sunny', structures: ['gantry', 'trafficLight', 'overpass', 'toll'],
       sceneryType: 'south', sky: 0x8fd0f8, skyTop: '#4aa3e8', skyBot: '#d9f2ff', sunColor: '#fff6c2', fogNear: 80, fogFar: 210,
       ground: 0x76cc66, shoulder: 0xf4dfa6, road: 0x626b78, line: 0xf8fbff,
       hillA: 0x8ebad4, hillB: 0xa6cde3, leafA: 0x66c466, leafB: 0x86d973, pine: 0x4fb37c,
@@ -186,6 +187,7 @@ export const LEVELS = [
       event: { at: 1180, type: 'slow', label: '慢行', prompt: '前面是盘山发卡弯！点“慢行”慢慢转！', line: 'adv_rain_ev', taps: 2, doneLine: 'adv_rain_ev_ok' },
     },
     theme: {
+      region: 'nanling', skyArt: 'hills', structures: ['gantry', 'tunnel', 'overpass', 'tunnel'],
       sceneryType: 'south', sky: 0xb7d8eb, skyTop: '#6cb2db', skyBot: '#e8f5fc', sunColor: '#fff9d6', fogNear: 42, fogFar: 135,
       ground: 0x75c77e, shoulder: 0xe3e8d3, road: 0x5e6975, line: 0xfff6cf,
       hillA: 0x8ab8bf, hillB: 0xa3cbd1, leafA: 0x58bd76, leafB: 0x77d18c, pine: 0x46a67c,
@@ -214,6 +216,7 @@ export const LEVELS = [
       event: { at: 1200, type: 'tighten', label: '加固', prompt: '冰雹敲得种子箱晃啦！快点“加固”！', line: 'adv_hail_ev', taps: 3, doneLine: 'adv_hail_ev_ok' },
     },
     theme: {
+      region: 'yangtze', skyArt: 'hills', structures: ['gantry', 'toll', 'overpass', 'trafficLight'],
       sceneryType: 'south', sky: 0xa3c7e6, skyTop: '#619bd1', skyBot: '#e0f0fc', sunColor: '#fff7d1', fogNear: 68, fogFar: 185,
       ground: 0x7ec97a, shoulder: 0xe8e4cf, road: 0x626c7a, line: 0xf8fbff,
       hillA: 0x89a9cc, hillB: 0xa2bddb, leafA: 0x63bf72, leafB: 0x82d487, pine: 0x4da67b,
@@ -242,6 +245,7 @@ export const LEVELS = [
       event: { at: 1250, type: 'blow', label: '吹一吹', prompt: '鼻子堵住啦！快点“吹一吹”！', line: 'adv_l2_ev', taps: 3, doneLine: 'adv_l2_ev_ok' },
     },
     theme: {
+      region: 'huabei', skyArt: 'sand', structures: ['gantry', 'trafficLight', 'toll', 'overpass'],
       sceneryType: 'north', sky: 0xf5d493, skyTop: '#e6ae5c', skyBot: '#fff0c9', sunColor: '#fff7c4', fogNear: 52, fogFar: 155,
       ground: 0xe8c97b, shoulder: 0xf5e0a8, road: 0x7c7468, line: 0xfff7df,
       hillA: 0xdcb472, hillB: 0xe8c487, leafA: 0xbac25b, leafB: 0xcfd470, pine: 0x8ead63,
@@ -270,6 +274,7 @@ export const LEVELS = [
       event: { at: 1280, type: 'hold', label: '稳住', prompt: '转转在远处跳舞！停在安全港湾点“稳住”！', line: 'adv_tornado_ev', taps: 3, doneLine: 'adv_tornado_ev_ok' },
     },
     theme: {
+      region: 'huanghuai', skyArt: 'sand', structures: ['gantry', 'overpass', 'toll', 'trafficLight'],
       sceneryType: 'north', sky: 0xc9bce3, skyTop: '#8f82c4', skyBot: '#f0ebfc', sunColor: '#fff6cc', fogNear: 64, fogFar: 175,
       ground: 0xe3cf86, shoulder: 0xf5e4b0, road: 0x6f6c7a, line: 0xfff9e6,
       hillA: 0xb2a5cc, hillB: 0xc6badb, leafA: 0xc2b859, leafB: 0xd6cb72, pine: 0x8aa36b,
@@ -298,6 +303,7 @@ export const LEVELS = [
       event: { at: 1300, type: 'warm', label: '暖风', prompt: '车窗起冰花啦！快点“暖风”吹一吹！', line: 'adv_ice_ev', taps: 2, doneLine: 'adv_ice_ev_ok' },
     },
     theme: {
+      region: 'shanhaiguan', skyArt: 'snow', structures: ['gantry', 'toll', 'tunnel', 'overpass'],
       sceneryType: 'snow', sky: 0xc7e6fa, skyTop: '#7cc2ed', skyBot: '#eef8ff', sunColor: '#fffbe0', fogNear: 68, fogFar: 185,
       ground: 0xe6f3fc, shoulder: 0xd0e7f7, road: 0x7d9eb8, line: 0xffffff,
       hillA: 0xa9cde6, hillB: 0xc0ddf0, leafA: 0xe8f6ff, leafB: 0xd9efff, pine: 0x5bb098,
@@ -326,6 +332,7 @@ export const LEVELS = [
       event: { at: 1350, type: 'plow', label: '推雪', prompt: '大雪堆挡路啦！快点“推雪”！', line: 'adv_l3_ev', taps: 3, doneLine: 'adv_l3_ev_ok' },
     },
     theme: {
+      region: 'dongbei', skyArt: 'snow', structures: ['gantry', 'trafficLight', 'overpass', 'toll'],
       sceneryType: 'snow', sky: 0xd6ebfa, skyTop: '#8ec8f0', skyBot: '#f5fbff', sunColor: '#fffbe0', fogNear: 72, fogFar: 195,
       ground: 0xf0f7fc, shoulder: 0xddebf5, road: 0x8e9eb0, line: 0xffffff,
       hillA: 0xbcd4e8, hillB: 0xcfe1f0, leafA: 0xf2f9ff, leafB: 0xe3f1fc, pine: 0x5cb38c,
@@ -355,6 +362,7 @@ export const LEVELS = [
       event: { at: 1400, type: 'slow', label: '慢行让行', prompt: '小狍子过马路啦！点“慢行让行”等它过去！', line: 'adv_forest_ev', taps: 2, doneLine: 'adv_forest_ev_ok' },
     },
     theme: {
+      region: 'forest', skyArt: 'snow', structures: ['gantry', 'tunnel', 'overpass', 'tunnel'],
       sceneryType: 'snow', sky: 0x94bae0, skyTop: '#5386c4', skyBot: '#ffe7c4', sunColor: '#ffe89e', fogNear: 70, fogFar: 195,
       ground: 0xebf3fa, shoulder: 0xdae8f5, road: 0x7c8ca1, line: 0xfff0bd,
       hillA: 0x8da9c9, hillB: 0xa4bdd9, leafA: 0xedf5fc, leafB: 0xdcebf7, pine: 0x4b997d,

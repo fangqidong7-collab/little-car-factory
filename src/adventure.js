@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing } from './road.js';
 import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from './levels.js';
-import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks } from './specials.js';
+import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures, makeTrafficCar } from './specials.js';
 import { PAL, setStorybookStyle } from './kit.js';
 import { say, hush, sfx, bgm, setMuted, isMuted } from './audio.js';
 
@@ -195,11 +195,27 @@ export class Adventure {
     $('#advPick').hidden = phase !== 'pick';
     $('#advGarage').hidden = phase !== 'garage';
     $('#advHud').hidden = phase !== 'run';
+    $('#advNodes').hidden = phase === 'pick';
     $('#advPause').hidden = phase !== 'run';
     if (phase !== 'run') { this.paused = false; $('#advPauseBox').hidden = true; }
     $('#advEv').hidden = true;
     $('#advDone').hidden = phase !== 'done';
     $('#advBubble').hidden = phase === 'pick' || phase === 'done';
+  }
+
+  renderNodes(doneCurrent = false) {
+    const el = $('#advNodes');
+    if (!el) return;
+    const list = this.route.length ? this.route : [this.levelIdx];
+    const pos = Math.max(0, Math.min(this.routePos, list.length - 1));
+    const parts = [];
+    list.forEach((lvIdx, i) => {
+      const done = i < pos || (doneCurrent && i === pos);
+      const now = !doneCurrent && i === pos;
+      if (i > 0) parts.push(`<span class="advNodeLine${i <= pos ? ' done' : ''}"></span>`);
+      parts.push(`<span class="advNode${done ? ' done' : now ? ' now' : ''}"><i class="dot">${done ? '✓' : i + 1}</i><span>${LEVELS[lvIdx].place}</span></span>`);
+    });
+    el.innerHTML = parts.join('');
   }
 
   bubble(text) {
@@ -361,6 +377,7 @@ export class Adventure {
     this.buildPreviewRoad(lv);
     this.attachCar(this.carIdx, []);
     this.ui('garage');
+    this.renderNodes(false);
     $('#advGo').hidden = true;
     $('#advWeatherTag').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.title}`;
     this.renderRound();
@@ -440,6 +457,7 @@ export class Adventure {
   startRoad() {
     const lv = LEVELS[this.levelIdx];
     this.ui('run');
+    this.renderNodes(false);
     this.sayDriver('adv_go');
     this.bubble('点哪条车道，车车就开到哪条车道！');
 
@@ -516,7 +534,22 @@ export class Adventure {
       this.road.scene.add(z.group);
       return z;
     });
-    addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, LANE * 1.5 + 2.2, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24), true);
+    const edge = LANE * 1.5 + 2.2;
+    const avoidAll = (x) => this.inZone(x, sp.kind === 'river' ? 24 : 28) || Math.abs(x - lv.road.event.at) < 42;
+    addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24), true, lv.theme.region);
+    this.updateStructures = addRoadStructures(this.road.scene, lv, edge, avoidAll);
+
+    // 路上经过的其他可爱小车（同向慢车 + 对向来车，只在旁道行驶，绝不撞伤小司机）
+    this.traffic = [0, 1, 2].map((i) => {
+      const m = makeTrafficCar(i);
+      const dir = i === 1 ? -1 : 1; // 2 辆同向慢车 + 1 辆对向来车
+      if (dir < 0) m.rotation.y = Math.PI;
+      const lane = i === 0 ? 0 : i === 1 ? 2 : 0;
+      const x = 95 + i * 75;
+      m.position.set(x, 0, laneZ(lane));
+      this.road.scene.add(m);
+      return { m, dir, lane, x, speed: dir > 0 ? lv.road.speed * 0.62 : lv.road.speed * 0.55 };
+    });
   }
 
   inZone(x, pad = 0) {
@@ -717,6 +750,7 @@ export class Adventure {
     this.persist();
 
     this.ui('done');
+    this.renderNodes(true);
     sfx.badge();
     this.sayDriver('adv_done');
     $('#advDoneBadge').textContent = `🏅 ${lv.badge}`;
@@ -836,6 +870,25 @@ export class Adventure {
 
     if (this.phase === 'run') {
       this.updateZones(dt);
+      if (this.updateStructures) this.updateStructures(dt, this.x);
+      // 更新路上经过的其他小车：避开主角车道与专属场景
+      if (this.traffic) {
+        for (const tc of this.traffic) {
+          tc.x += tc.dir * tc.speed * dt;
+          if (tc.x < this.x - 32 || tc.x > this.x + 150) {
+            tc.x = this.x + 95 + Math.random() * 55;
+            const choices = [0, 1, 2].filter((l) => l !== this.lane);
+            tc.lane = choices[Math.floor(Math.random() * choices.length)];
+          }
+          // 如果主角临时变道靠近，旁车温柔避让到旁边的车道
+          if (tc.lane === this.lane && Math.abs(tc.x - this.x) < 26) {
+            tc.lane = this.lane === 1 ? (tc.dir > 0 ? 0 : 2) : 1;
+          }
+          tc.m.position.x = tc.x;
+          tc.m.position.z += (laneZ(tc.lane) - tc.m.position.z) * Math.min(1, dt * 6);
+          tc.m.visible = !this.inZone(tc.x, 18) && Math.abs(tc.x - lv.road.event.at) > 26 && tc.x < lv.road.goal - 20;
+        }
+      }
       if (!this.eventState.active && this.time > this.bubbleUntil) $('#advBubble').hidden = true;
     }
     for (let i = this.puffs.length - 1; i >= 0; i--) {

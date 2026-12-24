@@ -172,7 +172,7 @@ export function buildRoadScene({
   follow.add(shade);
 
   if (storybook) {
-    const skyKey = th.sceneryType === 'snow' ? 'snow' : th.sceneryType === 'north' ? 'sand' : 'sunny';
+    const skyKey = th.skyArt || (th.sceneryType === 'snow' ? 'snow' : th.sceneryType === 'north' ? 'sand' : 'hills');
     const skyPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 210),
       new THREE.MeshBasicMaterial({ map: imgTex(ART_SKY[skyKey]), fog: false, depthWrite: false }),
@@ -279,12 +279,22 @@ export function buildRoadScene({
   };
   let tree, pine, windmill, decor, houses, lamp;
   if (storybook) {
-    const snow = th.sceneryType === 'snow';
-    tree = snow ? card('snowPine', 7.2) : card('tree', 6.8);
-    pine = snow ? card('snowPine', 8.0) : card('pine', 7.6);
-    decor = snow ? card('snowman', 3.4) : card('postbox', 3.4);
-    houses = snow ? [card('snowHouse', 6.8), card('snowHouse', 6.2), card('snowHouse', 7.0)]
-      : [card('house', 7.4), card('bakery', 6.2), card('house', 6.8)];
+    // 8 关因地制宜：每一站的路边树、房子和小景都贴合当地风貌
+    const REGION_PROPS = {
+      gz: { tree: ['palm', 8.2], pine: ['tree', 7.2], decor: ['postbox', 3.4], houses: [['arcade', 8.4], ['bakery', 6.4], ['house', 7.2]] },
+      nanling: { tree: ['bamboo', 8.0], pine: ['pine', 7.8], decor: ['postbox', 3.2], houses: [['tulou', 7.8], ['house', 6.8], ['tulou', 7.2]] },
+      yangtze: { tree: ['willow', 7.6], pine: ['tree', 7.0], decor: ['postbox', 3.3], houses: [['jiangnan', 7.4], ['bakery', 6.2], ['jiangnan', 7.0]] },
+      huabei: { tree: ['poplar', 9.2], pine: ['tree', 6.8], decor: ['sunflower', 3.2], houses: [['courtyard', 7.2], ['house', 6.6], ['courtyard', 6.8]] },
+      huanghuai: { tree: ['poplar', 8.6], pine: ['tree', 7.0], decor: ['sunflower', 3.5], houses: [['silo', 7.4], ['house', 6.6], ['bakery', 6.2]] },
+      shanhaiguan: { tree: ['snowPine', 7.6], pine: ['birch', 8.0], decor: ['snowman', 3.4], houses: [['snowHouse', 6.8], ['courtyard', 6.8], ['snowHouse', 6.4]] },
+      dongbei: { tree: ['snowPine', 7.8], pine: ['snowPine', 8.4], decor: ['snowman', 3.6], houses: [['snowHouse', 7.2], ['snowHouse', 6.5], ['snowHouse', 7.0]] },
+      forest: { tree: ['birch', 8.6], pine: ['snowPine', 8.4], decor: ['snowman', 3.2], houses: [['station', 6.8], ['snowHouse', 6.4], ['station', 7.0]] },
+    };
+    const rp = REGION_PROPS[th.region] || (th.sceneryType === 'snow' ? REGION_PROPS.dongbei : REGION_PROPS.gz);
+    tree = card(...rp.tree);
+    pine = card(...rp.pine);
+    decor = card(...rp.decor);
+    houses = rp.houses.map(([k, h]) => card(k, h));
     windmill = card('windmill', 11.5);
     lamp = card('lamp', 5.8);
   } else {

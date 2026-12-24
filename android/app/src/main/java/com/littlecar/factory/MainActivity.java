@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -14,7 +15,11 @@ import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
 public class MainActivity extends AppCompatActivity {
+    private static final String ONLINE_URL = "https://fangqidong7-collab.github.io/little-car-factory/";
+    private static final String OFFLINE_URL = "https://appassets.androidplatform.net/assets/index.html";
+
     private WebView webView;
+    private boolean fellBack = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -46,11 +51,26 @@ public class MainActivity extends AppCompatActivity {
             public WebResourceResponse shouldInterceptRequest(
                     @NonNull WebView view,
                     @NonNull WebResourceRequest request) {
-                return assetLoader.shouldInterceptRequest(request.getUrl());
+                if ("appassets.androidplatform.net".equals(request.getUrl().getHost())) {
+                    return assetLoader.shouldInterceptRequest(request.getUrl());
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
+            public void onReceivedError(
+                    @NonNull WebView view,
+                    @NonNull WebResourceRequest request,
+                    @NonNull WebResourceError error) {
+                // 断网或访问 GitHub Pages 失败时，自动无缝切回内置离线版
+                if (!fellBack && request.isForMainFrame()) {
+                    fellBack = true;
+                    view.loadUrl(OFFLINE_URL);
+                }
             }
         });
 
-        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+        webView.loadUrl(ONLINE_URL);
     }
 
     @Override

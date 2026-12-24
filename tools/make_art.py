@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""把水彩效果图处理成游戏素材，写入 src/art.js。
+
+规则（防止变形）：
+- 天空贴图必须和 road.js 里天空平面的宽高比一致（SKY_ASPECT = 520 / 210），
+  只裁剪、不拉伸。
+- 道具（地标卡片）的宽高比由真实像素计算后写入 aspect，road.js 按它排版。
+
+用法：python3 tools/make_art.py
+"""
+import base64
+import io
+import re
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = Path('/Users/dongf/.cursor/projects/Users-dongf-Projects-little-car-factory/assets')
+ART_JS = ROOT / 'src' / 'art.js'
+
+SKY_ASPECT = 520 / 210          # road.js 里 PlaneGeometry(520, 210)
+SKY_W = 1024
+SKY_H = round(SKY_W / SKY_ASPECT)  # 414
+
+
+def crop_to_aspect(im, x0, y0, x1, y1):
+    """在给定矩形内裁剪，并对齐到天空比例（只裁，不缩放比例）。"""
+    im = im.crop((x0, y0, x1, y1))
+    return im.resize((SKY_W, SKY_H), Image.LANCZOS)
+
+
+def sky_jpeg_url(im):
+    buf = io.BytesIO()
+    im.convert('RGB').save(buf, 'JPEG', quality=88)
+    return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
+def prop_webp(im, target_h=480):
+    """白底抠图（从四角洪水填充，保留主体白色），裁边，返回 (url, aspect)。"""
+    im = im.convert('RGBA')
+    w, h = im.size
+    for seed in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]:
+        ImageDraw.floodfill(im, seed, (0, 0, 0, 0), thresh=24)
+    bbox = im.getchannel('A').getbbox()
+    im = im.crop(bbox)
+    tw = round(im.width * target_h / im.height)
+    im = im.resize((tw, target_h), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, 'WEBP', quality=90, method=6)
+    url = 'data:image/webp;base64,' + base64.b64encode(buf.getvalue()).decode()
+    return url, round(im.width / im.height, 3)
+
+
+def upsert_prop(text, key, url, aspect):
+    line = f"  {key}: {{ url: '{url}', aspect: {aspect} }},"
+    pat = re.compile(rf'^  {key}: \{{.*?\}},$', re.M)
+    if pat.search(text):
+        return pat.sub(lambda _m: line, text, count=1)
+    return re.sub(r'(\n\};\s*)$', lambda m: '\n' + line + m.group(1), text, count=1)
+
+
+def main():
+    text = ART_JS.read_text(encoding='utf-8')
+
+    # 1) 天空：晴天用新效果图（裁掉中间的小蛮腰剪影附近区域），沙漠/雪景裁成同比例
+    concept = Image.open(ASSETS / 'adventure-concept.png').convert('RGB')
+    sunny = crop_to_aspect(concept, 424, 0, 424 + 816, 330)  # 816 / 330 ≈ 2.47
+    sand = Image.open(ASSETS / 'art-sky-sand.png').convert('RGB')
+    sand = crop_to_aspect(sand, 0, sand.height - 413, sand.width, sand.height)
+    snow = Image.open(ASSETS / 'art-sky-snow.png').convert('RGB')
+    snow = crop_to_aspect(snow, 0, snow.height - 413, snow.width, snow.height)
+
+    sky = {'sunny': sky_jpeg_url(sunny), 'sand': sky_jpeg_url(sand), 'snow': sky_jpeg_url(snow)}
+    for key, url in sky.items():
+        pat = re.compile(rf"^  {key}: 'data:image/jpeg;base64,[^']*',$", re.M)
+        assert pat.search(text), f'sky key not found: {key}'
+        text = pat.sub(lambda _m, k=key, u=url: f"  {k}: '{u}',", text, count=1)
+
+    # 2) 地标与路边全套水彩道具（按真实像素比例写入 aspect，绝不拉伸变形）
+    props = {}
+    props['landmark'] = prop_webp(Image.open(ASSETS / 'guangzhou-landmark.png'), 720)
+    props['pony'] = prop_webp(Image.open(ASSETS / 'art-pony.png'), 420)
+
+    def split_2x2(path, keys, target_h=480):
+        sheet = Image.open(path)
+        hw, hh = sheet.width // 2, sheet.height // 2
+        boxes = [(0, 0, hw, hh), (hw, 0, sheet.width, hh), (0, hh, hw, sheet.height), (hw, hh, sheet.width, sheet.height)]
+        for k, b in zip(keys, boxes):
+            props[k] = prop_webp(sheet.crop(b), target_h)
+
+    split_2x2(ASSETS / 'art-extra-1.png', ['windmill', 'lamp', 'arcade', 'pagoda'], 520)
+    split_2x2(ASSETS / 'art-extra-2.png', ['sunflower', 'castle', 'cow', 'deer'], 440)
+
+    for k, (url, aspect) in props.items():
+        text = upsert_prop(text, k, url, aspect)
+
+    ART_JS.write_text(text, encoding='utf-8')
+    print('sky sizes:', SKY_W, 'x', SKY_H, 'ratio', round(SKY_W / SKY_H, 3), 'target', round(SKY_ASPECT, 3))
+    print('props:', {k: v[1] for k, v in props.items()})
+
+
+if __name__ == '__main__':
+    main()

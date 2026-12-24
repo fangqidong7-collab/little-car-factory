@@ -1,0 +1,101 @@
+// 配音（提前录好的 mp3）+ 现场合成的小音效
+let voice = null;
+let ctx = null;
+let muted = false;
+export const talk = { who: null, on: false };
+
+export function setMuted(v) {
+  muted = !!v;
+  if (muted) { hush(); bgm.stop(); }
+}
+export const isMuted = () => muted;
+
+export function say(id, { who = null, then = null } = {}) {
+  if (voice) { voice.onended = null; voice.pause(); }
+  if (muted) { talk.on = false; then?.(); return; }
+  const a = new Audio(`audio/${id}.mp3`);
+  voice = a;
+  const stop = () => { if (voice === a) talk.on = false; };
+  a.onplaying = () => { if (voice === a) { talk.on = true; talk.who = who; } };
+  a.onended = () => { stop(); if (voice === a) then?.(); };
+  a.onerror = stop;
+  talk.on = false;
+  a.play().catch(stop); // 浏览器要求先点一下页面才允许出声
+}
+
+export function hush() {
+  if (voice) { voice.onended = null; voice.pause(); }
+  talk.on = false;
+}
+
+function tone(freq, to, dur, { type = 'sine', vol = 0.2, delay = 0 } = {}) {
+  if (muted) return;
+  ctx ||= new AudioContext();
+  if (ctx.state === 'suspended') ctx.resume();
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+export const sfx = {
+  pop: () => tone(420, 900, 0.12),
+  click: () => { tone(900, 300, 0.07, { type: 'triangle' }); tone(300, 160, 0.09, { type: 'square', vol: 0.05, delay: 0.03 }); },
+  whoosh: () => tone(200, 1100, 0.35, { type: 'triangle', vol: 0.12 }),
+  ding: () => [660, 880, 1320].forEach((f, i) => tone(f, f, 0.35, { delay: i * 0.09, vol: 0.14 })),
+  nope: () => tone(300, 170, 0.25, { type: 'triangle' }),
+  honk: () => [0, 0.28].forEach((d) => [311, 392].forEach((f) => tone(f, f, 0.22, { type: 'sawtooth', vol: 0.07, delay: d }))),
+  splash: () => tone(240 + Math.random() * 140, 120, 0.1, { type: 'triangle', vol: 0.1 }),
+  wind: () => tone(320, 520, 0.14, { type: 'sine', vol: 0.08 }),
+  boost: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, f * 1.1, 0.16, { delay: i * 0.05, vol: 0.12 })),
+  snow: () => tone(180, 90, 0.18, { type: 'triangle', vol: 0.14 }),
+  gust: () => tone(260, 440, 0.28, { type: 'sine', vol: 0.09 }),
+  badge: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.28, { delay: i * 0.08, vol: 0.14 })),
+};
+
+// 欢快的儿童木琴循环背景音乐（WebAudio 合成，离线可用）
+const MELODY = [
+  523, 659, 784, 659, 880, 784, 659, 523,
+  587, 659, 784, 880, 784, 0, 659, 0,
+  523, 659, 784, 1046, 880, 784, 659, 587,
+  659, 523, 587, 659, 523, 0, 0, 0,
+  698, 0, 698, 880, 1046, 880, 698, 0,
+  659, 0, 659, 784, 1046, 784, 659, 0,
+  587, 659, 698, 784, 880, 784, 698, 587,
+  784, 880, 988, 0, 1046, 0, 0, 0,
+];
+const BASS = [
+  262, 0, 196, 0, 220, 0, 196, 0, 294, 0, 196, 0, 262, 0, 196, 0,
+  262, 0, 196, 0, 220, 0, 196, 0, 294, 0, 196, 0, 262, 0, 196, 0,
+  175, 0, 262, 0, 175, 0, 262, 0, 262, 0, 196, 0, 262, 0, 196, 0,
+  294, 0, 220, 0, 294, 0, 220, 0, 196, 0, 247, 0, 262, 0, 196, 0,
+];
+let bgmTimer = null;
+let bgmStep = 0;
+
+export const bgm = {
+  start() {
+    if (muted || bgmTimer) return;
+    bgmStep = 0;
+    const tick = () => {
+      if (muted) { this.stop(); return; }
+      const n = MELODY[bgmStep % MELODY.length];
+      const b = BASS[bgmStep % BASS.length];
+      if (n) tone(n, n, 0.18, { type: 'triangle', vol: 0.055 });
+      if (b) tone(b, b, 0.24, { type: 'sine', vol: 0.04 });
+      bgmStep++;
+    };
+    tick();
+    bgmTimer = setInterval(tick, 240);
+  },
+  stop() {
+    if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+  },
+};

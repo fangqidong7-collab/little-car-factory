@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>车车工厂</title>
+  <link rel="stylesheet" href="src/style.css" />
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="head">
+    <h1 id="name"></h1>
+    <p id="intro"></p>
+  </header>
+  <div id="chips"></div>
+
+  <div id="game" hidden>
+    <button id="askAgain" class="round" aria-label="再说一遍"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="line" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/></svg></button>
+    <b id="ask"></b>
+    <div id="stars"></div>
+  </div>
+
+  <nav class="tools">
+    <button data-act="open"><svg viewBox="0 0 24 24"><path d="M9.5 9.5h5v5h-5z"/><path class="line" d="M7 7 3 3m0 3.5V3h3.5M17 7l4-4m-3.5 0H21v3.5M7 17l-4 4m0-3.5V21h3.5M17 17l4 4m0-3.5V21h-3.5"/></svg><span>拆开</span></button>
+    <button data-act="build"><svg viewBox="0 0 24 24"><path d="M21 6.5a5.5 5.5 0 0 1-7.4 5.1L6.8 18.4a2 2 0 0 1-2.9-2.9l6.9-6.8A5.5 5.5 0 0 1 17.6 2l-3 3 .7 3 3 .7z"/></svg><span>拼装</span></button>
+    <button data-act="play" class="hot"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-13h-7z"/></svg><span></span></button>
+    <button data-act="race"><svg viewBox="0 0 24 24"><path class="line" d="M5 4v16M5 5h12l-2 4 2 4H5"/></svg><span>赛跑</span></button>
+    <button data-act="adv"><svg viewBox="0 0 24 24"><path class="line" d="M12 3a7 7 0 0 0-7 7c0 5 7 11 7 11s7-6 7-11a7 7 0 0 0-7-7z"/><circle cx="12" cy="10" r="2.2"/></svg><span>大冒险</span></button>
+    <button data-act="spin"><svg viewBox="0 0 24 24"><path class="line" d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4.5h-4.5"/></svg><span>转一转</span></button>
+    <button data-act="game"><svg viewBox="0 0 24 24"><circle class="line" cx="10" cy="10" r="6.5"/><path class="line" d="m15 15 6 6"/></svg><span>找一找</span></button>
+  </nav>
+
+  <div id="buildUI" class="subbar" hidden>
+    <div id="buildTray" class="barBtns"></div>
+    <button data-exit="1" class="exit">退出拼装</button>
+  </div>
+
+  <div id="raceUI" hidden>
+    <div id="hud">
+      <div id="track"><div id="racers"></div></div>
+      <div id="score"><i class="star on"></i><b id="starCount">0</b></div>
+    </div>
+    <div id="count" hidden></div>
+    <div id="pick" hidden>
+      <h2>你想开哪一辆？</h2>
+      <div id="pickGrid"></div>
+    </div>
+    <div id="raceResult" hidden>
+      <div id="medal"></div>
+      <h2 id="raceRank"></h2>
+      <p id="raceStars"></p>
+      <div class="row">
+        <button id="raceAgain">再跑一次</button>
+        <button id="racePick">换一辆</button>
+        <button id="raceQuit">回工厂</button>
+      </div>
+    </div>
+    <button id="raceExit" aria-label="退出">×</button>
+  </div>
+
+  <div id="advUI" hidden>
+    <div id="advTopBar">
+      <div id="advHud" hidden>
+        <b id="advLvName"></b>
+        <span class="advScore"><i class="star on"></i><b id="advStarText">0</b></span>
+      </div>
+      <div class="advTopBtns">
+        <button id="advPause" class="advMini" aria-label="暂停" hidden>⏸</button>
+        <button id="advDexBtn" class="advMini">道具图鉴</button>
+        <button id="advMute" class="advMini" aria-label="静音">🔊</button>
+        <button id="advExit" class="advMini" aria-label="退出">×</button>
+      </div>
+    </div>
+
+    <div id="advBubble" hidden></div>
+
+    <div id="advPick" hidden>
+      <div class="advPickHead">
+        <h2 id="advPickTitle">恰恰的天气大冒险：选一辆车吧！</h2>
+        <label class="advNameWrap">小司机：<input id="advName" type="text" maxlength="8" placeholder="留空叫小司机" /></label>
+      </div>
+      <div id="advRouteBar"></div>
+      <div id="advLevels"></div>
+      <div id="advCarGrid"></div>
+    </div>
+
+    <div id="advGarage" hidden>
+      <div id="advWeatherTag"></div>
+      <div id="advCards"></div>
+      <button id="advGo" hidden>装好了，出发！</button>
+    </div>
+
+    <div id="advEv" hidden>
+      <button id="advEvBtn">稳住</button>
+    </div>
+
+    <div id="advDone" hidden>
+      <div id="advDoneBadge"></div>
+      <h2 id="advDoneTitle"></h2>
+      <div id="advDoneStars"></div>
+      <p id="advDoneTip"></p>
+      <div class="row">
+        <button id="advNext">下一关</button>
+        <button id="advAgain">再玩一次</button>
+        <button id="advPickCar">换辆车</button>
+        <button id="advDoneDex">道具图鉴</button>
+        <button id="advQuit">回工厂</button>
+      </div>
+    </div>
+
+    <div id="advPauseBox" hidden>
+      <div class="box">
+        <h2>休息一下</h2>
+        <div class="row">
+          <button id="advResume">继续开</button>
+          <button id="advRestart">重玩本站</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="advDex" hidden>
+      <div class="advDexBox">
+        <button id="advDexClose" aria-label="关闭">×</button>
+        <h2>道具图鉴</h2>
+        <p id="advDexInfo"></p>
+        <div id="advDexGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="power" hidden>
+    <button data-ev="0"><svg viewBox="0 0 24 24"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>油车</button>
+    <button data-ev="1"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-13h-7z"/></svg>电车</button>
+  </div>
+
+  <aside id="card" hidden>
+    <button id="close" aria-label="关闭">×</button>
+    <h2 id="pname"></h2>
+    <p id="pdesc"></p>
+    <div class="fact"><b>小知识</b><p id="pfact"></p></div>
+    <div class="row">
+      <button id="again">再听一遍</button>
+      <button id="more">听小知识</button>
+    </div>
+  </aside>
+
+  <footer class="garage"></footer>
+
+  <div id="cover">
+    <button id="start"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+    <h1>车车工厂</h1>
+  </div>
+
+  <script>
+    // 启动失败时把原因写在屏幕上，学习机没有控制台，拍张照就能排查
+    window.addEventListener('error', function (e) {
+      if (window.__ready || document.getElementById('bootErr')) return;
+      var d = document.createElement('pre');
+      d.id = 'bootErr';
+      d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;margin:0;padding:12px;background:#fff;color:#b00;font-size:16px;white-space:pre-wrap';
+      d.textContent = '启动失败：' + (e.message || '文件加载失败') + '\n' + navigator.userAgent;
+      document.body.appendChild(d);
+    }, true);
+  </script>
+  <script src="dist/app.js"></script>
+  <script>window.__ready = !document.getElementById('bootErr');</script>
+</body>
+</html>

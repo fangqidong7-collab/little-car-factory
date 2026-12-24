@@ -1,0 +1,25 @@
+{
+  "name": "little-car-factory",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --target=chrome70 --outfile=dist/app.js --minify",
+    "apk": "npm run build && rm -rf android/app/src/main/assets && mkdir -p android/app/src/main/assets/dist android/app/src/main/assets/src && cp index.html android/app/src/main/assets/ && cp dist/app.js android/app/src/main/assets/dist/ && cp src/style.css android/app/src/main/assets/src/ && cp -r audio android/app/src/main/assets/ && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ANDROID_SDK_ROOT=/opt/homebrew/share/android-commandlinetools android/gradlew -p android assembleRelease && cp android/app/build/outputs/apk/release/app-release.apk dist/little-car-factory.apk",
+    "watch": "esbuild src/main.js --bundle --format=iife --outfile=dist/app.js --watch",
+    "voice": "esbuild src/data.js --bundle --format=esm --outfile=tools/data.tmp.mjs --log-level=error && node -e \"import('./tools/data.tmp.mjs').then(m=>require('fs').writeFileSync('tools/lines.json',JSON.stringify(m.LINES)))\" && .venv/bin/python tools/voice.py",
+    "check": "node tools/shot.mjs",
+    "check:games": "node tools/race.mjs",
+    "web": "npm run build && python3 tools/build-web.py",
+    "web:serve": "python3 -m http.server 8080 --directory web"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0"
+  },
+  "private": "true"
+}

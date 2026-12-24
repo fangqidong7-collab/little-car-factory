@@ -1,0 +1,49 @@
+// 把游戏整理成可直接部署到静态网站的 web/ 文件夹（只用 Node，云端也能跑）。由 npm run build 调用
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const web = path.join(root, 'web');
+const from = (p) => path.join(root, p);
+const to = (p) => path.join(web, p);
+
+fs.rmSync(web, { recursive: true, force: true });
+for (const d of ['src', 'dist', 'audio']) fs.mkdirSync(to(d), { recursive: true });
+const voices = fs.readdirSync(from('audio')).filter((f) => f.endsWith('.mp3')).sort();
+const files = ['src/style.css', 'dist/app.js', ...voices.map((f) => `audio/${f}`)];
+for (const f of files) fs.copyFileSync(from(f), to(f));
+
+// 每次内容变化，文件地址跟着变，学习机不会一直用旧缓存
+const digest = createHash('sha256');
+for (const f of ['index.html', ...files]) digest.update(path.basename(f)).update(fs.readFileSync(from(f)));
+const version = digest.digest('hex').slice(0, 10);
+
+let html = fs.readFileSync(from('index.html'), 'utf8');
+for (const [a, b] of [
+  ['src/style.css"', `src/style.css?v=${version}"`],
+  ['dist/app.js"', `dist/app.js?v=${version}"`],
+  ['</head>', '  <link rel="manifest" href="manifest.webmanifest" />\n  <link rel="icon" href="icon-192.png" />\n</head>'],
+  ['</body>', "  <script>if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function () {});</script>\n</body>"],
+]) {
+  if (html.split(a).length !== 2) throw new Error(`index.html 里应该正好有一处：${a}`);
+  html = html.replace(a, () => b);
+}
+fs.writeFileSync(to('index.html'), html);
+
+for (const s of [192, 512]) fs.copyFileSync(from(`tools/icon-${s}.png`), to(`icon-${s}.png`));
+fs.writeFileSync(to('manifest.webmanifest'), JSON.stringify({
+  name: '车车工厂', short_name: '车车工厂', lang: 'zh-CN',
+  start_url: './index.html', scope: './', display: 'fullscreen', orientation: 'landscape',
+  background_color: '#b6dbf5', theme_color: '#b6dbf5',
+  icons: [192, 512].map((s) => ({ src: `icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png' })),
+}, null, 2));
+
+const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=${version}`];
+const sw = fs.readFileSync(from('tools/sw.template.js'), 'utf8')
+  .replace('__VERSION__', () => JSON.stringify(version))
+  .replace('__CORE__', () => JSON.stringify(core))
+  .replace('__VOICES__', () => JSON.stringify(voices.map((f) => `./audio/${f}`)));
+fs.writeFileSync(to('sw.js'), sw);
+console.log(`web/ 版本 ${version}，语音 ${voices.length} 条`);

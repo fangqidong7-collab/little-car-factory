@@ -7,9 +7,4 @@ tools/games-shots
 web
 tools/story-shots
 tools/adv-shots
-android/.gradle
-android/build
-android/app/build
-android/app/src/main/assets
-android/local.properties
 .DS_Store

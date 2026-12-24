@@ -103,20 +103,32 @@ for (const [car, lv] of runs) {
       let t = 0;
       let tap = 0;
       let specials = 0;
+      let asks = 0;
+      let crash = 0;
+      let wrongPass = 0;
+      const wantAsks = [6, 7, 6, 6, 6, 6, 6, 6][lv];
       const seen = new Set();
       while (a.phase === 'run' && t < 400) {
         a.frame(1 / 30);
         t += 1 / 30;
+        // 红绿灯、收费站：每题先故意答错一次，再答对
+        if (a.ask && !a.ask.wait && (tap += 1 / 30) > 0.8) {
+          tap = 0;
+          if (!a.ask.tried) { a.ask.tried = true; const g = a.ask; document.querySelector('#advAskCards button[data-ok=""]').click(); if (a.ask !== g || a.ask.wait || a.ask.gate.open) wrongPass++; }
+          else { asks++; document.querySelector('#advAskCards button[data-ok="1"]').click(); a.ask.tried = false; }
+        }
+        if (a.gates.some((g) => !g.open && a.x > g.x)) wrongPass++;
+        crash = Math.max(crash, a.traffic.cars.filter((c) => c.on && c.hitAt < 0.04).length ? ++crash : crash);
         if (a.eventState?.active) {
           if (!seen.has(a.eventState)) { seen.add(a.eventState); if (!a.eventState.zone) need = a.eventState.need; }
           if ((tap += 1 / 30) > 0.8) { tap = 0; a.tapEvent(); }
         }
       }
       specials = a.zones.filter((z) => z.done).length;
-      return { done: a.phase === 'done' && specials === 2, sec: Math.round(t), stars: a.stars, specials, need, skill: a.carMeta.skill.id };
+      return { done: a.phase === 'done' && specials === 2 && asks === wantAsks && !wrongPass, asks, crash, wrongPass, sec: Math.round(t), stars: a.stars, specials, need, skill: a.carMeta.skill.id };
     }, { car, lv });
     if (ok.done) passedRuns++;
-    console.log(`车${car} 关${lv + 1}: ${ok.sec} 秒, 专属场景 ${ok.specials}/2, 星 ${ok.stars}, ${ok.done ? 'OK' : 'FAIL'}`);
+    console.log(`车${car} 关${lv + 1}: ${ok.sec} 秒, 专属场景 ${ok.specials}/2, 星 ${ok.stars}, 答题 ${ok.asks}, 碰车 ${ok.crash}, 闯关 ${ok.wrongPass}, ${ok.done ? 'OK' : 'FAIL'}`);
     if (lv === 6 && ok.skill === 'strong' && ok.need === 1) skillChecks.strong = true;
     if (lv === 3 && ok.skill === 'clean' && ok.need === 1) skillChecks.clean = true;
     if (lv === 6 && ok.skill === 'steady' && ok.need === 3) skillChecks.normal = true;
@@ -150,7 +162,7 @@ const drift = await page.evaluate(() => {
   const belt = a.rig.belts[0].mesh.instanceMatrix.array.slice();
   const roller = a.rig.rollers[0].g.rotation.z;
   let z = 0; let yaw = 0;
-  while (a.x < a.zones[0].at - 40) { a.frame(1 / 60); z = Math.max(z, Math.abs(a.z)); yaw = Math.max(yaw, Math.abs(a.rig.root.rotation.y)); }
+  while (a.x < a.gates[0].x - 70) { a.frame(1 / 60); z = Math.max(z, Math.abs(a.z)); yaw = Math.max(yaw, Math.abs(a.rig.root.rotation.y)); }
   return { z, yaw, belt: a.rig.belts[0].mesh.instanceMatrix.array.some((v, i) => Math.abs(v - belt[i]) > 0.01), roller: a.rig.rollers[0].g.rotation.z !== roller };
 });
 console.log('不操作时偏移:', drift.z, '转角:', drift.yaw, '履带动:', drift.belt, '履带轮动:', drift.roller, drift.z === 0 && drift.yaw === 0 && drift.belt && drift.roller ? 'OK' : 'FAIL');

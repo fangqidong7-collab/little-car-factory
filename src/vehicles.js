@@ -90,24 +90,13 @@ function roofGear(b, x, y, w) {
 function bumper(r, x, y, w, h, dir, plate, color = CHROME) {
   const b = r.part('bumper', dir, [x, y, 0]);
   b.add(deform(rbox(0.3, h, w, 0.09), (v) => { v.x -= v.z * v.z * 0.07; }), color, { at: [x, y, 0] });
-  const lips = b.decal(r.face.lips, Math.min(w * 0.66, h * 3.6), h * 0.96, [x + 0.17, y + 0.01, w * 0.03]);
-  // 让嘴巴贴着弧形保险杠
-  const g = new THREE.PlaneGeometry(Math.min(w * 0.66, h * 3.6), h * 0.96, 12, 1).rotateY(PI / 2);
-  deformPlane(g, (v) => { v.x -= v.z * v.z * 0.07; });
-  g.translate(0.175, 0.01, w * 0.03);
-  lips.geometry = g;
+  b.fitDecal(r.face.lips, Math.min(w * 0.66, h * 3.6), h * 0.96, [x + 0.17, y + 0.01, w * 0.03]);
   if (plate) {
     b.box(0.06, 0.28, 0.54, C.yellow, x + 0.05, y - 0.05, -w * 0.4, { r: 0.03, ink: 0.02 });
     b.decal(plateTex(plate), 0.54, 0.28, [x + 0.1, y - 0.05, -w * 0.4]);
   }
   return b;
 }
-function deformPlane(g, fn) {
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); fn(v); p.setXYZ(i, v.x, v.y, v.z); }
-}
-
 function cabWindows(b, x, y, z, w, h, lid) {
   const t = windowTex(css(lid));
   b.decal(t, w, h, [x, y, z], 'left');
@@ -240,7 +229,7 @@ function excavator() {
   c.box(1.6, 0.14, 1.72, C.orange, 0.38, 3.5, 0.62, { r: 0.07 });
   c.cyl('y', 0.12, 0.2, C.amber, 0.1, 3.66, 0.9, { shade: 0 });
   c.decal(r.face.eyes, 1.5, 0.92, [1.2, 2.9, 0.62], 'front', 0.24);
-  c.decal(r.face.lips, 1.05, 0.44, [1.335, 1.98, 0.62], 'front');
+  c.fitDecal(r.face.lips, 1.05, 0.44, [1.335, 1.98, 0.62]);
   c.decal(windowTex(css(C.yellow)), 1.0, 1.05, [0.35, 2.75, 1.425], 'left');
   c.decal(textTex('挖挖', { color: '#fff', size: 170 }), 0.95, 0.42, [0.4, 1.95, 1.425], 'left');
 
@@ -625,7 +614,7 @@ function loader() {
   c.box(2.0, 0.18, 2.2, C.yellow, -0.12, 3.8, 0, { r: 0.08 });
   roofGear(c, 0.55, 3.9, 2.0);
   c.decal(r.face.eyes, 1.78, 1.05, [0.8, 3.12, 0], 'front', 0.2);
-  c.decal(r.face.lips, 1.15, 0.46, [0.915, 2.2, 0]);
+  c.fitDecal(r.face.lips, 1.15, 0.46, [0.915, 2.2, 0]);
   cabWindows(c, -0.1, 3.05, 0.985, 1.1, 1.1, C.purple);
   c.decal(textTex('铲铲'), 1.1, 0.48, [-0.05, 2.1, 0.99], 'left');
   mirrors(c, 0.95, 3.05, 1.3, C.yellow);
@@ -680,7 +669,7 @@ function dozer() {
   both((s) => b.box(2.4, 0.26, 0.2, C.yellow, 1.55, 0.75, s * 1.8, { r: 0.06 }));
   b.prof([[2.75, 0.1, 0.05], [2.5, 0.75, 0.5], [2.72, 1.55, 0.1], [2.95, 1.55, 0.05], [2.78, 0.8, 0.5], [3.05, 0.1, 0.03]], 4.0, C.yellow);
   b.box(0.12, 0.2, 4.0, CHROME, 3.0, 0.14, 0, { r: 0.03 });
-  b.decal(r.face.lips, 2.5, 0.72, [2.885, 0.86, 0], 'front');
+  b.fitDecal(r.face.lips, 2.5, 0.72, [2.885, 0.86, 0]);
   const q0 = r.part('ripper', [-2.4, 0.5, 0], [-2.3, 1.2, 0]);
   q0.box(0.4, 0.4, 1.4, C.dark, -2.45, 1.2, 0);
   [-0.5, 0, 0.5].forEach((z) => q0.prof([[-2.65, 1.4, 0.05], [-2.9, 1.4, 0.05], [-3.0, 0.5, 0.2], [-2.6, 0.15, 0.02], [-2.75, 0.6, 0.2]], 0.16, C.steel, z, { bevel: 0.03 }));
@@ -719,8 +708,10 @@ function car(ev) {
     m.geometry.rotateX(s * -0.17).translate(x - g.origin[0], 1.93 - g.origin[1], s * 0.975);
   }));
   if (!ev) {
-    g.box(1.3, 0.07, 1.3, CHROME, -0.35, 2.6, 0, { r: 0.03, ink: 0.022 });
-    g.box(0.75, 0.42, 1.0, C.brown, -0.4, 2.82, 0, { r: 0.12 });
+    // 行李架四只脚扎进车顶，行李稳稳压在架子上
+    both((s) => [-0.75, 0.12].forEach((x) => g.box(0.16, 0.2, 0.14, C.dark, x, 2.42, s * 0.46, { r: 0.03, ink: 0.016 })));
+    g.box(1.15, 0.08, 1.2, CHROME, -0.31, 2.49, 0, { r: 0.03, ink: 0.022 });
+    g.box(0.75, 0.42, 0.95, C.brown, -0.34, 2.71, 0, { r: 0.12 });
   }
   const h = r.part('hood', [1.2, 3.0, 0], [1.6, 1.4, 0]);
   h.prof([[0.95, 1.36, 0.05], [0.95, 1.58, 0.1], [1.6, 1.5, 0.3], [2.16, 1.3, 0.1], [2.16, 1.12, 0.05]], 1.75, ev ? C.white : C.yellow, 0, { bevel: 0.06 });

@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing } from './road.js';
 import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from './levels.js';
-import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures, makeTrafficCar } from './specials.js';
+import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
+import { Traffic } from './traffic.js';
+import { QUIZ, QUIZ_TELL, QUIZ_NO } from './quiz.js';
 import { PAL, setStorybookStyle } from './kit.js';
 import { say, hush, sfx, bgm, setMuted, isMuted } from './audio.js';
 
@@ -199,6 +201,8 @@ export class Adventure {
     $('#advPause').hidden = phase !== 'run';
     if (phase !== 'run') { this.paused = false; $('#advPauseBox').hidden = true; }
     $('#advEv').hidden = true;
+    $('#advAsk').hidden = true;
+    $('#advPass').hidden = true;
     $('#advDone').hidden = phase !== 'done';
     $('#advBubble').hidden = phase === 'pick' || phase === 'done';
   }
@@ -361,6 +365,7 @@ export class Adventure {
       k,
       front: b.max.x * k,
       len: (b.max.x - b.min.x) * k,
+      half: Math.min(1.9, ((b.max.z - b.min.z) * k) / 2),
     };
   }
 
@@ -479,6 +484,16 @@ export class Adventure {
     this.wet = false;
     this.busy = false;
     this.eventState = { active: false, taps: 0, need: lv.road.event.taps };
+    this.ask = null;
+    this.headlamp = false;
+    // 每站的路都是新的，车灯也要装到新路上
+    this.beams = new THREE.Group();
+    const geo = new THREE.ConeGeometry(1.7, 13, 12, 1, true).rotateZ(Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xfff2a8, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide });
+    [-0.85, 0.85].forEach((z) => { const m = new THREE.Mesh(geo, mat); m.position.set(6.8, 1.0, z); this.beams.add(m); });
+    this.beams.visible = false;
+    this.road.scene.add(this.beams);
+    for (const g of this.road.scenery) for (const c of g.children) c.visible = true;
     this.setupZones(lv);
 
     // 摆放星星与软障碍（留出足够的反应间距，多放备用星）
@@ -486,7 +501,7 @@ export class Adventure {
     this.items = [];
     const step = lv.road.speed * lv.road.reaction;
     for (let x = 55; x < lv.road.goal - 45; x += step) {
-      if (Math.abs(x - lv.road.event.at) < 38 || this.inZone(x, 38)) continue;
+      if (Math.abs(x - lv.road.event.at) < 38 || this.inZone(x, 38) || this.gates.some((g) => x > g.x - 34 && x < g.x + 22)) continue;
       const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
       const hType = lv.road.hazardTypes[Math.floor(Math.random() * lv.road.hazardTypes.length)];
       this.drop(hType, x, lanes[0]);
@@ -536,19 +551,18 @@ export class Adventure {
     });
     const edge = LANE * 1.5 + 2.2;
     const avoidAll = (x) => this.inZone(x, sp.kind === 'river' ? 24 : 28) || Math.abs(x - lv.road.event.at) < 42;
-    addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24), true, lv.theme.region);
-    this.updateStructures = addRoadStructures(this.road.scene, lv, edge, avoidAll);
+    this.landmarks = addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24), true, lv.theme.region);
+    this.structures = addRoadStructures(this.road.scene, lv, edge, avoidAll);
 
-    // 路上经过的其他可爱小车（同向慢车 + 对向来车，只在旁道行驶，绝不撞伤小司机）
-    this.traffic = [0, 1, 2].map((i) => {
-      const m = makeTrafficCar(i);
-      const dir = i === 1 ? -1 : 1; // 2 辆同向慢车 + 1 辆对向来车
-      if (dir < 0) m.rotation.y = Math.PI;
-      const lane = i === 0 ? 0 : i === 1 ? 2 : 0;
-      const x = 95 + i * 75;
-      m.position.set(x, 0, laneZ(lane));
-      this.road.scene.add(m);
-      return { m, dir, lane, x, speed: dir > 0 ? lv.road.speed * 0.62 : lv.road.speed * 0.55 };
+    this.gates = this.structures.gates;
+    // 路上的小车全部同方向开，会等红灯、会让路
+    this.traffic = new Traffic({
+      scene: this.road.scene,
+      laneZ,
+      speed: lv.road.speed,
+      gates: this.gates,
+      hidden: (x) => this.inZone(x, 18) || Math.abs(x - lv.road.event.at) < 26 || x > lv.road.goal - 20,
+      blocked: (lane, x) => this.items.some((i) => !i.hit && i.type !== 'star' && i.lane === lane && i.x > x - 3 && i.x < x + 16),
     });
   }
 
@@ -655,6 +669,99 @@ export class Adventure {
     }
   }
 
+  /* ---------- 红绿灯和收费站：停下来想一想 ---------- */
+  startAsk(gate) {
+    this.ask = { gate, step: 0, wait: 0 };
+    this.showAsk();
+  }
+
+  showAsk() {
+    const { gate, step } = this.ask;
+    const q = QUIZ[gate.kind][step];
+    let wrong = 0;
+    const light = q.pic === 'red' || q.pic === 'green';
+    $('#advAskPic').innerHTML = light ? `<span class="askLight ${q.pic}"><i></i><i></i><i></i></span>` : q.pic;
+    $('#advAskText').textContent = q.ask;
+    const cards = q.choices.map(([icon, text, no], i) => {
+      const b = document.createElement('button');
+      b.className = 'askCard';
+      b.dataset.ok = i === 0 ? '1' : '';
+      const s = document.createElement('span');
+      s.textContent = icon;
+      b.append(s, text);
+      b.onclick = () => {
+        if (this.paused || !this.ask || this.ask.wait) return;
+        if (i === 0) { this.answered(q); return; }
+        wrong++;
+        sfx.nope();
+        b.classList.remove('shake');
+        void b.offsetWidth;
+        b.classList.add('shake');
+        this.bubble(QUIZ_NO[no]);
+        say(no);
+        if (wrong >= 2) cards[0].classList.add('glow');
+      };
+      return b;
+    });
+    // 每次换位置，不能靠记位置蒙对
+    const shuffled = cards.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+    $('#advAskCards').replaceChildren(...shuffled);
+    $('#advAsk').hidden = false;
+    $('#advBubble').hidden = true;
+    say(q.line);
+  }
+
+  answered(q) {
+    this.ask.wait = q.wait;
+    $('#advAsk').hidden = true;
+    sfx.ding();
+    this.bubble(q.ok);
+    say(q.okLine);
+    this.stars++;
+    this.updateStarHud();
+    if (q.card !== undefined) $('#advPass').hidden = !q.card;
+    if (q.headlamp) this.headlamp = true;
+    if (q.tow) this.ask.gate.tow = true;
+  }
+
+  updateAsk(dt) {
+    const a = this.ask;
+    if (!a || !a.wait) return;
+    a.wait -= dt;
+    if (a.wait > 0) return;
+    const q = QUIZ[a.gate.kind][a.step];
+    if (q.light) a.gate.light = q.light;
+    if (q.open) { a.gate.open = true; this.ask = null; return; }
+    a.wait = 0;
+    a.step++;
+    this.showAsk();
+  }
+
+  /* ---------- 路上的小车：碰到会弹开 ---------- */
+  updateTraffic(dt, lv) {
+    const hit = this.traffic.update(dt, {
+      x: this.x, z: this.z, lane: this.lane, len: this.carMeta.len, half: this.carMeta.half,
+      busy: this.busy || this.eventState.active,
+      safe: !this.busy && !this.eventState.active && !this.ask && this.v > 3,
+    });
+    if (!hit) return;
+    const { kind, car } = hit;
+    this.bump = this.time;
+    sfx.bonk();
+    this.puff(kind === 'rear' ? this.x + 0.5 : car.x, 1.2, (this.z + car.z) / 2, 10, 0xfff1a8);
+    if (kind === 'rear') {
+      this.v = lv.road.speed * 0.15; // 顶到前车，自己也会猛地慢下来
+      this.bubble('哎呀，碰到前面的车啦！要离远一点哦。');
+      say('adv_crash');
+    } else {
+      this.v *= 0.6;
+      if (this.fromLane !== undefined && Math.sign(laneZ(this.fromLane) - this.z) !== car.side) this.lane = this.fromLane; // 被弹回原来的车道
+      this.bubble('旁边有车！换车道要先看一看。');
+      say('adv_scrape');
+    }
+  }
+
   drop(type, x, lane) {
     const m = this.props[type].clone();
     m.position.set(x, 0, laneZ(lane));
@@ -671,8 +778,9 @@ export class Adventure {
   }
 
   goTo(to) {
-    if (this.phase !== 'run' || this.eventState?.active || this.busy) return;
+    if (this.phase !== 'run' || this.eventState?.active || this.busy || this.ask) return;
     if (to < 0 || to > 2) { sfx.nope(); return; }
+    this.fromLane = this.lane;
     this.lane = to;
     this.ring.userData.show(laneZ(to));
     sfx.pop();
@@ -748,6 +856,7 @@ export class Adventure {
       this.save.unlocked = this.levelIdx + 2;
     }
     this.persist();
+    this.traffic.hide();
 
     this.ui('done');
     this.renderNodes(true);
@@ -808,9 +917,26 @@ export class Adventure {
         say(`adv_sp_${this.carMeta.id}`);
       }
       if (stop) this.lane = 1;
-      const holding = this.eventState.active || (stop && this.x >= stop.at - 0.3);
-      let targetV = holding ? 0 : lv.road.speed * (this.gentle ? 0.8 : 1);
+      // 红灯和收费站：先慢下来，停稳了再问小司机该怎么做
+      const gate = this.gates.find((g) => !g.open && this.x > g.x - 62);
+      const line = gate ? gate.x - 7 : 0;
+      if (gate && !gate.told) {
+        gate.told = true;
+        this.bubble(QUIZ_TELL[gate.kind][0]);
+        say(QUIZ_TELL[gate.kind][1]);
+      }
+      if (gate && !this.ask && this.x >= line - 0.4) this.startAsk(gate);
+      this.updateAsk(dt);
+      const holding = this.eventState.active || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
+      const inTunnel = this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x >= g.x - 10 && this.x <= g.end + 4);
+      if (this.beams) {
+        this.beams.visible = this.headlamp;
+        this.beams.position.set(this.x, 0, this.z);
+      }
+      if (this.headlamp && this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x > g.end + 4)) this.headlamp = false; // 出了隧道再关灯
+      let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : this.gentle ? 0.8 : 1);
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
+      if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
       if (stop && !stop.started && this.x >= stop.at - 0.3) this.startStop(stop);
       this.v += (targetV - this.v) * (1 - Math.exp(-dt * 4));
       const prevX = this.x;
@@ -870,25 +996,8 @@ export class Adventure {
 
     if (this.phase === 'run') {
       this.updateZones(dt);
-      if (this.updateStructures) this.updateStructures(dt, this.x);
-      // 更新路上经过的其他小车：避开主角车道与专属场景
-      if (this.traffic) {
-        for (const tc of this.traffic) {
-          tc.x += tc.dir * tc.speed * dt;
-          if (tc.x < this.x - 32 || tc.x > this.x + 150) {
-            tc.x = this.x + 95 + Math.random() * 55;
-            const choices = [0, 1, 2].filter((l) => l !== this.lane);
-            tc.lane = choices[Math.floor(Math.random() * choices.length)];
-          }
-          // 如果主角临时变道靠近，旁车温柔避让到旁边的车道
-          if (tc.lane === this.lane && Math.abs(tc.x - this.x) < 26) {
-            tc.lane = this.lane === 1 ? (tc.dir > 0 ? 0 : 2) : 1;
-          }
-          tc.m.position.x = tc.x;
-          tc.m.position.z += (laneZ(tc.lane) - tc.m.position.z) * Math.min(1, dt * 6);
-          tc.m.visible = !this.inZone(tc.x, 18) && Math.abs(tc.x - lv.road.event.at) > 26 && tc.x < lv.road.goal - 20;
-        }
-      }
+      this.structures.update(dt);
+      this.updateTraffic(dt, lv);
       if (!this.eventState.active && this.time > this.bubbleUntil) $('#advBubble').hidden = true;
     }
     for (let i = this.puffs.length - 1; i >= 0; i--) {
@@ -998,6 +1107,10 @@ export class Adventure {
     } else {
       cam.position.set(cx + 6.5, 4.2, 8.8);
       cam.lookAt(cx - this.carMeta.len * 0.45, 1.4, 0);
+      // 停车镜头在路边，离镜头太近的树和房子先藏起来，免得挡住画面
+      const near = (o, x, z) => { o.visible = !(z > 3 && Math.hypot(x - cam.position.x, z - cam.position.z) < 15); };
+      for (const g of this.road.scenery) for (const c of g.children) if (!c.isInstancedMesh) near(c, g.position.x + c.position.x, c.position.z);
+      if (this.phase === 'done') for (const m of this.landmarks) near(m, m.position.x, m.position.z);
     }
     this.renderer.render(this.road.scene, cam);
   }

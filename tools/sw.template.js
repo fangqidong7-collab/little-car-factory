@@ -1,4 +1,4 @@
-// 离线缓存：有网时页面总是取最新版，断网时用上次的版本。由 tools/build-web.py 填入版本和清单
+// 离线缓存：有网时页面总是取最新版，断网时用上次的版本。由 tools/build-web.mjs 填入版本和清单
 const CACHE = 'car-factory-' + __VERSION__;
 const CORE = __CORE__;
 const VOICES = __VOICES__;

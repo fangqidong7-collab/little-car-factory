@@ -203,6 +203,21 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 #advGo { min-width: 240px; min-height: 88px; padding: 0 32px; font-size: 32px; background: #52d681; border-radius: 99px; }
 
 
+#advAsk { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: 95vw; max-width: 760px; padding: 14px 16px 18px; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
+.askHead { display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.askHead h2 { margin: 0 0 0 14px; font-size: 28px; }
+#advAskPic { font-size: 40px; line-height: 1; }
+.askLight { display: inline-block; padding: 6px 7px 1px; background: #3b3d47; border-radius: 16px; white-space: nowrap; }
+.askLight i { display: inline-block; width: 28px; height: 28px; margin: 0 3px; border-radius: 50%; background: #666975; }
+.askLight.red i:nth-child(1) { background: #ff5a5f; box-shadow: 0 0 12px #ff5a5f; }
+.askLight.green i:nth-child(3) { background: #52e07c; box-shadow: 0 0 12px #52e07c; }
+#advAskCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.askCard { display: block; min-height: 118px; padding: 10px 6px; font-size: 20px; text-align: center; background: #d9f0e4; }
+.askCard span { display: block; font-size: 46px; line-height: 1.25; pointer-events: none; }
+.askCard.shake { animation: advShake .36s; }
+.askCard.glow { background: #ffe46b; box-shadow: 0 0 0 6px rgba(255, 212, 60, .65), 0 6px 0 var(--ink); animation: advGlow 1s infinite; }
+#advPass { padding: 2px 10px; background: #cfeaf3; border: 3px solid var(--ink); border-radius: 12px; font-size: 16px; font-weight: 900; white-space: nowrap; }
+
 #advEv { position: absolute; left: 50%; bottom: 185px; transform: translateX(-50%); }
 #advEvBtn { min-width: 180px; min-height: 112px; padding: 0 28px; border-radius: 99px; font-size: 34px; background: var(--red); color: #fff; box-shadow: 0 9px 0 var(--ink); animation: advGlow .9s infinite; }
 

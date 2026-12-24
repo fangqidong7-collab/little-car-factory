@@ -1,4 +1,5 @@
 // 所有文案都在这里。改了文字以后运行 npm run voice 重新录音，再 npm run build。
+import { QUIZ_LINES } from './quiz.js';
 
 // [名字, 介绍, 小知识]
 const P = {
@@ -222,4 +223,4 @@ for (const [id, p] of Object.entries(PARTS)) {
 }
 for (const [id, t] of Object.entries(INTRO)) add(`intro_${id}`, t, CHAR[id]);
 for (const [id, [who, t]] of Object.entries(ACT)) add(id, t, CHAR[who]);
-for (const [id, t] of Object.entries(MISC)) add(id, t);
+for (const [id, t] of Object.entries({ ...MISC, ...QUIZ_LINES })) add(id, t);

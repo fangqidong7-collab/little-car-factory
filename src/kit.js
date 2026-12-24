@@ -122,6 +122,7 @@ export class Builder {
     this.geos = [];
     this.inks = [];
     this.meshes = [];
+    this.fits = [];
   }
 
   // color 可以是颜色，或 CHROME（按法线画出卡通镀铬的明暗带）
@@ -192,9 +193,34 @@ export class Builder {
     return m;
   }
 
+  // 会贴合表面的正面贴图：不管表面是平的还是弯的，都紧紧贴住
+  fitDecal(tex, w, h, at) {
+    const m = this.decal(tex, w, h, at);
+    m.geometry = new THREE.PlaneGeometry(w, h, 24, 10).rotateY(Math.PI / 2)
+      .translate(at[0] - this.origin[0], at[1] - this.origin[1], at[2] - this.origin[2]);
+    this.fits.push(m);
+    return m;
+  }
+
   finish() {
     if (!this.geos.length) return;
-    this.attach(mergeGeometries(this.geos), mergeGeometries(this.inks));
+    const body = mergeGeometries(this.geos);
+    if (this.fits.length) {
+      const probe = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const ray = new THREE.Raycaster();
+      const back = new THREE.Vector3(-1, 0, 0);
+      for (const m of this.fits) {
+        const p = m.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          ray.set(new THREE.Vector3(p.getX(i) + 2, p.getY(i), p.getZ(i)), back);
+          const hit = ray.intersectObject(probe)[0];
+          if (hit) p.setX(i, hit.point.x + 0.008);
+        }
+        m.geometry.computeBoundingSphere();
+      }
+      this.fits = [];
+    }
+    this.attach(body, mergeGeometries(this.inks));
     this.geos = this.inks = [];
   }
 
@@ -687,7 +713,7 @@ export function setStorybookStyle(rig, on) {
       if (o.material === inkMat) {
         o.userData._origMat = o.material;
         o.material = storyInk;
-      } else if (o.material?.isMeshToonMaterial && o.material.vertexColors) {
+      } else if (o.material !== storyToon && o.material?.isMeshToonMaterial && o.material.vertexColors) { // 已换过的不能再存一次，否则全车会共用一份材质
         o.userData._origMat = o.material;
         o.material = storyToon;
       }

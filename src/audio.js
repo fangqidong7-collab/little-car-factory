@@ -57,6 +57,7 @@ export const sfx = {
   boost: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, f * 1.1, 0.16, { delay: i * 0.05, vol: 0.12 })),
   snow: () => tone(180, 90, 0.18, { type: 'triangle', vol: 0.14 }),
   gust: () => tone(260, 440, 0.28, { type: 'sine', vol: 0.09 }),
+  bonk: () => { tone(190, 70, 0.2, { type: 'square', vol: 0.07 }); tone(520, 180, 0.16, { type: 'triangle', delay: 0.04 }); },
   badge: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.28, { delay: i * 0.08, vol: 0.14 })),
 };
 

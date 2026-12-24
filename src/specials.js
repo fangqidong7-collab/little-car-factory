@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { PAL, cyl, prof, canvasTex } from './kit.js';
 import { model, flat, storyCard } from './road.js';
+import { makeTrafficCar } from './traffic.js';
 
 // kind: stop = 停下来点大按钮；river = 下水游过去；slalom = 花门弯道
 // ahead: 道具离车头多远；turn: 掉头用车尾干活
@@ -242,46 +243,10 @@ export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, 
   return out;
 }
 
-/* ---------- 路上经过的其他可爱小车 ---------- */
-export function makeTrafficCar(kind = 0) {
-  const colors = [0xe88b7a, 0x7cb8d9, 0xf2c96b, 0x8bc49e, 0xd49ac4];
-  const body = colors[kind % colors.length];
-  if (kind % 3 === 1) {
-    // 圆润小巴士
-    return model((b) => {
-      b.box(4.6, 1.9, 2.0, body, 0, 1.45, 0, { r: 0.35, ink: 0.05 });
-      b.box(4.3, 0.75, 2.04, 0xfff8e7, 0, 1.85, 0, { r: 0.14, ink: 0.03, shade: 0 });
-      [-1, 1].forEach((s) => [-1.4, 1.4].forEach((x) => b.cyl('z', 0.48, 0.32, PAL.tire, x, 0.48, s * 0.96, { ink: 0.03 })));
-      [-0.55, 0.55].forEach((z) => {
-        b.ball(0.16, 0xfff1a8, 2.32, 0.95, z, { ink: 0.02, shade: 0 });
-        b.ball(0.15, 0xe85d5d, -2.32, 0.95, z, { ink: 0.02, shade: 0 });
-      });
-    });
-  }
-  if (kind % 3 === 2) {
-    // 小货车
-    return model((b) => {
-      b.box(1.7, 1.5, 1.9, body, 1.35, 1.25, 0, { r: 0.25, ink: 0.05 });
-      b.box(2.7, 1.75, 1.98, 0xf7efe0, -0.9, 1.45, 0, { r: 0.12, ink: 0.05 });
-      b.box(0.12, 0.65, 1.55, 0xd8eef7, 2.2, 1.52, 0, { r: 0.05, ink: 0.02, shade: 0 });
-      [-1, 1].forEach((s) => [-1.35, 1.35].forEach((x) => b.cyl('z', 0.46, 0.32, PAL.tire, x, 0.46, s * 0.95, { ink: 0.03 })));
-    });
-  }
-  // 卡通小轿车
-  return model((b) => {
-    b.prof([[-1.85, 0.42], [-1.85, 1.12, 0.3], [1.85, 1.12, 0.3], [1.85, 0.42]], 1.9, body, 0, { bevel: 0.14 });
-    b.prof([[-1.15, 1.05], [-0.82, 1.88, 0.3], [0.65, 1.88, 0.3], [1.05, 1.05]], 1.62, 0xfff8eb, 0, { bevel: 0.12 });
-    [-1, 1].forEach((s) => {
-      [-1.12, 1.12].forEach((x) => b.cyl('z', 0.42, 0.3, PAL.tire, x, 0.42, s * 0.92, { ink: 0.03 }));
-      b.ball(0.14, 0xfff1a8, 1.86, 0.85, s * 0.62, { ink: 0.02, shade: 0 });
-      b.ball(0.13, 0xe85d5d, -1.86, 0.85, s * 0.62, { ink: 0.02, shade: 0 });
-    });
-  });
-}
-
 /* ---------- 公路设施：高速龙门架、红绿灯、收费站、立交桥、隧道 ---------- */
 export function addRoadStructures(scene, lv, edge, avoid) {
-  const list = lv.theme.structures || ['gantry', 'trafficLight', 'overpass', 'toll'];
+  const list = lv.theme.structures;
+  const gates = []; // 要停下来答题的地方：红绿灯、收费站
   const W = edge - 0.8;
   const anims = [];
 
@@ -303,9 +268,10 @@ export function addRoadStructures(scene, lv, edge, avoid) {
     return m;
   };
 
-  // 均匀分布在整条路的 4 个安全位置（避开专属场景和中段事件）
-  const anchors = [0.11, 0.36, 0.58, 0.86].map((k) => Math.round(lv.road.goal * k));
+  // 整条路上的 6 个安全位置（避开专属场景和中段事件）
+  const anchors = [0.1, 0.32, 0.38, 0.58, 0.65, 0.86].map((k) => Math.round(lv.road.goal * k));
   list.forEach((kind, idx) => {
+    if (!kind) return;
     let x = anchors[idx % anchors.length];
     if (avoid(x)) x += 44;
     if (avoid(x) || x >= lv.road.goal - 50) return;
@@ -322,7 +288,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       g.position.x = x;
       scene.add(g);
     } else if (kind === 'trafficLight') {
-      // 红绿灯路口 + 斑马线（车开近自动由红变绿）
+      // 红绿灯路口 + 斑马线（答对了才由红变绿）
       const g = new THREE.Group();
       for (let i = -3; i <= 3; i++) {
         const stripe = flat(2.6, 0.9, 0xfffaf0, 0.01);
@@ -346,13 +312,19 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       mkBulb(grnMat, 0.85);
       g.position.x = x;
       scene.add(g);
-      anims.push((dt, cx) => {
-        const green = cx > x - 48;
+      // 停止线
+      const stopLine = flat(0.5, W * 2 - 2, 0xfffaf0, 0.01);
+      stopLine.position.x = -3.4;
+      g.add(stopLine);
+      const gate = { kind, x, open: false, light: 'red' };
+      gates.push(gate);
+      anims.push(() => {
+        const green = gate.light === 'green';
         redMat.color.setHex(green ? 0x662e30 : 0xff5a5f);
         grnMat.color.setHex(green ? 0x52e07c : 0x2f5e42);
       });
-    } else if (kind === 'toll') {
-      // 高速收费站（ETC 顶棚 + 抬杆，车靠近自动抬杆放行）
+    } else if (kind === 'tollIn' || kind === 'tollOut') {
+      // 高速收费站：入口拿卡，出口还卡交费，做对了才抬杆
       const g = model((b) => {
         [-1, 1].forEach((s) => {
           b.box(2.4, 4.2, 1.6, 0xfff4dd, 0, 2.1, s * (W - 0.3), { r: 0.15, ink: 0.05 });
@@ -362,7 +334,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
         b.box(4.2, 1.5, W * 2 + 3.2, 0x4d9de0, 0, 7.8, 0, { r: 0.2, ink: 0.06 });
         b.box(4.35, 0.32, W * 2 + 3.3, 0xffd166, 0, 7.25, 0, { ink: 0.03, shade: 0 });
       });
-      const board = signFace(`${lv.place}收费站  ETC`, '#2b6cb0', '#fff8e7');
+      const board = signFace(kind === 'tollIn' ? '高速入口 · 取卡' : '高速出口 · 交费', '#2b6cb0', '#fff8e7');
       board.position.set(-2.16, 7.85, 0);
       g.add(board);
       // 抬杆（挂在右侧柱子上）
@@ -374,9 +346,10 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       g.add(pivot);
       g.position.x = x;
       scene.add(g);
-      anims.push((dt, cx) => {
-        const open = cx > x - 34;
-        const target = open ? -1.35 : 0;
+      const gate = { kind, x, open: false };
+      gates.push(gate);
+      anims.push((dt) => {
+        const target = gate.open ? 1.35 : 0;
         pivot.rotation.x += (target - pivot.rotation.x) * Math.min(1, dt * 6);
       });
     } else if (kind === 'overpass') {
@@ -389,7 +362,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
         [-1, 1].forEach((s) => b.box(0.45, 1.1, 74, 0xf7efe0, s * 3.6, 10.2, 0, { r: 0.06, ink: 0.04 }));
       });
       const bridgeCar = makeTrafficCar(idx + 1);
-      bridgeCar.rotation.y = Math.PI / 2;
+      bridgeCar.rotation.y = -Math.PI / 2; // 车头朝 +z，顺着行驶方向开
       bridgeCar.position.set(0, 9.8, -28);
       g.add(bridgeCar);
       g.position.x = x;
@@ -405,11 +378,11 @@ export function addRoadStructures(scene, lv, edge, avoid) {
         // 两侧山坡岩壁
         [-1, 1].forEach((s) => {
           b.box(len, 10.5, 11, 0x8ea885, 0, 5.2, s * (W + 5.2), { r: 0.8, ink: 0.06 });
-          b.box(len + 1.2, 7.6, 1.2, 0xc9bfb0, 0, 3.8, s * (W - 0.1), { ink: 0.05 });
+          b.box(len + 1.2, 7.6, 1.2, 0x7d746b, 0, 3.8, s * (W - 0.1), { ink: 0.05 });
         });
         // 顶部山丘与拱顶
         b.box(len + 1.4, 4.2, W * 2 + 12, 0x7f9c78, 0, 10.2, 0, { r: 1.0, ink: 0.06 });
-        b.box(len + 1.6, 1.1, W * 2 + 1.2, 0xd8cfc0, 0, 7.8, 0, { ink: 0.05 });
+        b.box(len + 1.6, 1.1, W * 2 + 1.2, 0x6b635b, 0, 7.8, 0, { ink: 0.05 });
         // 洞内暖黄顶灯
         for (let lx = -12; lx <= 12; lx += 8) {
           b.box(1.8, 0.2, 0.8, 0xffe89e, lx, 7.15, 0, { ink: 0, shade: 0 });
@@ -417,8 +390,66 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       });
       g.position.x = x;
       scene.add(g);
+      // 进隧道前需要减速、开车灯
+      gates.push({ kind: 'tunnel', x: x - len / 2 - 2, end: x + len / 2, open: false });
+    } else if (kind === 'accident') {
+      // 车祸堵车现场：两辆碰在一起的小车 + 警示三角牌 + 来救援的黄色清障车
+      const g = new THREE.Group();
+      const wreck = new THREE.Group();
+      const c1 = makeTrafficCar(0);
+      c1.position.set(1.2, 0, -1.6);
+      c1.rotation.y = 0.48;
+      const c2 = makeTrafficCar(3);
+      c2.position.set(-1.5, 0, 1.5);
+      c2.rotation.y = -0.55;
+      wreck.add(c1, c2);
+      // 红色三角警示牌
+      const tri = model((b) => {
+        b.box(0.15, 0.14, 1.2, PAL.red, 0, 0.1, 0, { ink: 0.03 });
+        b.box(0.15, 1.0, 0.14, PAL.red, 0, 0.56, -0.28, { rot: [0.46, 0, 0], ink: 0.03 });
+        b.box(0.15, 1.0, 0.14, PAL.red, 0, 0.56, 0.28, { rot: [-0.46, 0, 0], ink: 0.03 });
+      });
+      tri.position.set(-5.8, 0, 0);
+      g.add(wreck, tri);
+
+      // 黄色清障车（带旋转警示灯和平板拖架）
+      const tow = model((b) => {
+        b.box(5.6, 0.3, 2.0, PAL.dark, 0, 0.65, 0, { r: 0.05, ink: 0.03 });
+        b.box(1.7, 1.75, 2.05, PAL.yellow, 1.9, 1.55, 0, { r: 0.24, ink: 0.05 });
+        b.box(0.12, 0.72, 1.6, 0x8fc1d6, 2.75, 1.85, 0, { r: 0.04, ink: 0.02, shade: 0 });
+        b.box(3.7, 0.24, 2.1, PAL.orange, -0.85, 0.96, 0, { r: 0.05, ink: 0.04 });
+        b.box(0.35, 0.28, 1.1, PAL.amber, 1.8, 2.56, 0, { r: 0.08, ink: 0.03, shade: 0 });
+        [-1, 1].forEach((s) => [-1.8, 1.8].forEach((wx) => b.cyl('z', 0.5, 0.34, PAL.tire, wx, 0.5, s * 0.98, { ink: 0.03 })));
+      });
+      const police = makeTrafficCar(2);
+      tow.visible = police.visible = false;
+      g.add(tow, police);
+
+      g.position.x = x;
+      scene.add(g);
+      const gate = { kind: 'accident', x: x - 4, open: false, tow: false, towT: 0 };
+      gates.push(gate);
+      anims.push((dt) => {
+        if (!gate.tow) return;
+        gate.towT += dt;
+        const t = gate.towT;
+        const ease = (a, b) => THREE.MathUtils.smoothstep(t, a, b);
+        const side = W - 0.9; // 右边的应急车道
+        // 警车先从后面沿应急车道赶来，停在旁边
+        police.visible = true;
+        police.position.set(-52 + 49 * ease(0, 2.4), 0, side);
+        // 清障车跟着来，绕到事故车前面，再把两辆车拖走
+        const go = Math.max(0, t - 4.6);
+        const pull = 7 * go * go;
+        tow.visible = wreck.visible = go < 3.5;
+        const turn = ease(3.1, 4.3);
+        tow.position.set(-60 + 68 * ease(1, 4.3) + pull, 0, side * (1 - turn));
+        tow.rotation.y = Math.sin(turn * Math.PI) * 0.35;
+        wreck.position.x = pull;
+        tri.visible = t < 4.6;
+      });
     }
   });
 
-  return (dt, carX) => { for (const fn of anims) fn(dt, carX); };
+  return { gates, update: (dt) => { for (const fn of anims) fn(dt); } };
 }

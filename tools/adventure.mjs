@@ -67,6 +67,7 @@ console.log('连错2次高亮:', hasGlow === 1 ? 'OK' : 'FAIL');
 
 // 3. 11 种车 × 3 关全流程（快速推进道路以覆盖所有组合）
 const totalCars = await page.locator('#advCarGrid button').count();
+console.log('车辆池总数:', totalCars, totalCars === 20 ? 'OK' : 'FAIL');
 let passedRuns = 0;
 let skillChecks = { strong: false, clean: false, normal: false };
 
@@ -106,7 +107,7 @@ for (const [car, lv] of runs) {
       let asks = 0;
       let crash = 0;
       let wrongPass = 0;
-      const wantAsks = [6, 7, 6, 6, 6, 6, 6, 6][lv];
+      const wantAsks = a.gates.reduce((sum, g) => sum + (g.kind === 'trafficLight' || g.kind === 'tollOut' ? 2 : 1), 0);
       const seen = new Set();
       while (a.phase === 'run' && t < 400) {
         a.frame(1 / 30);
@@ -114,8 +115,8 @@ for (const [car, lv] of runs) {
         // 红绿灯、收费站：每题先故意答错一次，再答对
         if (a.ask && !a.ask.wait && (tap += 1 / 30) > 0.8) {
           tap = 0;
-          if (!a.ask.tried) { a.ask.tried = true; const g = a.ask; document.querySelector('#advAskCards button[data-ok=""]').click(); if (a.ask !== g || a.ask.wait || a.ask.gate.open) wrongPass++; }
-          else { asks++; document.querySelector('#advAskCards button[data-ok="1"]').click(); a.ask.tried = false; }
+          if (!a.ask.tried) { a.ask.tried = true; const g = a.ask; document.querySelector('#advAskCards button[data-ok=""], #advRobotCards button[data-ok=""], #advMathCards button[data-ok=""]').click(); if (a.ask !== g || a.ask.wait || a.ask.gate.open) wrongPass++; }
+          else { asks++; document.querySelector('#advAskCards button[data-ok="1"], #advRobotCards button[data-ok="1"], #advMathCards button[data-ok="1"]').click(); a.ask.tried = false; }
         }
         if (a.gates.some((g) => !g.open && a.x > g.x)) wrongPass++;
         crash = Math.max(crash, a.traffic.cars.filter((c) => c.on && c.hitAt < 0.04).length ? ++crash : crash);
@@ -125,10 +126,10 @@ for (const [car, lv] of runs) {
         }
       }
       specials = a.zones.filter((z) => z.done).length;
-      return { done: a.phase === 'done' && specials === 2 && asks === wantAsks && !wrongPass, asks, crash, wrongPass, sec: Math.round(t), stars: a.stars, specials, need, skill: a.carMeta.skill.id };
+      return { gates: a.gates.map((g) => g.kind).join(' '), done: a.phase === 'done' && specials === 2 && asks === wantAsks && !wrongPass, asks, crash, wrongPass, sec: Math.round(t), stars: a.stars, specials, need, skill: a.carMeta.skill.id };
     }, { car, lv });
     if (ok.done) passedRuns++;
-    console.log(`车${car} 关${lv + 1}: ${ok.sec} 秒, 专属场景 ${ok.specials}/2, 星 ${ok.stars}, 答题 ${ok.asks}, 碰车 ${ok.crash}, 闯关 ${ok.wrongPass}, ${ok.done ? 'OK' : 'FAIL'}`);
+    console.log(`车${car} 关${lv + 1}: ${ok.sec} 秒, 专属场景 ${ok.specials}/2, 星 ${ok.stars}, 答题 ${ok.asks}, 碰车 ${ok.crash}, 闯关 ${ok.wrongPass}, [${ok.gates}] ${ok.done ? 'OK' : 'FAIL'}`);
     if (lv === 6 && ok.skill === 'strong' && ok.need === 1) skillChecks.strong = true;
     if (lv === 3 && ok.skill === 'clean' && ok.need === 1) skillChecks.clean = true;
     if (lv === 6 && ok.skill === 'steady' && ok.need === 3) skillChecks.normal = true;

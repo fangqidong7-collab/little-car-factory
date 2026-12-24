@@ -24,6 +24,12 @@ SKY_W = 1024
 SKY_H = round(SKY_W / SKY_ASPECT)  # 414
 
 
+PROP_BOXES = {
+    'house': (48, 44, 396, 372), 'bakery': (424, 84, 744, 380), 'tree': (764, 52, 1060, 372), 'pine': (1084, 36, 1332, 372),
+    'snowHouse': (48, 456, 392, 720), 'snowPine': (452, 400, 716, 724), 'snowman': (780, 436, 1008, 724), 'postbox': (1080, 456, 1276, 724),
+}
+
+
 def crop_to_aspect(im, x0, y0, x1, y1):
     """在给定矩形内裁剪，并对齐到天空比例（只裁，不缩放比例）。"""
     im = im.crop((x0, y0, x1, y1))
@@ -110,6 +116,18 @@ def main():
     split_2x2(ASSETS / 'art-region-1.png', ['palm', 'bamboo', 'tulou', 'willow'], 480)
     split_2x2(ASSETS / 'art-region-2.png', ['jiangnan', 'bridgeTower', 'poplar', 'courtyard'], 480)
     split_2x2(ASSETS / 'art-region-3.png', ['silo', 'passGate', 'birch', 'station'], 480)
+
+    # 最早的 8 件：物件在图里不是等距排的，必须按真实轮廓裁，等分格子会切掉半棵树
+    sheet = Image.open(ASSETS / 'art-props-sheet.png')
+    for k, box in PROP_BOXES.items():
+        props[k] = prop_webp(sheet.crop(box), 400)
+
+    # 水果图是 3 列 2 行，带格子线，往里收 8 像素避开线
+    fruit = Image.open(ASSETS / 'art-fruit.png')
+    fw, fh = fruit.width // 3, fruit.height // 2
+    for i, k in enumerate(['apple', 'banana', 'orange', 'grape', 'pear', 'peach']):
+        x, y = (i % 3) * fw, (i // 3) * fh
+        props[f'fruit_{k}'] = prop_webp(fruit.crop((x + 8, y + 8, x + fw - 8, y + fh - 8)), 240)
 
     for k, (url, aspect) in props.items():
         text = upsert_prop(text, k, url, aspect)

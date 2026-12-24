@@ -290,11 +290,13 @@ function dump() {
   b.box(0.2, 1.75, 2.6, C.teal, -0.44, 2.35, 0);
   b.add(rbox(0.2, 1.5, 2.5), C.teal, { at: [-4.2, 2.2, 0], rot: [0, 0, 0.13] });
   const load = new THREE.SphereGeometry(1, 14, 8);
-  b.add(deform(load, (v) => { v.x *= 1.8; v.y *= 0.75; v.z *= 1.16; }), C.brown, { at: [-2.3, 2.55, 0] });
+  const ld = r.sub(b, [-2.3, 1.5, 0]); // 石头单独一块，工地里可以先空着再装满
+  ld.add(deform(load, (v) => { v.x *= 1.8; v.y *= 0.75; v.z *= 1.16; }), C.brown, { at: [-2.3, 2.55, 0] });
   [[-3.1, 2.98, 0.4, 0.34], [-2.2, 3.22, -0.3, 0.42], [-1.4, 3.02, 0.45, 0.36], [-2.5, 3.2, 0.6, 0.26], [-1.3, 2.98, -0.6, 0.3], [-3.2, 2.95, -0.6, 0.28]]
-    .forEach(([x, y, z, s], i) => b.add(new THREE.IcosahedronGeometry(s, 0), i % 2 ? C.steel : 0xb98a5b, { at: [x, y, z], rot: [i, i * 2, 0] }));
+    .forEach(([x, y, z, s], i) => ld.add(new THREE.IcosahedronGeometry(s, 0), i % 2 ? C.steel : 0xb98a5b, { at: [x, y, z], rot: [i, i * 2, 0] }));
   dualAxle(r, -1.05, C.red);
   dualAxle(r, -2.8, C.red);
+  r.load = ld.group;
   r.act = { label: '翻斗', line: 'act_dump', fn: (q) => { b.group.rotation.z = q * 0.8; } };
   return r.finish();
 }
@@ -838,6 +840,404 @@ function amphibus() {
   return r.finish();
 }
 
+
+/* ================= 12~20 新增 9 台特色车（星星解锁，凑齐 20 台） ================= */
+// 车身侧面：上沿从车头画到车尾，下沿自动留出圆圆的轮拱
+const shell = (top, xs, R, y0, gap = 0.1) => {
+  const a = Math.asin((y0 - R) / (R + gap));
+  return [...top, ...[...xs].sort((p, q) => p - q).flatMap((x) => arc(x, R, R + gap, PI - a, a, 14))];
+};
+function lowFrame(r, x0, x1, y) {
+  const f = r.part('frame');
+  const L = x1 - x0;
+  both((s) => f.box(L, 0.16, 0.18, C.dark, (x0 + x1) / 2, y, s * 0.6, { r: 0.04 }));
+  for (let i = 0; i < 4; i++) f.box(0.16, 0.12, 1.3, C.steel, x0 + 0.15 + ((L - 0.3) * i) / 3, y, 0, { r: 0.03, ink: 0.02 });
+}
+function roundLamps(r, x, y, z, R = 0.24) {
+  both((s) => {
+    const l = r.part('headlight', [2.0, 0.8, s], [x, y, s * z]);
+    l.cyl('x', R, 0.2, CHROME, x, y, s * z);
+    l.cyl('x', R * 0.76, 0.08, C.lamp, x + 0.12, y, s * z, { ink: 0.02, shade: 0 });
+  });
+}
+// 车顶警灯：两只灯轮流鼓起来，一闪一闪
+function lightBar(r, x, y, w, c1 = C.red, c2 = C.blue) {
+  const b = r.part('siren', [0.2, 1.7, 0], [x, y, 0]);
+  both((s) => b.box(0.18, 0.16, 0.14, C.dark, x, y + 0.04, s * w * 0.32, { r: 0.03, ink: 0.016 }));
+  b.box(0.48, 0.12, w, CHROME, x, y + 0.15, 0, { r: 0.05 });
+  b.box(0.34, 0.2, w * 0.18, C.cream, x, y + 0.28, 0, { r: 0.05, ink: 0.022 });
+  const lamps = [1, -1].map((s) => {
+    const q = r.sub(b, [x, y + 0.2, s * w * 0.31]);
+    q.box(0.42, 0.3, w * 0.36, s > 0 ? c1 : c2, x, y + 0.34, s * w * 0.31, { r: 0.13, shade: 0 });
+    return q.group;
+  });
+  return (q, t) => lamps.forEach((g, i) => g.scale.setScalar(1 + q * 0.4 * Math.max(0, Math.sin(t * 12 + i * PI))));
+}
+const sideText = (b, text, w, h, x, y, z, o) => both((s) => b.decal(textTex(text, o), w, h, [x, y, s * z], s > 0 ? 'left' : 'right'));
+
+function police() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.95];
+  r.face = new Face({ lid: C.white, iris: '#2d72c4', sass: 0.7 });
+  const [xf, xr, R] = [1.7, -1.6, 0.72];
+  lowFrame(r, -2.3, 2.3, 0.56);
+  const b = r.part('body', [0, 2.2, 0], [0, 1, 0]);
+  b.prof(shell([[2.55, 0.6, 0.15], [2.62, 1.36, 0.32], [1.1, 1.66, 0.25], [-2.5, 1.72, 0.3], [-2.6, 0.6, 0.2]], [xf, xr], R, 0.6), 2.45, C.white, 0, { bevel: 0.2 });
+  both((s) => {
+    b.box(1.72, 0.62, 0.06, C.navy, 0.04, 1.04, s * 1.21, { r: 0.05, ink: 0.022 });
+    b.box(4.5, 0.1, 0.05, C.blue, -0.05, 1.5, s * 1.2, { r: 0.02, ink: 0.014 });
+    [-0.35, 0.62].forEach((x) => b.box(0.24, 0.07, 0.07, CHROME, x, 1.28, s * 1.25, { r: 0.03, ink: 0.016 }));
+  });
+  sideText(b, '警察', 1.15, 0.5, 0.04, 1.0, 1.25, { color: '#ffffff', ink: false, size: 170 });
+  tail(b, -2.62, 1.2, 0.88, '110');
+  const g = r.part('glass', [-0.3, 3.7, 0], [-0.4, 2.1, 0]);
+  g.add(deform(prof([[1.2, 1.6, 0.1], [0.55, 2.78, 0.35], [-1.95, 2.8, 0.4], [-2.4, 1.66, 0.2]], 2.2, { bevel: 0.16 }), (v) => { v.z *= 1 - Math.max(0, v.y - 1.6) * 0.13; }), C.white);
+  g.decal(r.face.eyes, 1.95, 1.08, [0.945, 2.2, 0], 'front', 0.5);
+  const wt = windowTex(css(C.navy));
+  both((s) => [[0.12, 0.8], [-0.8, 0.8], [-1.62, 0.6]].forEach(([x, w]) => {
+    const m = g.decal(wt, w, 0.72, g.origin, s > 0 ? 'left' : 'right');
+    m.geometry.rotateX(s * -0.14).translate(x - g.origin[0], 2.2 - g.origin[1], s * 1.03);
+  }));
+  const h = r.part('hood', [1.3, 3.0, 0], [1.8, 1.6, 0]);
+  h.prof([[1.12, 1.58, 0.05], [1.12, 1.8, 0.1], [2.5, 1.5, 0.2], [2.5, 1.3, 0.05]], 1.8, C.navy, 0, { bevel: 0.06 });
+  // 车头防撞护栏
+  const k = bumper(r, 2.72, 0.66, 2.4, 0.46, [2.4, 0, 0], null);
+  both((s) => k.tube([[2.72, 0.8, s * 0.42], [2.92, 0.95, s * 0.42], [2.86, 1.32, s * 0.4]], 0.055, C.dark, { ink: 0.018 }));
+  k.cyl('z', 0.055, 0.95, C.dark, 2.87, 1.3, 0, { ink: 0.018 });
+  roundLamps(r, 2.56, 1.12, 0.84);
+  engine(r, 1.6, 1.02, [0.9, 0.85, 0], 0.72);
+  mirrorsSmall(g, 1.0, 1.82, 1.2, C.navy);
+  const flash = lightBar(r, -0.55, 2.8, 1.5);
+  const sp = r.part('spare', [-1.6, 0.6, 0], [-2.7, 1.5, 0]);
+  sp.cyl('x', 0.5, 0.2, C.tire, -2.68, 1.62, 0); sp.cyl('x', 0.3, 0.24, C.navy, -2.7, 1.62, 0, { ink: 0.02 });
+  [xf, xr].forEach((x) => both((s) => r.wheel(x, s * 1.06, R, 0.48, C.steel)));
+  r.act = { label: '闪警灯', line: 'act_police', siren: true, fn: flash };
+  return r.finish();
+}
+function mirrorsSmall(b, x, y, z, color) {
+  both((s) => {
+    b.box(0.08, 0.07, 0.3, C.dark, x, y, s * (z - 0.12), { r: 0.02, ink: 0.014 });
+    b.box(0.16, 0.26, 0.2, color, x, y + 0.08, s * (z + 0.08), { r: 0.06, ink: 0.026 });
+  });
+}
+
+function ambulance() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.95];
+  r.face = new Face({ lid: C.red, iris: '#2f9e8f', sass: 0.1 });
+  const [xf, xr, R] = [1.95, -1.75, 0.74];
+  lowFrame(r, -2.8, 2.6, 0.58);
+  const c = r.part('cab', [1.3, 1.6, 0], [1.6, 1.4, 0]);
+  c.prof(shell([[2.98, 0.62, 0.14], [3.04, 1.42, 0.3], [2.4, 1.7, 0.2], [1.62, 2.92, 0.3], [0.5, 2.95, 0.05], [0.5, 0.62, 0.05]], [xf], R, 0.62), 2.36, C.white, 0, { bevel: 0.17 });
+  c.decal(r.face.eyes, 1.95, 1.12, [2.05, 2.32, 0], 'front', 0.575);
+  cabWindows(c, 1.08, 2.25, 1.19, 0.95, 0.85, C.red);
+  both((s) => { c.box(0.9, 0.16, 0.06, C.red, 1.0, 1.62, s * 1.18, { r: 0.03, ink: 0.016 }); c.box(0.24, 0.07, 0.07, CHROME, 0.78, 1.42, s * 1.2, { r: 0.03, ink: 0.016 }); });
+  mirrorsSmall(c, 2.02, 1.86, 1.28, C.red);
+  const h = r.part('hood', [1.4, 2.6, 0], [2.6, 1.6, 0]);
+  h.prof([[2.32, 1.62, 0.05], [2.32, 1.82, 0.08], [2.98, 1.54, 0.12], [2.98, 1.36, 0.05]], 1.7, C.red, 0, { bevel: 0.06 });
+  const b = r.part('body', [-0.8, 2.4, 0], [-1.2, 1.8, 0]);
+  b.prof(shell([[0.46, 0.62, 0.05], [0.46, 3.42, 0.22], [-3.05, 3.42, 0.28], [-3.05, 0.62, 0.14]], [xr], R, 0.62), 2.6, C.white, 0, { bevel: 0.16 });
+  both((s) => {
+    b.box(3.42, 0.32, 0.06, C.red, -1.3, 1.78, s * 1.29, { r: 0.04, ink: 0.02 });
+    b.box(3.42, 0.09, 0.05, C.amber, -1.3, 1.52, s * 1.29, { r: 0.02, ink: 0.012 });
+    b.cyl('z', 0.5, 0.06, C.cream, -0.55, 2.62, s * 1.29, { ink: 0.026 });
+    b.box(0.66, 0.22, 0.08, C.red, -0.55, 2.62, s * 1.31, { r: 0.04, ink: 0.014 });
+    b.box(0.22, 0.66, 0.08, C.red, -0.55, 2.62, s * 1.31, { r: 0.04, ink: 0.014 });
+    b.decal(windowTex(css(C.white)), 1.15, 0.72, [-2.0, 2.65, s * 1.312], s > 0 ? 'left' : 'right');
+    b.box(0.1, 1.6, 0.06, C.steel, -3.07, 2.4, s * 0.06, { r: 0.02, ink: 0.012 });
+  });
+  sideText(b, '120', 0.95, 0.42, -0.35, 1.13, 1.312, { color: '#d8434f', ink: false, size: 190 });
+  b.box(0.05, 0.07, 1.8, C.amber, -3.08, 3.1, 0, { r: 0.02, ink: 0.014, shade: 0 });
+  tail(b, -3.08, 1.2, 0.95, '120');
+  engine(r, 2.0, 1.05, [0.9, 0.9, 0], 0.7);
+  roundLamps(r, 3.02, 1.14, 0.8);
+  bumper(r, 3.16, 0.68, 2.36, 0.46, [2.5, 0, 0], null);
+  const flash = lightBar(r, 1.0, 2.94, 1.6, C.blue, C.red);
+  [xf, xr].forEach((x) => both((s) => r.wheel(x, s * 1.04, R, 0.5, C.red)));
+  r.act = { label: '响警笛', line: 'act_ambulance', siren: true, fn: flash };
+  return r.finish();
+}
+
+function schoolbus() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.9];
+  r.face = new Face({ lid: C.yellow, iris: '#8a5a2b', sass: 0 });
+  const [xf, xr, R] = [2.85, -2.2, 0.8];
+  rails(r, -3.6, 3.6, 0.86);
+  shaft(r, -2.0, 1.9, 0.8);
+  const b = r.part('body', [-0.4, 2.6, 0], [-0.6, 2.0, 0]);
+  b.prof(shell([[2.12, 0.86, 0.05], [2.16, 2.0, 0.08], [1.92, 3.5, 0.35], [-3.8, 3.54, 0.4], [-3.85, 0.86, 0.18]], [xr], R, 0.86), 2.6, C.yellow, 0, { bevel: 0.16 });
+  b.prof([[1.86, 3.42, 0.05], [1.7, 3.66, 0.15], [-3.6, 3.7, 0.15], [-3.76, 3.42, 0.05]], 2.3, C.cream, 0, { bevel: 0.1 });
+  b.decal(r.face.eyes, 2.2, 1.15, [2.085, 2.72, 0], 'front', 0.16);
+  const wt = windowTex('#3d404d');
+  both((s) => {
+    for (let i = 0; i < 5; i++) b.decal(wt, 0.86, 0.86, [1.24 - i * 1.06, 2.76, s * 1.312], s > 0 ? 'left' : 'right');
+    [2.12, 1.26].forEach((y) => b.box(5.7, 0.1, 0.05, C.dark, -0.95, y, s * 1.3, { r: 0.02, ink: 0.01 }));
+    [1, -1].forEach((k) => b.ball(0.13, k * s > 0 ? C.red : C.amber, 1.78, 3.62, s * 0.95 - k * s * 0.17, { ink: 0.02, shade: 0 }));
+  });
+  sideText(b, '校车', 1.35, 0.6, -0.35, 1.7, 1.312, { color: '#3d404d', ink: false, size: 180 });
+  tail(b, -3.87, 1.36, 0.98, 'BUS');
+  mirrors(b, 2.2, 2.6, 1.62, C.dark);
+  // 长鼻子
+  const h = r.part('hood', [1.6, 2.2, 0], [3.0, 1.6, 0]);
+  h.add(deform(prof([[2.1, 1.0, 0.05], [2.1, 2.02, 0.12], [3.9, 1.8, 0.28], [3.92, 1.0, 0.1]], 1.7, { bevel: 0.15 }), (v) => { v.z *= 1 - Math.max(0, v.x - 2.1) * 0.05; }), C.yellow);
+  h.box(1.3, 0.05, 0.12, C.dark, 2.95, 1.96, 0, { r: 0.02, ink: 0.012, rot: [0, 0, -0.12] });
+  both((s) => {
+    const f = r.part('fender', [1.0, 0.4, s * 1.5], [xf, 1.5, s]);
+    f.prof([[3.9, 1.0, 0.05], [3.84, 1.62, 0.25], [3.1, 1.82, 0.35], [2.2, 1.72, 0.25], [2.05, 1.0, 0.05], ...arc(xf, R, 0.92, PI - 0.22, 0.22, 12)], 0.62, C.yellow, s * 1.02, { bevel: 0.1 });
+  });
+  const g = r.part('grille', [2.2, 0.6, 0], [3.95, 1.4, 0]);
+  g.box(0.14, 0.72, 1.0, CHROME, 3.95, 1.4, 0, { r: 0.08 });
+  for (let i = 0; i < 4; i++) g.box(0.08, 0.07, 0.8, C.black, 4.01, 1.18 + i * 0.15, 0, { r: 0.02, ink: 0 });
+  roundLamps(r, 3.86, 1.36, 0.98, 0.21);
+  bumper(r, 4.12, 0.78, 2.6, 0.5, [2.6, 0, 0], null);
+  engine(r, 2.95, 1.42, [0.7, 0.9, 0], 0.8);
+  const sign = r.part('stopsign', [0, 1.0, 2.2], [0.75, 1.68, 1.34]);
+  sign.box(0.5, 0.08, 0.06, C.dark, 0.98, 1.68, 1.35, { r: 0.02, ink: 0.014 });
+  sign.cyl('z', 0.34, 0.07, C.red, 1.3, 1.68, 1.36, { seg: 8, ink: 0.026 });
+  sign.decal(textTex('停', { ink: false, color: '#ffffff', size: 190 }), 0.72, 0.34, [1.3, 1.68, 1.4], 'left');
+  both((s) => { r.wheel(xf, s * 1.08, R, 0.5, C.dark); r.wheel(xr, s * 1.08, R, 0.52, C.dark); });
+  r.act = { label: '伸停牌', line: 'act_schoolbus', fn: (q) => { sign.group.rotation.y = -q * 1.45; } };
+  return r.finish();
+}
+
+function icecream() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.95];
+  r.face = new Face({ lid: C.pink, iris: '#8a5a2b', sass: 0 });
+  const [xf, xr, R] = [1.7, -1.6, 0.68];
+  lowFrame(r, -2.5, 2.4, 0.54);
+  const b = r.part('body', [0, 2.3, 0], [0, 1.5, 0]);
+  b.prof([[2.78, 1.3, 0.1], [2.6, 1.95, 0.25], [2.12, 3.12, 0.5], [-2.6, 3.12, 0.6], [-2.76, 1.3, 0.1]], 2.44, C.cream, 0, { bevel: 0.26 });
+  b.prof(shell([[2.86, 0.56, 0.2], [2.92, 1.5, 0.35], [2.6, 1.72, 0.1], [-2.8, 1.72, 0.15], [-2.84, 0.56, 0.25]], [xf, xr], R, 0.56), 2.56, C.pink, 0, { bevel: 0.2 });
+  // 奶油顺着车身往下滴
+  both((s) => {
+    for (let i = 0; i < 12; i++) {
+      const long = [0.1, 0.24, 0.05, 0.18][i % 4];
+      b.box(0.4, 0.26 + long, 0.07, C.cream, -2.3 + i * 0.41, 1.66 - long / 2, s * 1.27, { r: 0.13, ink: 0.014, shade: 0 });
+    }
+    b.box(4.9, 0.14, 0.09, C.cream, -0.04, 1.76, s * 1.26, { r: 0.04, ink: 0, shade: 0 });
+    b.decal(windowTex(css(C.pink)), 0.72, 0.72, [1.62, 2.38, s * 1.232], s > 0 ? 'left' : 'right');
+  });
+  b.decal(r.face.eyes, 1.95, 1.08, [2.4, 2.46, 0], 'front', 0.39);
+  tail(b, -2.86, 1.0, 0.86, 'ICE');
+  both((s) => {
+    const w = r.part('counter', [0, 0.6, s * 2.2], [-0.6, 2.2, s * 1.22]);
+    w.box(2.5, 0.96, 0.08, C.dark, -0.6, 2.36, s * 1.2, { r: 0.06 });
+    [[-1.3, C.pink], [-0.6, C.mint], [0.1, C.yellow]].forEach(([x, c]) => { // 橱窗里的小冰淇淋
+      w.cyl('y', 0.03, 0.3, C.orange, x, 2.1, s * 1.27, { r1: 0.13, ink: 0.014 });
+      w.ball(0.18, c, x, 2.36, s * 1.27, { ink: 0.018 });
+    });
+    w.box(2.7, 0.12, 0.42, C.white, -0.6, 1.88, s * 1.4, { r: 0.05 });
+    for (let i = 0; i < 8; i++) w.box(0.35, 0.08, 0.72, i % 2 ? C.white : C.red, -1.82 + i * 0.35, 2.9, s * 1.5, { r: 0.03, rot: [s * 0.42, 0, 0], ink: 0.018 });
+  });
+  const k = r.part('cone', [0, 1.6, 0], [-0.6, 3.1, 0]);
+  k.cyl('y', 0.62, 0.12, C.pink, -0.6, 3.14, 0);
+  const sp = r.sub(k);
+  sp.cyl('y', 0.16, 0.85, C.orange, -0.6, 3.58, 0, { r1: 0.44 });
+  [[0.25, 3.42], [0.33, 3.65], [0.41, 3.88]].forEach(([q, y]) => sp.add(new THREE.TorusGeometry(q, 0.03, 6, 24).rotateX(PI / 2), C.brown, { at: [-0.6, y, 0], ink: 0 }));
+  sp.ball(0.52, C.pink, -0.6, 4.22, 0);
+  sp.ball(0.4, C.white, -0.58, 4.72, 0.02);
+  sp.ball(0.14, C.red, -0.56, 5.16, 0.02, { ink: 0.024, shade: 0 });
+  for (let i = 0; i < 12; i++) { const a = i * 2.4; const y = 0.05 + (i % 4) * 0.11; const q = Math.sqrt(0.27 - y * y); sp.box(0.13, 0.05, 0.05, [C.yellow, C.blue, C.green][i % 3], -0.6 + Math.cos(a) * q, 4.22 + y, Math.sin(a) * q, { r: 0.02, rot: [0, i, 0.4], ink: 0.01, shade: 0 }); }
+  roundLamps(r, 2.88, 1.14, 0.82);
+  bumper(r, 3.02, 0.66, 2.4, 0.44, [2.4, 0, 0], null);
+  [xf, xr].forEach((x) => both((s) => r.wheel(x, s * 1.06, R, 0.48, C.white)));
+  r.act = { label: '转冰淇淋', line: 'act_icecream', fn: (q, t) => { sp.group.rotation.y = q * t * 4; } };
+  return r.finish();
+}
+
+// 垃圾车和洒水车的车头底盘
+function workTruck(r, o) {
+  r.face = new Face({ lid: o.color, iris: o.iris, sass: o.sass });
+  rails(r, -3.7, 3.2);
+  shaft(r, -1.9, 1.7);
+  flatCab(r, { x0: 1.3, x1: 3.4, y0: 1.1, y1: 3.2, w: 2.6, color: o.color, trim: o.trim, logo: o.logo, dir: [1.2, 2.6, 0] });
+  engine(r, 2.3, 1.55, [0.6, 0.9, 0], 0.95);
+  roundLamps(r, 3.44, 1.42, 0.95);
+  bumper(r, 3.6, 0.84, 2.85, 0.6, [2.7, 0, 0], o.plate);
+  tank(r, 'fueltank', 0.55, 0.85, -1.08, 0.8, 0.28, C.orange, [0, 0, -2.2]);
+  both((s) => r.wheel(2.4, s * 1.08, 0.82, 0.62, o.rim));
+  dualAxle(r, -1.75, o.rim);
+}
+function garbage() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.9];
+  workTruck(r, { color: C.green, trim: C.cream, logo: '净净', plate: 'OK', iris: '#8a5a2b', sass: 0.3, rim: C.yellow });
+  const b = r.part('bed', [-0.4, 2.4, 0], [-0.9, 2.2, 0]);
+  b.box(4.0, 0.22, 2.3, C.dark, -0.95, 1.34, 0);
+  b.prof([[1.05, 1.42, 0.08], [1.05, 3.3, 0.35], [-2.75, 3.5, 0.25], [-2.75, 1.42, 0.05]], 2.7, C.cream, 0, { bevel: 0.16 });
+  both((s) => {
+    [0.75, -0.42, -1.6].forEach((x) => b.box(0.16, 1.78, 0.1, C.green, x, 2.36, s * 1.36, { r: 0.04, ink: 0.022 }));
+    b.box(3.7, 0.2, 0.1, C.green, -0.86, 1.6, s * 1.36, { r: 0.04, ink: 0.022 });
+  });
+  sideText(b, '回收', 1.0, 0.5, -1.0, 2.5, 1.4, { color: '#5a9236', ink: false, size: 190 });
+  const hp = r.part('hopper', [-1.9, 0.9, 0], [-2.8, 3.4, 0]);
+  hp.prof([[-2.8, 1.05, 0.05], [-2.8, 3.48, 0.1], [-3.35, 3.36, 0.35], [-4.15, 2.3, 0.3], [-4.05, 1.05, 0.3]], 2.6, C.green, 0, { bevel: 0.14 });
+  both((s) => {
+    hp.tube([[-2.95, 3.1, s * 1.34], [-3.5, 2.1, s * 1.36]], 0.09, C.dark, { seg: 4 });
+    hp.tube([[-3.4, 2.28, s * 1.36], [-3.75, 1.62, s * 1.36]], 0.055, CHROME, { seg: 4, ink: 0.018 });
+  });
+  for (let i = 0; i < 4; i++) hp.box(0.06, 0.16, 0.5, i % 2 ? C.dark : C.yellow, -4.14, 1.86, -0.75 + i * 0.5, { r: 0.02, ink: 0.012 });
+  const bin = r.sub(hp, [-4.2, 1.5, 0]);
+  bin.prof([[-4.2, 0.75, 0.06], [-4.2, 1.5, 0.05], [-4.9, 1.5, 0.05], [-4.8, 0.75, 0.06]], 0.8, C.blue, 0, { bevel: 0.05 });
+  bin.box(0.8, 0.1, 0.9, C.yellow, -4.55, 1.55, 0, { r: 0.04 });
+  tail(r.builders[0], -3.76, 1.0, 0.85, null);
+  r.act = { label: '压一压', line: 'act_garbage', fn: (q, t) => { bin.group.rotation.z = -q * (0.9 + 0.7 * Math.sin(t * 3)); hp.group.rotation.z = -q * 0.12 * (1 + Math.sin(t * 3)); } };
+  return r.finish();
+}
+
+function sprinkler() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.9];
+  workTruck(r, { color: C.blue, trim: C.white, logo: '洒洒', plate: 'H2O', iris: '#c9682a', sass: 0.15, rim: C.white });
+  const w = r.part('watertank', [-0.6, 2.4, 0], [-1.35, 2.4, 0]);
+  [-2.9, -0.2].forEach((x) => w.prof([[x - 0.3, 1.14, 0.05], [x - 0.3, 1.9, 0.05], [x + 0.3, 1.9, 0.05], [x + 0.3, 1.14, 0.05]], 2.0, C.dark));
+  w.add(lathe([[0.001, 2.45], [0.72, 2.4], [1.0, 2.15], [1.06, 1.9], [1.06, -1.9], [1.0, -2.15], [0.72, -2.4], [0.001, -2.45]], 40).rotateZ(PI / 2).scale(1, 1, 1.2), C.white, { at: [-1.35, 2.42, 0] });
+  [-3.0, -1.35, 0.3].forEach((x) => w.add(cyl('x', 1.085, 1.085, 0.2, 40).scale(1, 1, 1.2), C.blue, { at: [x, 2.42, 0], ink: 0.018 }));
+  both((s) => [[-2.15, 2.5, 0.2], [-0.55, 2.5, 0.2], [-2.45, 2.15, 0.12], [-0.85, 2.12, 0.12]].forEach(([x, y, q]) => { // 小水滴
+    const z = s * 1.2 * Math.sqrt(1.12 - (y - 2.42) ** 2);
+    w.add(lathe([[0.001, -q], [q * 0.8, -q * 0.6], [q, 0], [q * 0.6, q * 0.8], [0.001, q * 1.8]], 16).scale(1, 1, 0.3), 0x6cc3e8, { at: [x, y, z], ink: 0.02, shade: 0 });
+  }));
+  w.box(3.6, 0.08, 0.7, C.steel, -1.35, 3.5, 0, { r: 0.03, ink: 0.022 });
+  w.cyl('y', 0.3, 0.2, C.yellow, -1.35, 3.62, 0);
+  both((s) => { w.tube([[-3.55, 1.3, s * 0.3], [-3.86, 1.6, s * 0.3], [-3.86, 3.1, s * 0.3], [-3.3, 3.55, s * 0.3]], 0.045, CHROME, { ink: 0.018 }); });
+  for (let i = 0; i < 5; i++) w.cyl('z', 0.04, 0.6, CHROME, -3.86, 1.62 + i * 0.36, 0, { ink: 0.016 });
+  const n = r.part('nozzle', [-1.9, 0.2, 0], [-3.95, 0.95, 0]);
+  n.cyl('z', 0.1, 2.3, CHROME, -3.9, 0.95, 0, { ink: 0.026 });
+  [-0.9, -0.3, 0.3, 0.9].forEach((z) => n.cyl('x', 0.12, 0.26, C.yellow, -4.05, 0.92, z, { r1: 0.07, ink: 0.02 }));
+  const jet = r.sub(n);
+  [-0.9, -0.3, 0.3, 0.9].forEach((z) => jet.tube([[-4.15, 0.95, z], [-4.7, 1.15, z * 1.25], [-5.3, 0.75, z * 1.5], [-5.6, 0.08, z * 1.6]], 0.075, 0x8fd3ef, { ink: 0.014, shade: 0 }));
+  jet.group.scale.setScalar(0.001);
+  tail(r.builders[0], -3.76, 1.2, 0.85, null);
+  r.act = { label: '洒水啦', line: 'act_sprinkler', fn: (q, t) => { jet.group.scale.setScalar(Math.max(0.001, q * (0.94 + 0.06 * Math.sin(t * 18)))); } };
+  return r.finish();
+}
+
+function roller() {
+  const r = new Rig();
+  r.view = [1, 0.34, 0.95];
+  r.face = new Face({ lid: C.yellow, iris: '#3aa05a', sass: 0.35 });
+  const R = 1.0;
+  const X = 2.05;
+  const f = r.part('frame');
+  f.box(2.9, 0.42, 1.2, C.dark, -1.4, 1.05, 0, { r: 0.08 });
+  f.cyl('y', 0.3, 0.7, C.steel, 0.35, 1.05, 0);
+  // 前叉：两边抱住大铁轮
+  const y = r.part('yoke', [1.0, 1.7, 0], [0.4, 1.1, 0]);
+  y.box(0.42, 0.5, 2.96, C.orange, 0.68, 1.12, 0, { r: 0.1 });
+  y.box(0.3, 0.42, 2.96, C.orange, X + 1.28, 1.12, 0, { r: 0.1 });
+  both((s) => {
+    y.box(2.8, 0.42, 0.22, C.orange, X - 0.04, 1.12, s * 1.42, { r: 0.08 });
+    y.cyl('z', 0.3, 0.12, C.dark, X, 1.05, s * 1.55, { ink: 0.024 });
+    y.cyl('z', 0.14, 0.16, C.yellow, X, 1.05, s * 1.58, { ink: 0.018 });
+  });
+  for (let i = 0; i < 6; i++) y.box(0.05, 0.2, 0.3, i % 2 ? C.dark : C.yellow, X + 1.45, 1.12, -1.0 + i * 0.4, { r: 0.02, ink: 0.01 });
+  const d = r.part('steelroll', [2.4, 0, 0], [X, R, 0]);
+  const spin = r.sub(d);
+  spin.cyl('z', R, 2.5, CHROME, X, R, 0, { seg: 40, ink: 0.045 });
+  both((s) => {
+    spin.cyl('z', R * 0.8, 0.06, C.steel, X, R, s * 1.25, { seg: 32, ink: 0.022 });
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; spin.cyl('z', 0.11, 0.08, C.yellow, X + Math.cos(a) * 0.55, R + Math.sin(a) * 0.55, s * 1.28, { ink: 0.016 }); }
+  });
+  r.rollers.push({ g: spin.group, R });
+  const h = r.part('hood', [-1.2, 1.9, 0], [-2.2, 1.8, 0]);
+  h.prof([[-3.15, 1.12, 0.12], [-3.2, 1.95, 0.35], [-2.2, 2.36, 0.25], [-1.0, 2.42, 0.05], [-1.0, 1.12, 0.05]], 1.5, C.yellow, 0, { bevel: 0.15 });
+  both((s) => { for (let i = 0; i < 5; i++) h.box(0.09, 0.5, 0.05, C.dark, -2.85 + i * 0.2, 1.72, s * 0.755, { r: 0.02, ink: 0 }); });
+  tail(h, -3.2, 1.5, 0.5, null);
+  engine(r, -2.1, 1.75, [-0.6, 1.2, 0], 0.8);
+  stack(r, -1.55, 2.3, 3.5, 0.5, [-1.2, 2.6, 0.9]);
+  const c = r.part('cab', [0, 2.7, 0], [-0.4, 1.8, 0]);
+  c.prof([[-1.15, 1.28, 0.08], [-1.15, 3.5, 0.25], [0.3, 3.5, 0.25], [0.62, 2.4, 0.18], [0.5, 1.28, 0.1]], 1.95, C.yellow, 0, { bevel: 0.14 });
+  c.box(1.9, 0.18, 2.24, C.orange, -0.4, 3.56, 0, { r: 0.08 });
+  roofGear(c, 0.3, 3.64, 2.0);
+  c.decal(r.face.eyes, 1.8, 1.02, [0.49, 2.95, 0], 'front', 0.28);
+  c.fitDecal(r.face.lips, 1.2, 0.48, [0.6, 2.05, 0]);
+  cabWindows(c, -0.45, 2.88, 0.985, 1.05, 0.95, C.yellow);
+  sideText(c, '平平', 1.05, 0.46, -0.4, 1.95, 0.99);
+  mirrorsSmall(c, 0.42, 2.9, 1.18, C.orange);
+  both((s) => { const l = r.part('headlight', [1.4, 1.4, s * 1.4], [0.9, 1.7, s * 1.2]); l.cyl('y', 0.05, 0.4, C.dark, 0.72, 1.5, s * 1.15, { ink: 0.018 }); lampPair(l, 0.76, 1.78, s * 1.15, 0.4); });
+  both((s) => r.wheel(-1.75, s * 1.12, 1.0, 0.66, C.orange, { out: 2 }));
+  r.act = { label: '压平平', line: 'act_roller', fn: (q, t) => { y.group.position.y = y.group.userData.home.y + q * 0.035 * Math.sin(t * 40); } };
+  return r.finish();
+}
+
+function tow() {
+  const r = new Rig();
+  r.view = [1, 0.32, 0.9];
+  rails(r, -3.9, 3.1);
+  shaft(r, -2.0, 1.4);
+  noseFront(r, { X0: 1.3, cab: C.orange, hood: C.cream, fenL: C.orange, fenR: C.blue, rim: C.yellow, logo: '拉拉', plate: 'SOS', iris: '#2d72c4', sass: 0.6 });
+  tank(r, 'fueltank', 0.42, 0.98, 1.08, 1.05, 0.38, CHROME, [0, 0, 2.1]);
+  const d = r.part('deck', [-0.6, 0.9, 0], [-2.2, 1.5, 0]);
+  d.prof([[-0.45, 1.3, 0.05], [-0.45, 2.05, 0.12], [-3.9, 1.85, 0.12], [-3.95, 1.3, 0.05], [-3.1, 1.3, 0.05], ...arc(-2.0, 0.82, 1.0, PI - 0.5, 0.5, 12), [-0.9, 1.3, 0.05]], 2.7, C.orange, 0, { bevel: 0.1 });
+  both((s) => { for (let i = 0; i < 7; i++) d.box(0.32, 0.17, 0.05, i % 2 ? C.dark : C.yellow, -3.5 + i * 0.44, 1.86 + i * 0.018, s * 1.36, { r: 0.02, ink: 0.012 }); });
+  tail(d, -3.97, 1.56, 1.0, 'SOS');
+  const a = r.part('towarm', [-0.8, 1.8, 0], [-1.25, 2.1, 0]);
+  both((s) => {
+    a.box(0.5, 0.7, 0.16, C.dark, -1.25, 2.2, s * 0.42, { r: 0.05 });
+    a.prof([[-0.95, 2.1, 0.1], [-1.1, 2.55, 0.12], [-4.1, 4.02, 0.1], [-4.25, 3.75, 0.1]], 0.2, C.yellow, s * 0.42, { bevel: 0.05 });
+    a.tube([[-1.9, 2.0, s * 0.42], [-2.9, 3.2, s * 0.42]], 0.08, CHROME, { seg: 4 });
+  });
+  [-2.2, -3.2].forEach((x, i) => a.box(0.2, 0.2, 0.8, C.dark, x, 2.92 + i * 0.5, 0, { r: 0.04, ink: 0.022 }));
+  a.cyl('z', 0.24, 1.0, C.dark, -4.12, 3.86, 0);
+  a.cyl('z', 0.34, 0.6, C.red, -1.3, 2.62, 0);
+  const hk = r.sub(a, [-4.35, 3.8, 0], 'hook');
+  hk.cyl('y', 0.035, 1.1, C.dark, -4.36, 3.25, 0, { ink: 0.012 });
+  hk.box(0.3, 0.32, 0.3, C.red, -4.36, 2.66, 0, { r: 0.1 });
+  hk.tube([[-4.36, 2.5, 0], [-4.36, 2.36, 0], [-4.2, 2.22, 0], [-4.32, 2.06, 0], [-4.52, 2.14, 0]], 0.06, CHROME);
+  // 车尾托架：托住坏车的轮子
+  const k = r.part('towfork', [-1.6, 0, 0], [-4.0, 0.8, 0]);
+  k.box(1.1, 0.2, 0.36, C.steel, -4.4, 0.72, 0, { r: 0.05 });
+  k.box(0.22, 0.2, 2.1, C.yellow, -4.9, 0.66, 0, { r: 0.05 });
+  both((s) => k.box(0.5, 0.12, 0.2, C.dark, -5.1, 0.58, s * 0.9, { r: 0.04 }));
+  const flash = lightBar(r, 0.35, 3.62, 1.7, C.amber, C.amber);
+  dualAxle(r, -2.0, C.yellow);
+  r.act = { label: '升拖臂', line: 'act_tow', fn: (q, t) => { a.group.rotation.z = -q * 0.28; hk.group.rotation.z = q * (0.28 + 0.12 * Math.sin(t * 3)); flash(q, t); } };
+  return r.finish();
+}
+
+function doublebus() {
+  const r = new Rig();
+  r.view = [1, 0.3, 0.9];
+  r.face = new Face({ lid: C.red, iris: '#2f9e8f', sass: 0 });
+  const [xf, xr, R] = [2.3, -2.2, 0.8];
+  rails(r, -3.4, 3.4, 0.86);
+  const b = r.part('body', [0, 1.8, 0], [0, 1.8, 0]);
+  b.prof(shell([[3.62, 0.78, 0.18], [3.68, 2.7, 0.1], [-3.6, 2.7, 0.1], [-3.62, 0.78, 0.22]], [xf, xr], R, 0.78), 2.6, C.red, 0, { bevel: 0.18 });
+  b.decal(r.face.eyes, 2.2, 1.14, [3.695, 1.98, 0], 'front', 0.03);
+  const wt = windowTex('#b93541');
+  both((s) => {
+    for (let i = 0; i < 4; i++) b.decal(wt, 1.12, 0.82, [1.5 - i * 1.26, 2.05, s * 1.312], s > 0 ? 'left' : 'right');
+    b.box(0.72, 1.62, 0.06, C.cream, 3.02, 1.78, s * 1.3, { r: 0.06, ink: 0.022 });
+    b.box(0.54, 1.2, 0.06, 0x8fc1d6, 3.02, 1.92, s * 1.33, { r: 0.05, ink: 0.016, shade: 0 });
+    b.box(5.0, 0.1, 0.05, C.yellow, -0.7, 1.44, s * 1.3, { r: 0.02, ink: 0.012 });
+  });
+  tail(b, -3.64, 1.2, 0.98, '2F');
+  const u = r.part('glass', [0, 4.0, 0], [0, 3.4, 0]);
+  u.prof([[3.68, 2.86, 0.08], [3.42, 4.42, 0.5], [-3.5, 4.42, 0.55], [-3.6, 2.86, 0.08]], 2.6, C.red, 0, { bevel: 0.2 });
+  u.box(7.3, 0.24, 2.68, C.cream, 0.03, 2.8, 0, { r: 0.07 });
+  u.prof([[3.1, 4.36, 0.05], [2.95, 4.58, 0.12], [-3.0, 4.58, 0.12], [-3.2, 4.36, 0.05]], 2.0, C.cream, 0, { bevel: 0.08 });
+  u.decal(wt, 2.2, 0.98, [3.575, 3.58, 0], 'front', 0.165);
+  both((s) => { for (let i = 0; i < 5; i++) u.decal(wt, 1.12, 0.86, [2.5 - i * 1.26, 3.6, s * 1.312], s > 0 ? 'left' : 'right'); });
+  const g = r.part('routesign', [2.0, 1.6, 0], [3.72, 2.8, 0]);
+  g.box(0.12, 0.36, 1.7, C.dark, 3.74, 2.8, 0, { r: 0.05 });
+  g.decal(textTex('恰恰小镇', { color: '#ffd34d', ink: false, size: 118 }), 1.6, 0.68, [3.81, 2.8, 0]);
+  roundLamps(r, 3.68, 1.1, 0.95, 0.21);
+  bumper(r, 3.82, 0.74, 2.6, 0.46, [2.5, 0, 0], null);
+  engine(r, -2.9, 1.4, [-0.9, 0.3, 0], 0.8);
+  mirrorsSmall(b, 3.66, 2.3, 1.46, C.dark);
+  const bell = r.part('bell', [1.0, 1.2, 0], [2.3, 5.0, 0]);
+  both((s) => bell.box(0.1, 0.62, 0.1, C.dark, 2.3, 4.84, s * 0.38, { r: 0.03, ink: 0.018 }));
+  bell.box(0.12, 0.1, 0.92, C.dark, 2.3, 5.16, 0, { r: 0.03, ink: 0.018 });
+  const sw = r.sub(bell, [2.3, 5.12, 0]);
+  sw.add(lathe([[0.001, 0.34], [0.12, 0.32], [0.17, 0.12], [0.27, 0], [0.001, 0]], 20), C.yellow, { at: [2.3, 4.76, 0], ink: 0.026 });
+  sw.ball(0.07, C.dark, 2.3, 4.74, 0, { ink: 0.014 });
+  both((s) => { r.wheel(xf, s * 1.08, R, 0.52, C.cream); r.wheel(xr, s * 1.08, R, 0.52, C.cream); });
+  r.act = { label: '叮叮响', line: 'act_doublebus', fn: (q, t) => { sw.group.rotation.x = q * Math.sin(t * 9) * 0.7; } };
+  return r.finish();
+}
+
 export const VEHICLES = [
   { id: 'dump', name: '自卸车', build: dump },
   { id: 'lowboy', name: '大件运输车', build: lowboy },
@@ -850,4 +1250,13 @@ export const VEHICLES = [
   { id: 'fire', name: '消防车', build: fire },
   { id: 'amphibus', name: '水陆两栖巴士', build: amphibus },
   { id: 'car', name: '小轿车', build: () => car(false), ev: () => car(true) },
+  { id: 'police', name: '警车', build: police },
+  { id: 'ambulance', name: '救护车', build: ambulance },
+  { id: 'schoolbus', name: '校车', build: schoolbus },
+  { id: 'icecream', name: '冰淇淋车', build: icecream },
+  { id: 'garbage', name: '垃圾车', build: garbage },
+  { id: 'sprinkler', name: '洒水车', build: sprinkler },
+  { id: 'roller', name: '压路机', build: roller },
+  { id: 'tow', name: '清障车', build: tow },
+  { id: 'doublebus', name: '双层巴士', build: doublebus },
 ];

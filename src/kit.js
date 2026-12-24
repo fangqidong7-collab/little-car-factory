@@ -220,7 +220,7 @@ export class Builder {
       }
       this.fits = [];
     }
-    this.attach(body, mergeGeometries(this.inks));
+    this.attach(body, this.inks.length ? mergeGeometries(this.inks) : null);
     this.geos = this.inks = [];
   }
 

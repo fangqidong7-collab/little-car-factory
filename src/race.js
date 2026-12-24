@@ -1,6 +1,7 @@
 // 工程车赛跑：真正的 3D 车辆在四车道公路上往前开，镜头跟在车后面，点哪条车道就去哪条
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
+import { addStars, isCarUnlocked, carPrice, unlockCar, onAccountChange } from './account.js';
 import { buildRoadScene, makeBaseProps, laneAt, makeTapRing } from './road.js';
 import { say, hush, sfx } from './audio.js';
 
@@ -49,7 +50,22 @@ export class Race {
       const s = document.createElement('span');
       s.textContent = v.name;
       b.append(img, s);
-      b.onclick = () => this.start(i);
+      b.dataset.car = v.id;
+      const syncBtn = () => {
+        const locked = !isCarUnlocked(v.id);
+        b.classList.toggle('lock', locked);
+        if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
+        else delete b.dataset.lock;
+      };
+      syncBtn();
+      onAccountChange(syncBtn);
+      b.onclick = () => {
+        if (!isCarUnlocked(v.id)) {
+          if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); syncBtn(); }
+          else { sfx.nope(); say('adv_unlock_need'); return; }
+        }
+        this.start(i);
+      };
       return b;
     }));
   }
@@ -245,7 +261,10 @@ export class Race {
     const rank = this.player.done;
     sfx.ding();
     $('#raceRank').textContent = ['第一名！', '第二名！', '第三名！', '第四名！'][rank - 1];
-    $('#raceStars').textContent = `收集了 ${this.stars} 颗星星`;
+    const bonus = [10, 6, 4, 2][rank - 1] || 2;
+    const gain = this.stars + bonus;
+    addStars(gain);
+    $('#raceStars').textContent = `收集了 ${this.stars} 颗 + 名次奖励 ${bonus} 颗 = +${gain}★`;
     $('#medal').textContent = String(rank);
     $('#medal').className = `m${rank}`;
     this.ui('done');

@@ -1,7 +1,7 @@
 // 每种车的专属场景：路上会遇到只有它最拿手的事
 import * as THREE from 'three';
 import { PAL, cyl, prof, canvasTex } from './kit.js';
-import { model, flat, storyCard } from './road.js';
+import { model, flat, storyCard, findSpot, PERIOD } from './road.js';
 import { makeTrafficCar } from './traffic.js';
 
 // kind: stop = 停下来点大按钮；river = 下水游过去；slalom = 花门弯道
@@ -18,6 +18,15 @@ export const SPECIALS = {
   spmt: { kind: 'stop', prop: 'boulder', ahead: 5, label: '横着走', prompt: '大石头搬不动！我们横着走！' },
   amphibus: { kind: 'river', length: 150, prompt: '前面是大河！扑通，下水啦！' },
   car: { kind: 'slalom', length: 150, prompt: '花门弯弯路！左左右右钻过去！' },
+  police: { kind: 'stop', prop: 'cars', ahead: 7, label: '指挥交通', prompt: '前面有点堵！警车来指挥大家让一让！' },
+  ambulance: { kind: 'stop', prop: 'cars', ahead: 7, label: '响警笛', prompt: '救护车赶时间！请小车让出生命通道！' },
+  schoolbus: { kind: 'slalom', length: 150, prompt: '送小朋友上学啦！稳稳钻过花门！' },
+  icecream: { kind: 'slalom', length: 150, prompt: '冰淇淋车来啦！左左右右送甜筒！' },
+  garbage: { kind: 'stop', prop: 'sandpile', ahead: 2.2, label: '收垃圾', prompt: '路上有杂物！垃圾车快把它们收走！' },
+  sprinkler: { kind: 'stop', prop: 'dirt', ahead: 2.2, label: '冲干净', prompt: '路面脏兮兮的！洒水车来冲干净！' },
+  roller: { kind: 'stop', prop: 'pit', ahead: 5, label: '压平平', prompt: '路面坑坑洼洼！压路机把它压平平！' },
+  tow: { kind: 'stop', prop: 'cars', ahead: 7, label: '拖走坏车', prompt: '小车抛锚啦！清障车来帮忙拖走！' },
+  doublebus: { kind: 'slalom', length: 150, prompt: '双层观光巴士！稳稳钻过彩虹花门！' },
 };
 
 const catModel = () => model((b) => {
@@ -211,7 +220,7 @@ const LAND = {
   ],
 };
 
-export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null) {
+export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null, spots = []) {
   // 冒险模式：8 关按地理位置各自配专属水彩地标与小动物（只有广州有广州塔）
   const REGION_LAND = {
     gz: () => [storyCard('landmark', 26), storyCard('arcade', 9.5), storyCard('cow', 2.5)],
@@ -227,15 +236,38 @@ export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, 
     ? (REGION_LAND[region] || (type === 'snow' ? REGION_LAND.dongbei : type === 'north' ? REGION_LAND.huabei : REGION_LAND.gz))()
     : LAND[type]();
   const out = [];
+  const taken = spots.slice();
   for (let i = 0, x = 50; x < goal; i++, x += 52) {
     if (avoid(x)) continue;
     const kind = i % 3;
     const s = i % 2 ? 1 : -1;
     const n = kind === 2 ? 3 : 1;
+    if (storybook) {
+      // 前后挪一挪，挑一个离路最近又不压到别的画片的位置
+      const want = edge + (kind === 0 ? 27 : kind === 1 ? 11 : 4.5);
+      for (let k = 0; k < n; k++) {
+        const { hw } = kinds[kind].userData;
+        let best = null;
+        for (let dx = -12; dx <= 12; dx += 3) {
+          const at = x + k * 5 + dx;
+          if (avoid(at)) continue;
+          const spot = findSpot(taken, at, s * want, hw, { inner: edge - 0.9, period: PERIOD, max: want + 26 });
+          if (spot && (!best || spot.a < best.a)) best = spot;
+        }
+        if (!best) continue;
+        taken.push(best);
+        const m = kinds[kind].clone();
+        m.position.set(best.x, 0, best.a * best.side);
+        if (kind === 2 && k % 2) m.rotation.y = Math.PI;
+        scene.add(m);
+        out.push(m);
+      }
+      continue;
+    }
     for (let k = 0; k < n; k++) {
       const m = kinds[kind].clone();
       m.position.set(x + k * 3.4, 0, s * (edge + (kind === 0 ? 27 : kind === 1 ? 11 : 4.5 + k * 1.4)));
-      if (kind === 2) m.rotation.y = storybook ? (k % 2 ? Math.PI : 0) : s * (0.6 + k * 0.5);
+      if (kind === 2) m.rotation.y = s * (0.6 + k * 0.5);
       scene.add(m);
       out.push(m);
     }
@@ -249,6 +281,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
   const gates = []; // 要停下来答题的地方：红绿灯、收费站
   const W = edge - 0.8;
   const anims = [];
+  const blocks = []; // 建筑占住的路段，树和房子要让开
 
   const signFace = (text, bg = '#2e8b57', fg = '#ffffff') => {
     const tex = canvasTex(768, 160, (c) => {
@@ -269,12 +302,14 @@ export function addRoadStructures(scene, lv, edge, avoid) {
   };
 
   // 整条路上的 6 个安全位置（避开专属场景和中段事件）
-  const anchors = [0.1, 0.32, 0.38, 0.58, 0.65, 0.86].map((k) => Math.round(lv.road.goal * k));
+  const anchors = [0.09, 0.28, 0.36, 0.52, 0.62, 0.78, 0.88].map((k) => Math.round(lv.road.goal * k));
   list.forEach((kind, idx) => {
     if (!kind) return;
     let x = anchors[idx % anchors.length];
     if (avoid(x)) x += 44;
     if (avoid(x) || x >= lv.road.goal - 50) return;
+    const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4 }[kind] || 2.5;
+    blocks.push([x - room, x + room]);
 
     if (kind === 'gantry') {
       // 高速龙门架 + 绿色高速指路牌
@@ -448,8 +483,52 @@ export function addRoadStructures(scene, lv, edge, avoid) {
         wreck.position.x = pull;
         tri.visible = t < 4.6;
       });
+    } else if (kind === 'robot') {
+      // 小机器人英语帮手路障（只听得懂英语）
+      const words = ['rock', 'wood', 'snow', 'water'];
+      const wordId = words[(idx + lv.road.goal) % words.length];
+      const g = new THREE.Group();
+      const obs = model((b) => {
+        if (wordId === 'wood') b.cyl('z', 0.7, 9, PAL.brown, 0, 0.75, 0, { ink: 0.06 });
+        else if (wordId === 'snow') [-3, 0, 3].forEach((z) => b.ball(1.5, PAL.white, 0, 1.0, z, { ink: 0.06 }));
+        else if (wordId === 'water') b.cyl('y', 4.8, 0.08, 0x4ba3e3, 0, 0.05, 0, { ink: 0.03, shade: 0 });
+        else [-3, 0, 3].forEach((z) => b.add(new THREE.IcosahedronGeometry(1.3, 0), 0x8e95a3, { at: [0, 1.0, z], ink: 0.06 }));
+      });
+      const bot = model((b) => {
+        b.box(1.1, 1.1, 1.1, 0x5fb8ff, 0, 2.2, 0, { r: 0.2, ink: 0.04 });
+        b.box(0.85, 0.75, 0.85, 0xffffff, 0, 3.25, 0, { r: 0.16, ink: 0.04 });
+        [-0.22, 0.22].forEach((z) => b.ball(0.12, 0x22d3ee, -0.46, 3.3, z, { ink: 0, shade: 0 }));
+        b.cyl('y', 0.06, 0.45, PAL.yellow, 0, 3.85, 0, { ink: 0.02 });
+        b.ball(0.16, PAL.red, 0, 4.12, 0, { ink: 0.02, shade: 0 });
+      });
+      bot.position.set(0, 0.4, 3.8);
+      g.add(obs, bot);
+      g.position.x = x;
+      scene.add(g);
+      const gate = { kind: 'robot', wordId, x: x - 4, open: false, clearT: 0 };
+      gates.push(gate);
+      anims.push((dt) => {
+        bot.position.y = 0.4 + Math.sin(performance.now() / 320) * 0.25;
+        if (gate.open && gate.clearT < 1.2) {
+          gate.clearT += dt;
+          const k = Math.max(0.01, 1 - gate.clearT / 1.0);
+          obs.scale.setScalar(k);
+          obs.visible = k > 0.05;
+        }
+      });
+    } else if (kind === 'math') {
+      // 20 以内趣味加减法能量补给站
+      const g = model((b) => {
+        [-1, 1].forEach((s) => b.cyl('y', 0.26, 6.4, 0xffd166, 0, 3.2, s * (W - 0.5), { ink: 0.04 }));
+        b.box(1.6, 1.4, W * 2, 0x4ecdc4, 0, 6.5, 0, { r: 0.2, ink: 0.05 });
+        b.box(1.4, 1.2, 1.4, 0xffb703, 0, 0.7, 0, { r: 0.16, ink: 0.05 });
+      });
+      g.position.x = x;
+      scene.add(g);
+      const gate = { kind: 'math', x: x - 4, open: false };
+      gates.push(gate);
     }
   });
 
-  return { gates, update: (dt) => { for (const fn of anims) fn(dt); } };
+  return { gates, blocked: (x) => blocks.some(([a, b]) => x > a && x < b), update: (dt) => { for (const fn of anims) fn(dt); } };
 }

@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PARTS, INTRO } from './data.js';
 import { VEHICLES } from './vehicles.js';
+import { account, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll } from './account.js';
 import { Builder, PAL, cyl } from './kit.js';
 import { say, hush, talk, sfx } from './audio.js';
 import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
+import { Site } from './site.js';
 import { renderGearIcons } from './levels.js';
 
 const $ = (s) => document.querySelector(s);
@@ -83,6 +85,7 @@ let cur = null;
 let buildGame = null;
 let race = null;
 let adventure = null;
+let site = null;
 const photos = [];
 let gearIcons = {};
 let hl = null;
@@ -438,6 +441,17 @@ $('.tools').onclick = (e) => {
     controls.enabled = false;
     adventure.open(state.i);
   }
+  if (act === 'site') {
+    stopModes();
+    state.game = null;
+    closeCard();
+    settle(cur);
+    scene.remove(cur.root);
+    site ||= new Site({ renderer, canvas, rigOf, photos, onExit: () => { document.body.classList.remove('building'); show(state.i, state.ev); } });
+    document.body.classList.add('building');
+    controls.enabled = false;
+    site.open();
+  }
   if (act === 'spin') { controls.autoRotate = !controls.autoRotate; sfx.pop(); refresh(); }
   if (act === 'game') { stopModes(); if (state.game) { hush(); endGame(); } else startGame(); }
   if (act === 'play') {
@@ -477,6 +491,7 @@ function hitAt(cx, cy) {
   return ray.intersectObject(cur.root, true)[0]?.object.userData.partId;
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (site?.active) { down = null; return; } // 工地自己处理手势
   const game = race?.active ? race : adventure?.active ? adventure : null;
   if (game) { down = null; game.tap(e.clientX, e.clientY); return; }
   down = [e.clientX, e.clientY];
@@ -516,6 +531,7 @@ function frame() {
   last = t;
   if (race?.active) { race.frame(dt); return; }
   if (adventure?.active) { adventure.frame(dt); return; }
+  if (site?.active) { site.frame(dt); return; }
 
   for (const n of cur.nodes) {
     const u = n.userData;
@@ -613,9 +629,84 @@ VEHICLES.forEach((v, i) => {
   const s = document.createElement('span');
   s.textContent = v.name;
   b.append(img, s);
-  b.onclick = () => { show(i); b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); };
+  b.dataset.car = v.id;
+  b.onclick = () => {
+    if (!isCarUnlocked(v.id)) {
+      if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); syncBank(); }
+      else { sfx.nope(); say('adv_unlock_need'); return; }
+    }
+    show(i); b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  };
   $('.garage').append(b);
 });
+// 车库滑动条：看得见还有多少车，拖一拖、点箭头都能翻
+const garage = $('.garage');
+const slider = $('#garageSlider');
+const garageMax = () => Math.max(0, garage.scrollWidth - garage.clientWidth);
+function syncSlider() {
+  const max = garageMax();
+  slider.max = String(max);
+  slider.value = String(Math.round(garage.scrollLeft));
+  $('#garagePrev').disabled = garage.scrollLeft < 4;
+  $('#garageNext').disabled = garage.scrollLeft > max - 4;
+}
+garage.addEventListener('scroll', syncSlider, { passive: true });
+window.addEventListener('resize', syncSlider);
+slider.addEventListener('input', () => { garage.scrollLeft = Number(slider.value); });
+$('#garagePrev').onclick = () => garage.scrollBy({ left: -garage.clientWidth * 0.8, behavior: 'smooth' });
+$('#garageNext').onclick = () => garage.scrollBy({ left: garage.clientWidth * 0.8, behavior: 'smooth' });
+function syncBank() {
+  const open = VEHICLES.filter((v) => isCarUnlocked(v.id)).length;
+  $('#garageCount').textContent = isTestAll() ? `试车模式：${VEHICLES.length} 辆全开` : `共 ${VEHICLES.length} 辆，已有 ${open} 辆`;
+  const el = $('#bankStars');
+  if (el) el.textContent = String(account.totalStars);
+  document.querySelectorAll('.garage button[data-car]').forEach((b) => {
+    const id = b.dataset.car;
+    const locked = !isCarUnlocked(id);
+    b.classList.toggle('lock', locked);
+    if (locked) b.dataset.lock = `🔒${carPrice(id)}★`;
+    else delete b.dataset.lock;
+  });
+}
+onAccountChange(syncBank);
+syncBank();
+syncSlider();
+if ($('#bankBackup')) {
+  $('#bankBackup').onclick = () => { $('#backupCode').value = exportBackupCode(); $('#backupMsg').textContent = ''; $('#backupBox').hidden = false; };
+  $('#backupClose').onclick = () => { $('#backupBox').hidden = true; };
+  $('#backupCopy').onclick = () => { $('#backupCode').select(); try { document.execCommand('copy'); } catch {} $('#backupMsg').textContent = '已复制备份码！'; };
+  $('#backupImport').onclick = () => {
+    const ok = importBackupCode($('#backupCode').value);
+    $('#backupMsg').textContent = ok ? '恢复成功！星星和车辆都回来啦！' : '备份码格式不对，请检查是否复制完整。';
+    if (ok) syncBank();
+  };
+  // 试车模式要先答一道乘法题，孩子不会误开
+  let answer = 0;
+  const syncTest = () => { $('#testToggle').textContent = isTestAll() ? '关闭试车模式' : '试车模式：打开全部车辆'; $('#testAsk').hidden = true; };
+  syncTest();
+  $('#testToggle').onclick = () => {
+    if (isTestAll()) {
+      setTestAll(false);
+      syncTest();
+      if (!isCarUnlocked(VEHICLES[state.i].id)) show(0);
+      $('#testMsg').textContent = '已关闭，没买的车重新上锁。';
+      return;
+    }
+    const a = 6 + Math.floor(Math.random() * 4);
+    const b = 6 + Math.floor(Math.random() * 4);
+    answer = a * b;
+    $('#testQ').textContent = `家长请回答：${a} × ${b} = `;
+    $('#testAnswer').value = '';
+    $('#testMsg').textContent = '';
+    $('#testAsk').hidden = false;
+  };
+  $('#testOk').onclick = () => {
+    if (Number($('#testAnswer').value) !== answer) { $('#testMsg').textContent = '不对哦，再算算。'; return; }
+    setTestAll(true);
+    syncTest();
+    $('#testMsg').textContent = '已打开全部 20 辆车，不花星星。';
+  };
+}
 gearIcons = renderGearIcons(renderer);
 stage.visible = true;
 
@@ -625,5 +716,5 @@ frame();
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, get race() { return race; }, get adventure() { return adventure; }, get build() { return buildGame; }, get cur() { return cur; }, state, hitAt, camera, THREE, renderer };
+  window.__t = { controls, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get build() { return buildGame; }, get cur() { return cur; }, state, hitAt, camera, THREE, renderer };
 }

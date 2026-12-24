@@ -40,12 +40,33 @@ export function storyCard(key, h) {
   m.position.y = h / 2 - 0.05;
   m.rotation.y = -Math.PI / 2;
   g.add(m);
+  g.userData.hw = w / 2; // 半宽：摆放时用来避免互相重叠
   return g;
+}
+
+// 路边找空位：前后 near 米以内的画片左右不能重叠，也不能伸到马路上。
+// used 里记着已经占的位置；period 表示这段风景会循环，首尾也要错开
+export function findSpot(used, x, z, hw, { inner, near = 11, gap = 0.5, period = 0, max = 60 } = {}) {
+  const side = Math.sign(z);
+  let a = Math.max(Math.abs(z), inner + hw);
+  for (let again = true; again;) {
+    again = false;
+    for (const u of used) {
+      if (u.side !== side) continue;
+      let dx = Math.abs(u.x - x);
+      if (period) { dx %= period; dx = Math.min(dx, period - dx); }
+      if (dx < near && Math.abs(u.a - a) < u.hw + hw + gap - 0.001) { a = u.a + u.hw + hw + gap; again = true; }
+    }
+    if (a > max) return null;
+  }
+  return { x, a, hw, side };
 }
 
 export function makeBaseProps() {
   return {
     star: model((b) => b.add(prof(starPts, 0.42, { bevel: 0.1 }).rotateY(Math.PI / 2), 0xffc928, { at: [0, 1.5, 0], ink: 0.07 })),
+    // 水果和路边风景同一套水彩画
+    ...Object.fromEntries(['apple', 'banana', 'orange', 'grape', 'pear', 'peach'].map((k) => [k, storyCard(`fruit_${k}`, 2.3)])),
     cone: model((b) => [-1, 0, 1].forEach((i) => {
       b.box(0.95, 0.12, 0.95, PAL.orange, 0, 0.07, i * 1.05, { ink: 0.05 });
       b.add(cyl('y', 0.36, 0.08, 1.2), PAL.orange, { at: [0, 0.7, i * 1.05], ink: 0.05 });
@@ -275,6 +296,7 @@ export function buildRoadScene({
     m.position.y = h / 2 - 0.05;
     m.rotation.y = -Math.PI / 2;
     g.add(m);
+    g.userData.hw = w / 2;
     return g;
   };
   let tree, pine, windmill, decor, houses, lamp;
@@ -352,6 +374,28 @@ export function buildRoadScene({
   houses = [house(0xfff9ee, 0xff8a65), house(0xf2fbff, 0x6ec6f5), house(0xfff4e6, 0x6fd39b)];
   }
   const edge = half + 2.2;
+  // 绘本模式：先算好一整段的摆放位置，两段循环共用
+  const spots = [];
+  const plan = [];
+  if (storybook) {
+    const inner = edge - 0.9;
+    const want = (m, x, z, k = 1, ry = 0) => {
+      const s = findSpot(spots, x, z, m.userData.hw * k, { inner, period: PERIOD, max: 46 });
+      if (!s) return;
+      spots.push(s);
+      plan.push([m, x, s.a * s.side, k, ry]);
+    };
+    // 先放靠路边的小东西，再放房子，最后用树填空
+    for (let i = 0; i < 4; i++) { want(lamp, i * 32 + 4, -edge); want(lamp, i * 32 + 20, edge, 1, Math.PI); }
+    [-1, 1].forEach((k) => {
+      const o = k > 0 ? 16 : 0;
+      for (let i = 0; i < 4; i++) want(decor, i * 32 + 18 + o, k * edge, 0.9);
+      for (let i = 0; i < 4; i++) want(houses[(i + (k > 0 ? 1 : 0)) % 3], i * 32 + 11 + o, k * (edge + 6));
+      for (let i = 0; i < 4; i++) { want(tree, i * 32 + 26 + o, k * (edge + 3), 0.95 + (i % 3) * 0.1); want(i % 2 ? tree : pine, i * 32 + 2 + o, k * (edge + 5), 0.9 + (i % 2) * 0.14); }
+      for (let i = 0; i < 2; i++) want(windmill, i * 64 + 34 + o, k * (edge + 20));
+      for (let i = 0; i < 4; i++) want(i % 2 ? pine : tree, i * 32 + 20 + o, k * (edge + 17), 1.15);
+    });
+  }
   const scenery = [0, 1].map(() => {
     const g = new THREE.Group();
     const put = (m, x, z, k = 1, ry = 0) => {
@@ -361,20 +405,21 @@ export function buildRoadScene({
       c.rotation.y = ry;
       g.add(c);
     };
-    for (let i = 0; i < 8; i++) {
+    plan.forEach((p) => put(...p));
+    if (!storybook) for (let i = 0; i < 8; i++) {
       [-1, 1].forEach((k) => {
         const x = i * 16 + (k > 0 ? 6 : 0);
         const kind = (i * 2 + (k > 0 ? 1 : 0)) % 5;
         if (kind === 3) put(houses[(i + (k > 0 ? 1 : 0)) % 3], x, k * (edge + 7.2));
         else put(kind % 2 ? pine : tree, x, k * (edge + 3.4 + ((i * 7) % 5)), 0.85 + ((i * 3) % 4) * 0.12);
         if (i % 2 === 0) put(decor, x + 5, k * (edge + 2.0), 0.9);
-        if (i % 4 === 1) put(windmill, x + 10, k * (edge + 20), 1.0, storybook ? 0 : (k > 0 ? Math.PI * 0.85 : 0.25));
+        if (i % 4 === 1) put(windmill, x + 10, k * (edge + 20), 1.0, (k > 0 ? Math.PI * 0.85 : 0.25));
         else put(tree, x + 8, k * (edge + 14 + ((i * 5) % 7)), 1.15);
       });
     }
-    for (let i = 0; i < 4; i++) {
+    if (!storybook) for (let i = 0; i < 4; i++) {
       put(lamp, i * 32 + 4, -edge, 1, 0);
-      put(lamp, i * 32 + 20, edge, 1, storybook ? Math.PI : Math.PI);
+      put(lamp, i * 32 + 20, edge, 1, Math.PI);
     }
     // 简洁浅灰白路沿石
     const curb = new THREE.InstancedMesh(new THREE.BoxGeometry(1.94, 0.2, 0.48), new THREE.MeshBasicMaterial(), PERIOD);
@@ -439,7 +484,7 @@ export function buildRoadScene({
     sun.target.position.set(x, 0, 0);
   };
 
-  return { scene, camera, sun, follow, shade, dash, scenery, arch, updateScroll };
+  return { scene, camera, sun, follow, shade, dash, scenery, spots, arch, updateScroll };
 }
 
 /* ---------- 点哪条车道就去哪条：把手指位置换算成车道 ---------- */

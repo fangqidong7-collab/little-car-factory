@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="src/style.css" />
 </head>
 <body>
+  <div id="bankBar" aria-live="polite">
+    <span class="bankStars"><i class="star on"></i><b id="bankStars">0</b></span>
+    <button id="bankBackup" class="advMini" type="button" title="家长备份">💾</button>
+  </div>
   <canvas id="scene"></canvas>
 
   <header id="head">
@@ -27,6 +31,7 @@
     <button data-act="play" class="hot"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-13h-7z"/></svg><span></span></button>
     <button data-act="race"><svg viewBox="0 0 24 24"><path class="line" d="M5 4v16M5 5h12l-2 4 2 4H5"/></svg><span>赛跑</span></button>
     <button data-act="adv"><svg viewBox="0 0 24 24"><path class="line" d="M12 3a7 7 0 0 0-7 7c0 5 7 11 7 11s7-6 7-11a7 7 0 0 0-7-7z"/><circle cx="12" cy="10" r="2.2"/></svg><span>大冒险</span></button>
+    <button data-act="site"><svg viewBox="0 0 24 24"><path class="line" d="M4 21V11l8-7 8 7v10zM10 21v-6h4v6"/></svg><span>工地</span></button>
     <button data-act="spin"><svg viewBox="0 0 24 24"><path class="line" d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4.5h-4.5"/></svg><span>转一转</span></button>
     <button data-act="game"><svg viewBox="0 0 24 24"><circle class="line" cx="10" cy="10" r="6.5"/><path class="line" d="m15 15 6 6"/></svg><span>找一找</span></button>
   </nav>
@@ -64,7 +69,8 @@
       <div id="advHud" hidden>
         <b id="advLvName"></b>
         <span class="advScore"><i class="star on"></i><b id="advStarText">0</b></span>
-        <span id="advPass" hidden>🎫 通行卡</span>
+        <span id="advPass" hidden>🎫 高速卡</span>
+        <span id="advFruit" hidden></span>
       </div>
       <div id="advNodes" hidden></div>
       <div class="advTopBtns">
@@ -93,7 +99,16 @@
       <button id="advGo" hidden>装好了，出发！</button>
     </div>
 
-    <div id="advAsk" hidden>
+        <div id="advRobot" hidden>
+      <div class="askHead"><span id="advRobotPic">🤖</span><h2 id="advRobotText"></h2><button id="advRobotAgain" class="optSay" type="button" aria-label="再听一遍">🔊</button></div>
+      <div id="advRobotCards"></div>
+    </div>
+    <div id="advMath" hidden>
+      <div class="askHead"><span id="advMathPic"></span><h2 id="advMathText"></h2></div>
+      <div id="advMathDots"></div>
+      <div id="advMathCards"></div>
+    </div>
+<div id="advAsk" hidden>
       <div class="askHead"><span id="advAskPic"></span><h2 id="advAskText"></h2></div>
       <div id="advAskCards"></div>
     </div>
@@ -135,6 +150,37 @@
     </div>
   </div>
 
+  <div id="siteUI" hidden>
+    <div id="siteTop">
+      <div id="siteSteps"></div>
+      <span id="siteStars"></span>
+      <button id="siteAgain" class="advMini" type="button" aria-label="再说一遍">🔊</button>
+      <button id="siteExit" class="advMini" type="button" aria-label="退出">×</button>
+    </div>
+    <div id="siteText"></div>
+    <div id="siteFly" hidden></div>
+    <div id="siteStreet" hidden><button id="sitePrev" type="button" aria-label="上一条街">◀</button><button id="siteAdd" type="button">＋ 新地块</button><button id="siteMove" type="button">搬房子</button><button id="siteZoom" type="button">看全景</button><button id="siteNext" type="button" aria-label="下一条街">▶</button></div>
+    <div id="sitePick" hidden></div>
+    <div id="siteLock" hidden>
+      <img id="siteLockPic" alt="">
+      <p id="siteLockTip"></p>
+      <div class="row"><button id="siteLockYes" type="button">带它回家</button><button id="siteLockNo" type="button">知道啦</button></div>
+    </div>
+    <div id="siteCount" hidden></div>
+    <button id="siteHold" type="button" hidden>按住</button>
+    <div id="siteColors" hidden></div>
+    <div id="siteHand" hidden>👆</div>
+    <div id="siteDone" hidden>
+      <h2 id="siteDoneTitle"></h2>
+      <p id="siteDoneStars"></p>
+      <p id="siteDoneTip"></p>
+      <div class="row">
+        <button id="siteMore" type="button">看看小镇</button>
+        <button id="siteQuit" type="button">回工厂</button>
+      </div>
+    </div>
+  </div>
+
   <div id="power" hidden>
     <button data-ev="0"><svg viewBox="0 0 24 24"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>油车</button>
     <button data-ev="1"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-13h-7z"/></svg>电车</button>
@@ -152,6 +198,12 @@
   </aside>
 
   <footer class="garage"></footer>
+  <div id="garageBar">
+    <button id="garagePrev" type="button" aria-label="往前看">◀</button>
+    <input id="garageSlider" type="range" min="0" max="100" value="0" step="1" aria-label="左右滑动看更多车" />
+    <button id="garageNext" type="button" aria-label="往后看">▶</button>
+    <b id="garageCount"></b>
+  </div>
 
   <div id="cover">
     <button id="start"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
@@ -169,6 +221,33 @@
       document.body.appendChild(d);
     }, true);
   </script>
+    <div id="unlockBox" hidden>
+    <div class="box">
+      <button id="unlockClose" type="button" aria-label="关闭">×</button>
+      <h2>星星车库</h2>
+      <p id="unlockTip">攒够星星就能换新车啦！</p>
+      <div id="unlockGrid"></div>
+    </div>
+  </div>
+  <div id="backupBox" hidden>
+    <div class="box">
+      <button id="backupClose" type="button" aria-label="关闭">×</button>
+      <h2>家长存档备份</h2>
+      <p>升级或换设备前，把下面的备份码抄下来；粘贴后点恢复，星星和车辆都不会丢。</p>
+      <textarea id="backupCode" rows="4"></textarea>
+      <div class="row">
+        <button id="backupCopy" type="button">复制备份码</button>
+        <button id="backupImport" type="button">恢复存档</button>
+      </div>
+      <p id="backupMsg"></p>
+      <div class="testBox">
+        <button id="testToggle" type="button"></button>
+        <div id="testAsk" hidden><label for="testAnswer" id="testQ"></label><input id="testAnswer" type="number" inputmode="numeric" /><button id="testOk" type="button">确定</button></div>
+        <p id="testMsg"></p>
+      </div>
+    </div>
+  </div>
+
   <script src="dist/app.js"></script>
   <script>window.__ready = !document.getElementById('bootErr');</script>
 </body>

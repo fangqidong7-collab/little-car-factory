@@ -8,3 +8,8 @@ web
 tools/story-shots
 tools/adv-shots
 .DS_Store
+android/.gradle
+android/build
+android/app/build
+android/local.properties
+dist/*.apk

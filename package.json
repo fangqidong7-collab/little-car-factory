@@ -8,7 +8,8 @@
     "voice": "esbuild src/data.js --bundle --format=esm --outfile=tools/data.tmp.mjs --log-level=error && node -e \"import('./tools/data.tmp.mjs').then(m=>require('fs').writeFileSync('tools/lines.json',JSON.stringify(m.LINES)))\" && .venv/bin/python tools/voice.py",
     "check": "node tools/shot.mjs",
     "check:games": "node tools/race.mjs",
-    "web:serve": "python3 -m http.server 8080 --directory web"
+    "web:serve": "python3 -m http.server 8080 --directory web",
+    "apk": "JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ANDROID_SDK_ROOT=/opt/homebrew/share/android-commandlinetools android/gradlew -p android assembleRelease && cp android/app/build/outputs/apk/release/app-release.apk dist/little-car-factory.apk"
   },
   "keywords": [],
   "author": "",

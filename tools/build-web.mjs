@@ -25,7 +25,7 @@ for (const [a, b] of [
   ['src/style.css"', `src/style.css?v=${version}"`],
   ['dist/app.js"', `dist/app.js?v=${version}"`],
   ['</head>', '  <link rel="manifest" href="manifest.webmanifest" />\n  <link rel="icon" href="icon-192.png" />\n</head>'],
-  ['</body>', "  <script>if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function () {});</script>\n</body>"],
+  ['</body>', "  <script>if ('serviceWorker' in navigator && window.isSecureContext) { navigator.serviceWorker.register('sw.js').catch(function () {}); navigator.serviceWorker.ready.then(function (r) { r.active.postMessage('save-voices'); }); }</script>\n</body>"],
 ]) {
   if (html.split(a).length !== 2) throw new Error(`index.html 里应该正好有一处：${a}`);
   html = html.replace(a, () => b);
@@ -44,6 +44,6 @@ const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=$
 const sw = fs.readFileSync(from('tools/sw.template.js'), 'utf8')
   .replace('__VERSION__', () => JSON.stringify(version))
   .replace('__CORE__', () => JSON.stringify(core))
-  .replace('__VOICES__', () => JSON.stringify(voices.map((f) => `./audio/${f}`)));
+  .replace('__VOICES__', () => JSON.stringify(Object.fromEntries(voices.map((f) => [`./audio/${f}`, createHash('sha256').update(fs.readFileSync(from(`audio/${f}`))).digest('hex').slice(0, 8)]))));
 fs.writeFileSync(to('sw.js'), sw);
 console.log(`web/ 版本 ${version}，语音 ${voices.length} 条`);

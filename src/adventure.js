@@ -12,7 +12,8 @@ import { PARTS } from './data.js';
 import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, makeMathQuiz } from './edu.js';
 import { makeFruit } from './fruit3d.js';
 import { PAL, setStorybookStyle, canvasTex } from './kit.js';
-import { say, hush, sfx, bgm, setMuted, isMuted } from './audio.js';
+import { say, hush, sfx, bgm, isMuted } from './audio.js';
+import { bindMute, applyMute, toggleMute as toggleMuteAll, syncMuteUI as syncMuteAll } from './mute.js';
 
 const LANE = 4.6;
 const laneZ = (l) => (l - 1) * LANE; // 三车道：0, 1, 2
@@ -164,11 +165,19 @@ function makeAdvProps() {
   };
 }
 
+// 任务限定能出车的车：没写 cars 的地方（大兴安岭）所有车都能去
+const ALL_CARS = VEHICLES.map((_, i) => i);
+const taskCars = (lv) => {
+  const ids = lv?.task?.cars;
+  if (!ids) return ALL_CARS;
+  return VEHICLES.map((v, i) => (ids.includes(v.id) ? i : -1)).filter((i) => i >= 0);
+};
+
 export class Adventure {
   constructor({ renderer, rigOf, photos, gearIcons, onExit, onRepair }) {
     Object.assign(this, { renderer, rigOf, photos, gearIcons, onExit, onRepair });
     this.save = account;
-    setMuted(this.save.muted);
+    applyMute();
     this.active = false;
     this.phase = 'pick'; // pick | garage | run | done
     this.levelIdx = 0;
@@ -211,7 +220,7 @@ export class Adventure {
       if (e.key === 'm' || e.key === 'M') this.toggleMute();
     });
     $('#advExit').onclick = $('#advQuit').onclick = () => this.close();
-    $('#advMute').onclick = () => this.toggleMute();
+    bindMute($('#advMute'));
     $('#advDexBtn').onclick = $('#advDoneDex').onclick = () => this.openDex();
     $('#advPause').onclick = () => this.setPaused(!this.paused);
     $('#advResume').onclick = () => this.setPaused(false);
@@ -223,7 +232,14 @@ export class Adventure {
     $('#advNext').onclick = () => {
       const more = this.routePos + 1 < this.route.length;
       const lv = more ? this.route[this.routePos + 1] : (this.levelIdx + 1) % LEVELS.length;
-      this.ready(() => { if (more) this.routePos++; this.enterGarage(lv); });
+      if (more) this.routePos++;
+      this.levelIdx = lv;
+      this.route = [lv];
+      this.routePos = 0;
+      this.fitCar();
+      this.save.lastCity = lv;
+      this.persist();
+      this.showPick();
     };
     $('#advPickCar').onclick = () => this.showPick();
     const nameInput = $('#advName');
@@ -237,26 +253,25 @@ export class Adventure {
   }
 
   toggleMute() {
-    this.save.muted = !isMuted();
-    setMuted(this.save.muted);
-    if (!this.save.muted && this.active) bgm.start();
-    this.persist();
-    this.syncMuteUI();
+    toggleMuteAll();
   }
 
   syncMuteUI() {
-    const m = isMuted();
-    $('#advMute').textContent = m ? '🔇' : '🔊';
-    $('#advMute').setAttribute('aria-label', m ? '打开声音' : '静音');
+    syncMuteAll();
   }
 
   updateTitle() {
-    $('#advPickTitle').textContent = `${this.driverLabel()}的天气大冒险：选一辆车吧！`;
+    $('#advPickTitle').textContent = `${this.driverLabel()}的天气大冒险：去哪儿出任务？`;
   }
 
   open(carIdx = 0) {
     this.active = true;
     this.carIdx = carIdx;
+    // 不固定去广州：接着上次去的城市，第一次进来随机挑一站
+    const last = this.save.lastCity;
+    this.levelIdx = Number.isInteger(last) && last >= 0 && last < LEVELS.length ? last : Math.floor(Math.random() * LEVELS.length);
+    this.route = [this.levelIdx];
+    this.routePos = 0;
     $('#advUI').hidden = false;
     $('#advDex').hidden = true;
     bgm.start();
@@ -317,78 +332,102 @@ export class Adventure {
     $('#advBubble').hidden = !text;
   }
 
-  /* ---------- 1. 选车 & 选关 ---------- */
+  /* ---------- 1. 选任务（城市）& 选车 ---------- */
+  // 当前这辆车不能跑这单任务时，换成这单任务能用的第一辆（优先已解锁的）
+  fitCar() {
+    const ok = taskCars(LEVELS[this.levelIdx]);
+    if (ok.includes(this.carIdx)) return;
+    this.carIdx = ok.find((i) => isCarUnlocked(VEHICLES[i].id)) ?? ok[0];
+  }
+
   showPick() {
     this.v = 0;
     this.x = 0;
     this.z = 0;
     this.detachCar();
+    this.fitCar();
+    this.route = [this.levelIdx];
+    this.routePos = 0;
     this.buildPreviewRoad(LEVELS[this.levelIdx]);
     this.attachCar(this.carIdx, []);
     this.ui('pick');
     $('#advName').value = this.save.driverName;
     this.updateTitle();
 
-    // 8 关全部解锁：点亮想去的几站，连成自己的专属路线！
+    // 车辆网格：只摆这单任务能去的车
+    const renderCars = () => {
+      const ok = taskCars(LEVELS[this.levelIdx]);
+      $('#advCarGrid').replaceChildren(...ok.map((i) => {
+        const v = VEHICLES[i];
+        const b = document.createElement('button');
+        const skill = VEHICLE_SKILLS[v.id];
+        const img = document.createElement('img');
+        img.src = this.photos[i];
+        img.alt = '';
+        const s = document.createElement('span');
+        s.textContent = v.name;
+        const tag = document.createElement('small');
+        tag.textContent = skill.label;
+        b.append(img, s, tag);
+        if (i === this.carIdx) b.classList.add('on');
+        const syncBtn = () => {
+          const locked = !isCarUnlocked(v.id);
+          b.classList.toggle('lock', locked);
+          if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
+          else delete b.dataset.lock;
+          b.classList.toggle('broken', !locked && !canDrive(v.id));
+        };
+        syncBtn();
+        b.onclick = () => {
+          if (!isCarUnlocked(v.id)) {
+            if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); syncBtn(); }
+            else { sfx.nope(); say('adv_unlock_need'); return; }
+          }
+          this.carIdx = i;
+          sfx.pop();
+          const lv = this.levelIdx;
+          this.ready(() => this.enterGarage(lv));
+        };
+        return b;
+      }));
+    };
+
+    // 8 个地方各是一类任务：选一个地方，看这单任务干什么、谁能去
     const renderRoute = () => {
-      if (!this.route.length) this.route = [0];
-      this.route.sort((a, b) => a - b);
-      this.levelIdx = this.route[0];
-      $('#advRouteBar').textContent = `本次路线（共 ${this.route.length} 站）：` + this.route.map((i) => LEVELS[i].place).join(' → ');
+      const cur = LEVELS[this.levelIdx];
+      const t = cur.task || {};
+      $('#advRouteBar').innerHTML = `<b>${cur.weatherIcon} ${cur.place} · ${t.name || cur.title}</b><span>${t.who || ''}</span>`;
+      $('#advCarHint').textContent = t.cars ? '这单任务能出车的车车：' : '所有车车都能去，想开哪辆点哪辆：';
       $('#advLevels').replaceChildren(...LEVELS.map((lv, idx) => {
         const b = document.createElement('button');
         const st = this.save.stars[lv.id] || 0;
-        const picked = this.route.includes(idx);
-        b.className = `advLv${picked ? ' picked on' : ''}`;
-        b.innerHTML = `<span><i class="lvCheck">${picked ? '✓' : ''}</i>${lv.weatherIcon} ${lv.place}</span><small>${st ? '★'.repeat(st) : lv.weather}</small>`;
+        const on = idx === this.levelIdx;
+        const tk = lv.task || {};
+        b.className = `advLv${on ? ' picked on' : ''}`;
+        b.dataset.id = lv.id;
+        b.innerHTML = `<span><i class="lvCheck">${on ? '✓' : ''}</i>${lv.weatherIcon} ${lv.place}</span><small>${tk.name || lv.weather}</small>${st ? `<i class="lvStars">${'★'.repeat(st)}</i>` : ''}`;
+        b.title = tk.desc || lv.title;
         b.onclick = () => {
+          if (idx === this.levelIdx) return;
           sfx.pop();
-          if (picked && this.route.length > 1) this.route = this.route.filter((x) => x !== idx);
-          else if (!picked) this.route.push(idx);
+          this.levelIdx = idx;
+          this.route = [idx];
           this.routePos = 0;
-          renderRoute();
-          this.buildPreviewRoad(LEVELS[this.route[0]]);
+          this.save.lastCity = idx;
+          this.persist();
+          this.fitCar();
+          this.buildPreviewRoad(LEVELS[idx]);
           this.attachCar(this.carIdx, []);
+          renderRoute();
+          renderCars();
+          say(`adv_task_${lv.id}`);
         };
         return b;
       }));
     };
     renderRoute();
-
-    // 车辆网格
-    $('#advCarGrid').replaceChildren(...VEHICLES.map((v, i) => {
-      const b = document.createElement('button');
-      const skill = VEHICLE_SKILLS[v.id];
-      const img = document.createElement('img');
-      img.src = this.photos[i];
-      img.alt = '';
-      const s = document.createElement('span');
-      s.textContent = v.name;
-      const tag = document.createElement('small');
-      tag.textContent = skill.label;
-      b.append(img, s, tag);
-      const syncBtn = () => {
-        const locked = !isCarUnlocked(v.id);
-        b.classList.toggle('lock', locked);
-        if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
-        else delete b.dataset.lock;
-        b.classList.toggle('broken', !locked && !canDrive(v.id));
-      };
-      syncBtn();
-      b.onclick = () => {
-        if (!isCarUnlocked(v.id)) {
-          if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); syncBtn(); }
-          else { sfx.nope(); say('adv_unlock_need'); return; }
-        }
-        this.carIdx = i;
-        sfx.pop();
-        this.routePos = 0;
-        const lv = this.route[0];
-        this.ready(() => this.enterGarage(lv));
-      };
-      return b;
-    }));
-    say('adv_pick');
+    renderCars();
+    say(`adv_task_${LEVELS[this.levelIdx].id}`);
   }
 
   buildPreviewRoad(lv) {
@@ -476,6 +515,11 @@ export class Adventure {
   /* ---------- 2. 改装站（两轮 3 选 1） ---------- */
   enterGarage(levelIdx) {
     this.levelIdx = levelIdx;
+    this.route = [levelIdx];
+    this.routePos = 0;
+    this.fitCar();
+    this.save.lastCity = levelIdx;
+    this.persist();
     const lv = LEVELS[levelIdx];
     this.v = 0;
     this.x = 0;
@@ -488,7 +532,7 @@ export class Adventure {
     this.ui('garage');
     this.renderNodes(false);
     $('#advGo').hidden = true;
-    $('#advWeatherTag').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.title}`;
+    $('#advWeatherTag').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.task?.name || lv.title}`;
     this.renderRound();
     say(lv.introLine, { then: () => { if (this.phase === 'garage') say(lv.rounds[0].line); } });
   }
@@ -638,7 +682,7 @@ export class Adventure {
       this.snowWall = null;
     }
 
-    $('#advLvName').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.weather}`;
+    $('#advLvName').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.task?.name || lv.weather}`;
     this.updateStarHud();
   }
 

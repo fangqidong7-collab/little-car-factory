@@ -10,9 +10,10 @@ const from = (p) => path.join(root, p);
 const to = (p) => path.join(web, p);
 
 fs.rmSync(web, { recursive: true, force: true });
-for (const d of ['src', 'dist', 'audio']) fs.mkdirSync(to(d), { recursive: true });
+for (const d of ['src', 'dist', 'audio', 'art']) fs.mkdirSync(to(d), { recursive: true });
 const voices = fs.readdirSync(from('audio')).filter((f) => f.endsWith('.mp3')).sort();
-const files = ['src/style.css', 'dist/app.js', ...voices.map((f) => `audio/${f}`)];
+const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg'];
+const files = ['src/style.css', 'dist/app.js', ...art, ...voices.map((f) => `audio/${f}`)];
 for (const f of files) fs.copyFileSync(from(f), to(f));
 
 // 每次内容变化，文件地址跟着变，学习机不会一直用旧缓存
@@ -40,7 +41,7 @@ fs.writeFileSync(to('manifest.webmanifest'), JSON.stringify({
   icons: [192, 512].map((s) => ({ src: `icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png' })),
 }, null, 2));
 
-const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=${version}`];
+const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=${version}`, ...art.map((f) => `./${f}`)];
 const sw = fs.readFileSync(from('tools/sw.template.js'), 'utf8')
   .replace('__VERSION__', () => JSON.stringify(version))
   .replace('__CORE__', () => JSON.stringify(core))

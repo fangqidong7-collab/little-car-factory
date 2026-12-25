@@ -13,7 +13,8 @@ CACHE = OUT / "cache.json"
 
 
 async def main():
-    OUT.mkdir(exist_ok=True)
+    if not OUT.exists():
+        OUT.mkdir()
     lines = json.loads((ROOT / "tools" / "lines.json").read_text("utf-8"))
     cache = json.loads(CACHE.read_text("utf-8")) if CACHE.exists() else {}
     gate = asyncio.Semaphore(6)

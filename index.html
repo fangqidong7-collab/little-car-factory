@@ -9,6 +9,7 @@
 <body>
   <div id="bankBar" aria-live="polite">
     <span class="bankStars"><i class="star on"></i><b id="bankStars">0</b></span>
+    <button id="bankMute" class="advMini" type="button" aria-label="静音">🔊</button>
     <button id="bankBackup" class="advMini" type="button" title="家长备份">💾</button>
   </div>
   <canvas id="scene"></canvas>
@@ -29,12 +30,19 @@
     <button data-act="open"><svg viewBox="0 0 24 24"><path d="M9.5 9.5h5v5h-5z"/><path class="line" d="M7 7 3 3m0 3.5V3h3.5M17 7l4-4m-3.5 0H21v3.5M7 17l-4 4m0-3.5V21h3.5M17 17l4 4m0-3.5V21h-3.5"/></svg><span>拆开</span></button>
     <button data-act="build"><svg viewBox="0 0 24 24"><path d="M21 6.5a5.5 5.5 0 0 1-7.4 5.1L6.8 18.4a2 2 0 0 1-2.9-2.9l6.9-6.8A5.5 5.5 0 0 1 17.6 2l-3 3 .7 3 3 .7z"/></svg><span>拼装</span></button>
     <button data-act="play" class="hot"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-13h-7z"/></svg><span></span></button>
-    <button data-act="race"><svg viewBox="0 0 24 24"><path class="line" d="M5 4v16M5 5h12l-2 4 2 4H5"/></svg><span>赛跑</span></button>
-    <button data-act="adv"><svg viewBox="0 0 24 24"><path class="line" d="M12 3a7 7 0 0 0-7 7c0 5 7 11 7 11s7-6 7-11a7 7 0 0 0-7-7z"/><circle cx="12" cy="10" r="2.2"/></svg><span>大冒险</span></button>
-    <button data-act="town"><svg viewBox="0 0 24 24"><path class="line" d="M4 21V11l8-7 8 7v10zM10 21v-6h4v6"/></svg><span>回小镇</span></button>
     <button data-act="spin"><svg viewBox="0 0 24 24"><path class="line" d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4.5h-4.5"/></svg><span>转一转</span></button>
     <button data-act="game"><svg viewBox="0 0 24 24"><circle class="line" cx="10" cy="10" r="6.5"/><path class="line" d="m15 15 6 6"/></svg><span>找一找</span></button>
   </nav>
+
+  <div id="factoryUI" hidden>
+    <div id="factoryTop">
+      <b id="factoryName">车车工厂</b>
+      <div class="topRight">
+        <button id="factoryMute" class="advMini" type="button" aria-label="静音">🔊</button>
+        <button id="factoryExit" class="advMini" type="button" aria-label="回小镇">×</button>
+      </div>
+    </div>
+  </div>
 
   <div id="buildUI" class="subbar" hidden>
     <div id="buildTray" class="barBtns"></div>
@@ -58,10 +66,13 @@
       <div class="row">
         <button id="raceAgain">再跑一次</button>
         <button id="racePick">换一辆</button>
-        <button id="raceQuit">回工厂</button>
+        <button id="raceQuit">回小镇</button>
       </div>
     </div>
-    <button id="raceExit" aria-label="退出">×</button>
+    <div class="topRight" id="raceTools">
+      <button id="raceMute" class="advMini" aria-label="静音">🔊</button>
+      <button id="raceExit" aria-label="退出">×</button>
+    </div>
   </div>
 
   <div id="advUI" hidden>
@@ -90,6 +101,7 @@
       </div>
       <div id="advRouteBar"></div>
       <div id="advLevels"></div>
+      <div id="advCarHint"></div>
       <div id="advCarGrid"></div>
     </div>
 
@@ -127,7 +139,7 @@
         <button id="advAgain">再玩一次</button>
         <button id="advPickCar">换辆车</button>
         <button id="advDoneDex">道具图鉴</button>
-        <button id="advQuit">回工厂</button>
+        <button id="advQuit">回小镇</button>
       </div>
     </div>
 
@@ -156,12 +168,29 @@
       <b id="townName"></b>
       <div id="siteSteps"></div>
       <span id="siteStars"></span>
-      <button id="siteAgain" class="advMini" type="button" aria-label="再说一遍">🔊</button>
+      <button id="siteMute" class="advMini" type="button" aria-label="静音">🔊</button>
       <button id="siteExit" class="advMini" type="button" aria-label="退出">×</button>
     </div>
     <div id="siteText"></div>
     <div id="siteFly" hidden></div>
-    <div id="siteStreet" hidden><button id="sitePrev" type="button" aria-label="上一条街">◀</button><button id="siteAdd" type="button">＋ 新地块</button><button id="siteMove" type="button">搬房子</button><button id="siteZoom" type="button">看全景</button><button id="siteNext" type="button" aria-label="下一条街">▶</button></div>
+    <div id="siteStreet" hidden>
+      <button id="siteAdd" type="button">＋ 新地块</button>
+      <button id="siteRoad" type="button">🛣 修路</button>
+      <button id="siteMove" type="button">搬房子</button>
+    </div>
+    <div id="siteZoomBar" hidden>
+      <button id="siteZoomIn" type="button" aria-label="放大">＋</button>
+      <button id="siteZoomOut" type="button" aria-label="缩小">－</button>
+    </div>
+    <div id="siteRoadBox" hidden>
+      <button id="siteRoadNo" type="button" class="advMini" aria-label="先不修">×</button>
+      <h2>修一格马路</h2>
+      <p id="siteRoadInfo"></p>
+      <div class="row">
+        <button id="siteRoadWork" type="button">🚜 工程车来修</button>
+        <button id="siteRoadSkip" type="button">✨ 直接修好</button>
+      </div>
+    </div>
     <button id="siteTask" type="button" hidden><i>🏁</i>出任务</button>
     <button id="sitePhone" type="button" aria-label="接电话" hidden>📞</button>
     <div id="sitePick" hidden></div>

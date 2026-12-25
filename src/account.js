@@ -1,5 +1,6 @@
 // 统一账户与存档管理：沿用 qiaqia_adventure_v1 向下兼容，绝不清空恰恰已攒的星星与徽章
 const SAVE_KEY = 'qiaqia_adventure_v1';
+export const GRID_V = 2;
 
 // 原有 11 台车默认免费可用；新增 9 台车用星星逐步兑换（按每局 25~35 星，约 3 轮换 1 台）
 export const BASE_CARS = [
@@ -42,24 +43,98 @@ function readCare(d) {
   return out;
 }
 
-// 工地里盖好的房子：种类和屋顶颜色
+/* ---------- 小镇网格：一格 10 米见方，路和地都放在格子里 ---------- */
+export const CELL = 10; // 一格 10×10 米
+export const ROAD_PER_STAR = 5; // 1 颗星 = 5 米路
+export const ROAD_COST = CELL / ROAD_PER_STAR; // 修一格路花 2 颗星
+export const cellKey = (gx, gz) => `${gx},${gz}`;
+const parseKey = (k) => { const m = /^(-?\d+),(-?\d+)$/.exec(k); return m ? [Number(m[1]), Number(m[2])] : null; };
+export const inGrid = (gx, gz) => Number.isInteger(gx) && Number.isInteger(gz) && Math.abs(gx) <= 70 && Math.abs(gz) <= 40;
+export const townRoadPrice = (cells = 1) => cells * ROAD_COST;
+
+// 开局十字路口：东西主街 + 南北小路，交在 (0,0)
+const BASE_ROADS = (() => {
+  const r = [];
+  for (let gx = -4; gx <= 4; gx++) r.push([gx, 0]);
+  for (let gz = -3; gz <= 3; gz++) if (gz) r.push([0, gz]);
+  return r;
+})();
+// 停车楼（车车工厂）占的位置：不能盖房子，也不长树
+export const FACTORY_CELLS = [[-4, -1], [-3, -1], [-4, -2], [-3, -2]];
+const isFactoryCell = (gx, gz) => FACTORY_CELLS.some(([x, z]) => x === gx && z === gz);
+// 路口四周默认的空地：以后孩子自己选新地块往外扩
+const BASE_LOTS = [
+  [-2, -1], [-1, -1], [1, -1], [2, -1], [-1, -2], [1, -2],
+  [-3, 1], [-2, 1], [-1, 1], [1, 1], [2, 1], [3, 1], [-1, 2], [1, 2],
+];
+const BASE_BUMPY = [[1, -1], [-1, 1]]; // 两块坑洼地，要先压平
+
+function freshGrid() {
+  const g = {};
+  BASE_ROADS.forEach(([gx, gz]) => { g[cellKey(gx, gz)] = 'r'; });
+  BASE_LOTS.forEach(([gx, gz]) => {
+    if (isFactoryCell(gx, gz)) return;
+    g[cellKey(gx, gz)] = BASE_BUMPY.some(([x, z]) => x === gx && z === gz) ? 'b' : 'l';
+  });
+  return g;
+}
+
+// 旧存档（一条直街、每段 6 块地）→ 新网格，房子和块数都不丢
+function oldCell(no, i) { return [no * 4 + [-2, -1, 1][i % 3], i < 3 ? -1 : 1]; }
+function legacyGrid(d) {
+  const g = {};
+  BASE_ROADS.forEach(([gx, gz]) => { g[cellKey(gx, gz)] = 'r'; });
+  const oldHouses = Array.isArray(d.builtHouses) ? d.builtHouses : [];
+  const flats = new Set(Array.isArray(d.flatLots) ? d.flatLots.filter(Number.isInteger) : []);
+  let blocks = Number.isInteger(d.townStreets) && d.townStreets > 0 ? d.townStreets : 1;
+  oldHouses.forEach((h) => { if (Number.isInteger(h?.p) && h.p >= 0) blocks = Math.max(blocks, Math.floor(h.p / 6) + 1); });
+  blocks = Math.min(blocks, 40); // 搬到网格最多保留 40 段（240 块地），小地图够大
+  for (let no = 0; no < blocks; no++) for (let i = 0; i < 6; i++) {
+    const [gx, gz] = oldCell(no, i);
+    const k = cellKey(gx, gz);
+    if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || g[k]) continue;
+    const p = no * 6 + i;
+    const hasHouse = oldHouses.some((h) => h && h.p === p);
+    g[k] = hasHouse ? 'l' : flats.has(p) ? 'f' : [2, 4].includes(i) ? 'b' : 'l';
+  }
+  return g;
+}
+
+function cleanGrid(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const k of Object.keys(raw)) {
+    const p = parseKey(k);
+    if (!p || !inGrid(p[0], p[1])) continue;
+    const v = raw[k];
+    if (v === 'r' || v === 'l' || v === 'b' || v === 'f') out[k] = v;
+  }
+  return out;
+}
+
+// 工地里盖好的房子：种类、屋顶颜色和格子坐标
 const HOUSE_TYPES = ['cabin', 'bakery', 'school', 'tower', 'castle'];
 const ROOF_COLORS = ['red', 'blue', 'yellow'];
-// 小镇一条街 6 块地，其中两块坑坑洼洼，要先用压路机压平
-export const LOTS = 6;
-const rough = (p) => [2, 4].includes(p % LOTS);
-export const isBumpy = (p) => rough(p) && !account.flatLots.includes(p); // 压平过的地一直是平的
-const MAX_LOT = 600;
-// 每座房子记住自己的地块；旧存档没有地块编号，依次放到平地上
-function readHouses(list) {
+function readHouses(list, legacy) {
   const out = [];
   const used = new Set();
   for (const h of Array.isArray(list) ? list : []) {
     if (!h || !HOUSE_TYPES.includes(h.t) || !ROOF_COLORS.includes(h.c)) continue;
-    let p = h.p;
-    if (!Number.isInteger(p) || p < 0 || p >= MAX_LOT || used.has(p)) { p = 0; while (used.has(p) || rough(p)) p++; }
-    used.add(p);
-    out.push({ t: h.t, c: h.c, p });
+    let gx, gz;
+    if (legacy) {
+      const p = h.p;
+      if (!Number.isInteger(p) || p < 0 || p >= 600) continue;
+      [gx, gz] = oldCell(Math.floor(p / 6), p % 6);
+    } else {
+      gx = h.gx;
+      gz = h.gz;
+      if (!inGrid(gx, gz) && Number.isInteger(h.p) && h.p >= 0) [gx, gz] = oldCell(Math.floor(h.p / 6), h.p % 6);
+    }
+    if (!inGrid(gx, gz) || isFactoryCell(gx, gz)) continue;
+    const k = cellKey(gx, gz);
+    if (used.has(k)) continue;
+    used.add(k);
+    out.push({ t: h.t, c: h.c, gx, gz });
   }
   return out;
 }
@@ -79,10 +154,11 @@ function defaults() {
     mathLevel: 1,
     mathStreak: 0,
     builtHouses: [],
-    flatLots: [],
-    townStreets: 1,
+    townGrid: freshGrid(),
+    gridV: GRID_V,
     carCare: {},
     fruitRuns: {},
+    lastCity: -1, // 天气大冒险上次去的城市，下次进来接着去那儿
   };
 }
 
@@ -93,6 +169,15 @@ function load() {
     if (!raw) return def;
     const d = JSON.parse(raw);
     if (!d || typeof d !== 'object') return def;
+    const legacy = d.gridV !== GRID_V || !d.townGrid || typeof d.townGrid !== 'object';
+    const grid = legacy ? legacyGrid(d) : cleanGrid(d.townGrid);
+    // 盖好的房子脚下一定要有一块地；旧档按 p 换到新格子
+    const houses = readHouses(d.builtHouses, legacy).filter((h) => {
+      const k = cellKey(h.gx, h.gz);
+      if (grid[k] === 'r') return false;
+      if (!grid[k] || grid[k] === 'b' || grid[k] === 'f') grid[k] = 'l';
+      return true;
+    });
     const cars = Array.isArray(d.unlockedCars) ? d.unlockedCars.filter((x) => typeof x === 'string') : [];
     const mergedCars = [...new Set([...BASE_CARS, ...cars])];
     return {
@@ -108,11 +193,12 @@ function load() {
       wordMastery: d.wordMastery && typeof d.wordMastery === 'object' ? d.wordMastery : {},
       mathLevel: [1, 2, 3].includes(d.mathLevel) ? d.mathLevel : 1,
       mathStreak: Number.isInteger(d.mathStreak) && d.mathStreak >= 0 ? d.mathStreak : 0,
-      builtHouses: readHouses(d.builtHouses),
-      flatLots: Array.isArray(d.flatLots) ? [...new Set(d.flatLots.filter((p) => Number.isInteger(p) && p >= 0 && p < MAX_LOT))] : [],
-      townStreets: Number.isInteger(d.townStreets) && d.townStreets >= 1 ? Math.min(d.townStreets, MAX_LOT / LOTS) : 1,
+      builtHouses: houses,
+      townGrid: grid,
+      gridV: GRID_V,
       carCare: readCare(d.carCare),
       fruitRuns: readRuns(d.fruitRuns),
+      lastCity: Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1,
     };
   } catch {
     return def;
@@ -138,38 +224,59 @@ export function addStars(n) {
   persistAccount();
 }
 
-export function addHouse(t, c, p) {
-  if (!HOUSE_TYPES.includes(t) || !ROOF_COLORS.includes(c) || account.builtHouses.some((h) => h.p === p)) return;
-  account.builtHouses.push({ t, c, p });
-  persistAccount();
-}
-
-// 搬房子：搬到空地，或者和另一座房子互换位置
-export function moveHouse(from, to) {
-  const a = account.builtHouses.find((h) => h.p === from);
-  const b = account.builtHouses.find((h) => h.p === to);
-  if (!a || from === to || (!b && isBumpy(to))) return false;
-  a.p = to;
-  if (b) b.p = from;
+// 花星星：不够就不扣，返回 false
+export function spendStars(n) {
+  if (!Number.isFinite(n) || n <= 0 || account.totalStars < n) return false;
+  account.totalStars -= Math.floor(n);
   persistAccount();
   return true;
 }
-export function flattenLot(p) {
-  if (!isBumpy(p)) return;
-  account.flatLots.push(p);
+
+/* ---------- 网格读写 ---------- */
+export const gridCode = (gx, gz) => account.townGrid[cellKey(gx, gz)] || '';
+export const isRoad = (gx, gz) => gridCode(gx, gz) === 'r';
+export const isLot = (gx, gz) => { const c = gridCode(gx, gz); return c === 'l' || c === 'b' || c === 'f'; };
+export const isBumpy = (gx, gz) => gridCode(gx, gz) === 'b';
+export const isFactoryGround = (gx, gz) => isFactoryCell(gx, gz);
+export const houseAt = (gx, gz) => account.builtHouses.find((h) => h.gx === gx && h.gz === gz) || null;
+
+// 开一块新地（空白格）
+export function addLot(gx, gz) {
+  if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || gridCode(gx, gz)) return false;
+  account.townGrid[cellKey(gx, gz)] = 'l';
+  persistAccount();
+  return true;
+}
+// 修好一格马路
+export function addRoad(gx, gz) {
+  if (!inGrid(gx, gz) || isFactoryCell(gx, gz)) return false;
+  const c = gridCode(gx, gz);
+  if (c === 'r') return true;
+  if (c) return false;
+  account.townGrid[cellKey(gx, gz)] = 'r';
+  persistAccount();
+  return true;
+}
+export function flattenLot(gx, gz) {
+  if (gridCode(gx, gz) !== 'b') return;
+  account.townGrid[cellKey(gx, gz)] = 'f';
   persistAccount();
 }
-// 小镇有几段街区：至少能装下所有房子；平地都盖满了自动多一段
-export function streetCount() {
-  let n = Math.max(account.townStreets, ...account.builtHouses.map((h) => Math.floor(h.p / LOTS) + 1));
-  const used = new Set(account.builtHouses.map((h) => h.p));
-  let free = false;
-  for (let p = 0; p < n * LOTS && !free; p++) free = !used.has(p) && !isBumpy(p);
-  return Math.min(MAX_LOT / LOTS, free ? n : n + 1);
-}
-export function addStreet() {
-  account.townStreets = Math.min(MAX_LOT / LOTS, streetCount() + 1);
+export function addHouse(t, c, gx, gz) {
+  if (!HOUSE_TYPES.includes(t) || !ROOF_COLORS.includes(c) || !isLot(gx, gz) || houseAt(gx, gz)) return;
+  account.builtHouses.push({ t, c, gx, gz });
   persistAccount();
+}
+// 搬房子：搬到空地，或者和另一座房子互换位置；坑洼地不能搬进去
+export function moveHouse(from, to) {
+  const a = houseAt(from.gx, from.gz);
+  const b = houseAt(to.gx, to.gz);
+  if (!a || (from.gx === to.gx && from.gz === to.gz) || !isLot(to.gx, to.gz)) return false;
+  if (!b && isBumpy(to.gx, to.gz)) return false;
+  a.gx = to.gx; a.gz = to.gz;
+  if (b) { b.gx = from.gx; b.gz = from.gz; }
+  persistAccount();
+  return true;
 }
 
 export function carPrice(id) {

@@ -48,7 +48,8 @@ export const flat = (w, d, color, x, y, z) => {
   m.position.set(x, y, z);
   return m;
 };
-export const tree = (key, h, x, z, ry = Math.PI / 2) => { const c = storyCard(key, h); c.rotation.y = ry; c.position.set(x, 0, z); return c; };
+// 路边的水彩画片：和天气大冒险用同一套 billboard 卡片，每帧跟着镜头转（见 faceScene）
+export const tree = (key, h, x, z) => { const c = storyCard(key, h, { billboard: true }); c.position.set(x, 0, z); return c; };
 
 // 笔直的马路（沿 x 方向）
 export function road(x0, x1, z, w) {

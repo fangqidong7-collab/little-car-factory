@@ -5,9 +5,11 @@ import { VEHICLES } from './vehicles.js';
 import { setStorybookStyle } from './kit.js';
 import { account, addStars, carPrice } from './account.js';
 import { say, hush, sfx, bgm, talk } from './audio.js';
+import { bindMute } from './mute.js';
 import { HOUSES, ROOFS } from './siteProps.js';
 import { CALLS, MISSIONS, SELF } from './rescueData.js';
 import { place, station, animal, tree, road } from './rescueProps.js';
+import { faceScene } from './road.js';
 import { GAMES } from './rescueGames.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -26,7 +28,7 @@ const ownsCar = (id) => carPrice(id) > 0 && account.unlockedCars.includes(id);
 // 固定的界面骨架，没有任何外来内容
 const HTML = `
 <div id="rescueUI" hidden>
-  <div class="rTop"><span class="rStars"></span><button class="rAgain advMini" type="button" aria-label="再说一遍">🔊</button><button class="rExit advMini" type="button" aria-label="退出">×</button></div>
+  <div class="rTop"><span class="rStars"></span><button class="rMute advMini" type="button" aria-label="静音">🔊</button><button class="rExit advMini" type="button" aria-label="退出">×</button></div>
   <div class="rText"></div>
   <button class="rPhone" type="button" aria-label="接电话" hidden><i>📞</i></button>
   <div class="rCall" hidden><img class="rPic" alt=""><img class="rWho" alt=""></div>
@@ -58,7 +60,7 @@ export class Rescue {
     this.$ = (c) => this.ui.querySelector(`.${c}`);
     this.$('rExit').onclick = () => this.close();
     this.$('rBack').onclick = () => this.close();
-    this.$('rAgain').onclick = () => { this.touch(); this.speak(); };
+    bindMute(this.$('rMute'));
     this.$('rPhone').onclick = () => this.answer();
     this.$('rStop').onclick = () => this.command('stop');
     this.$('rGo').onclick = () => this.command('go');
@@ -95,7 +97,7 @@ export class Rescue {
 
   /* ---------- 进出 ---------- */
   // mission：fire / ambulance / police-traffic / police-chase / tow，不传就随机
-  // house：小镇里的房子 { t, c, p }，着火的是它、受伤的是住在里面的小动物；streets：小镇有几段街，越长追车越远
+  // house：小镇里的房子 { t, c, gx, gz }，着火的是它、受伤的是住在里面的小动物；streets：小镇有几百米路，越长追车越远
   // answered：在外面已经点过电话，直接接通；onExit({ done, house })：离开时调用一次
   open({ mission = null, house = null, streets = 1, answered = false, onExit = null } = {}) {
     if (this.active) return false;
@@ -147,7 +149,7 @@ export class Rescue {
 
   // 同一个来电不会连着来两次
   chooseCall(mission, house) {
-    const h = house && Object.prototype.hasOwnProperty.call(HOUSES, house.t) ? { t: house.t, p: house.p, c: Object.prototype.hasOwnProperty.call(ROOFS, house.c) ? house.c : 'red' } : null;
+    const h = house && Object.prototype.hasOwnProperty.call(HOUSES, house.t) ? { t: house.t, p: house.p, c: Object.prototype.hasOwnProperty.call(ROOFS, house.c) ? house.c : 'red', gx: house.gx, gz: house.gz } : null;
     let list = CALLS;
     if (MISSIONS.includes(mission)) list = CALLS.filter((c) => c.game === mission);
     else {
@@ -436,6 +438,7 @@ export class Rescue {
     const cam = new THREE.PerspectiveCamera(fov, w / h, 0.5, 400);
     cam.position.set(...eye);
     cam.lookAt(...look);
+    faceScene(scene, cam); // 照片里的路边画片也要正对镜头
     r.setPixelRatio(1);
     r.setSize(w, h, false);
     r.render(scene, cam);
@@ -489,6 +492,7 @@ export class Rescue {
     this.hint();
     if (this.phase === 'pick' && this.idle > 12) this.glowRight();
     if (['pick', 'play'].includes(this.phase) && this.idle > REPEAT_AFTER * (this.told + 1) && !this.holding && this.finger === null) { this.told++; this.speak(); }
+    faceScene(this.scene, this.camera); // 和大冒险一样：路边画片每帧转向镜头
     this.renderer.render(this.scene, this.camera);
   }
 

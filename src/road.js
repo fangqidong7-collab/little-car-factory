@@ -87,6 +87,17 @@ export function faceCamera(groups, camera) {
   }
 }
 
+// 整个场景里所有 billboard 画片一起转向镜头（救援中心、修路工地等共用）
+export function faceScene(scene, camera) {
+  let cards = scene.userData.cards;
+  if (!cards) {
+    cards = [];
+    scene.traverse((o) => { if (o.userData && o.userData.billboard) cards.push(o); });
+    scene.userData.cards = cards;
+  }
+  faceCamera(cards, camera);
+}
+
 // 路边找空位：前后 near 米以内的画片左右不能重叠，也不能伸到马路上。
 // used 里记着已经占的位置；period 表示这段风景会循环，首尾也要错开
 export function findSpot(used, x, z, hw, { inner, near = 11, gap = 0.5, period = 0, max = 60 } = {}) {

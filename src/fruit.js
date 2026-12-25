@@ -9,6 +9,7 @@ import { makeBaseProps } from './road.js';
 import { FRUIT_COLOR, FRUIT_IDS } from './fruit3d.js';
 import { buildField, placeFruit, truckSpot, makeTrailer, makeMiniTruck } from './fruitProps.js';
 import { say, hush, sfx, bgm } from './audio.js';
+import { bindMute } from './mute.js';
 
 /* ---------- 手感和规则：想调就改这里 ---------- */
 export const TUNE = {
@@ -41,8 +42,11 @@ const $ = (s) => document.querySelector(s);
 const HTML = `
 <div id="fruitUI" hidden>
   <div id="fruitTop">
-    <button id="fruitExit" type="button" aria-label="退出">×</button>
     <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span></div>
+    <div id="fruitTools">
+      <button id="fruitMute" class="advMini" type="button" aria-label="静音">🔊</button>
+      <button id="fruitExit" type="button" aria-label="退出">×</button>
+    </div>
   </div>
   <div id="fruitBig" hidden></div>
   <div id="fruitPick" hidden><h2>开哪辆车去收水果？</h2><div id="fruitGrid"></div></div>
@@ -195,6 +199,7 @@ export class FruitRush {
     window.addEventListener('resize', () => { if (this.active) this.resize(); });
 
     // 玩到一半点退出，先停下来问一句，免得误碰
+    bindMute($('#fruitMute'));
     $('#fruitExit').onclick = () => { sfx.pop(); if (this.phase === 'run' || this.phase === 'count') this.pause(); else this.close(); };
     $('#fruitResume').onclick = () => { sfx.pop(); this.resume(); };
     $('#fruitQuit').onclick = $('#fruitHome').onclick = () => { sfx.pop(); this.close(); };
@@ -830,22 +835,24 @@ function truckPhoto(renderer) {
   return url;
 }
 
-export function askTask({ renderer, photos, onAdventure, onFruit }) {
+const starTag = (n) => `<svg class="taskNo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5l8.5 17.2 19 2.8-13.7 13.4 3.2 18.9L32 48.4 15 57.3l3.2-18.9L4.5 25l19-2.8z" fill="#ffd84d" stroke="#17161d" stroke-width="4.5" stroke-linejoin="round"/><text x="32" y="43" text-anchor="middle" font-size="25" font-weight="900" fill="#17161d" font-family="Arial Black, Arial, sans-serif">${n}</text></svg>`;
+
+export function askTask({ renderer, photos, onAdventure, onFruit, onRace }) {
   if (!$('#taskPick')) {
     document.body.insertAdjacentHTML('beforeend', `
-<div id="taskPick" class="frMask" hidden><div class="frBox">
+<div id="taskPick" class="frMask" hidden><div class="frBox taskBox">
   <button id="taskClose" type="button" aria-label="关闭">×</button>
-  <h2>镇长，去哪儿？</h2>
+  <h2>出任务</h2>
   <div class="taskRow">
-    <button id="taskAdv" type="button"><span class="taskPic"><img alt=""><i>⛈️</i></span>天气大冒险</button>
-    <button id="taskFruit" type="button"><span class="taskPic"><img alt=""></span>水果大收集</button>
+    <button id="taskAdv" class="taskCard" type="button"><img class="taskArt" src="art/task-adv.jpg" alt=""><b class="taskName">大冒险</b>${starTag(1)}</button>
+    <button id="taskFruit" class="taskCard" type="button"><img class="taskArt" src="art/task-fruit.jpg" alt=""><b class="taskName">抓水果</b>${starTag(2)}</button>
+    <button id="taskRace" class="taskCard" type="button"><img class="taskArt" src="art/task-race.jpg" alt=""><b class="taskName">赛车</b>${starTag(3)}</button>
   </div>
 </div></div>`);
-    $('#taskAdv img').src = photos[0];
-    $('#taskFruit img').src = truckPhoto(renderer);
     $('#taskClose').onclick = () => { sfx.pop(); $('#taskPick').hidden = true; };
   }
   $('#taskAdv').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onAdventure(); };
   $('#taskFruit').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onFruit(); };
+  $('#taskRace').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onRace?.(); };
   $('#taskPick').hidden = false;
 }

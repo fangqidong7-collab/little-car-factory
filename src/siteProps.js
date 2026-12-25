@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { PAL, prof, canvasTex, textTex } from './kit.js';
 import { model, storyCard } from './road.js';
 import { ART_SKY } from './art.js';
+import { CELL } from './account.js';
 
 export const PIT = { w: 9, d: 6, deep: 1.1 }; // 地基坑：长、宽、深
 export const PATH = { x0: -7, x1: 7, z: 0, n: 14 }; // 坑洼的地面，压路机沿着它压
@@ -278,70 +279,105 @@ export function makePath() {
   return g;
 }
 
-/* ---------- 小镇：一条街 6 块地，盖好的房子一直留在自己的地上 ---------- */
-export const LOT_AT = [[-13, -10], [0, -10], [13, -10], [-13, 7.5], [0, 7.5], [13, 7.5]];
-export const STREET_Z = -1.6;
-export const SPAN = 40; // 一段街区的长度，街区一段接一段连成长路
+/* ---------- 小镇：10 米一格的网格，路和地都在格子里；盖好的房子一直留在自己的格子上 ---------- */
+// 修路用的九宫格贴图：mask 位 上(N)=1 右(E)=2 下(S)=4 左(W)=8（地图上方是 -z）
+const roadTexCache = new Map();
+// quad 位：1=右上(北+东) 2=右下(东+南) 4=左下(南+西) 8=左上(西+北)；四面都是路时把内角补成沥青，拼起来不留缝
+function roadTex(mask, quad = 0) {
+  const ck = `${mask}|${quad}`;
+  if (roadTexCache.has(ck)) return roadTexCache.get(ck);
+  const S = 256;
+  const U = S / CELL; // 每米像素
+  const c = S / 2;
+  const arms = [1, 2, 4, 8].filter((b) => mask & b).length;
+  const corner = mask === 3 || mask === 6 || mask === 12 || mask === 9;
+  const tex = canvasTex(S, S, (x) => {
+    const union = (half, color) => {
+      const w = half * 2 * U;
+      x.fillStyle = color;
+      x.fillRect(c - half * U, c - half * U, w, w);
+      if (mask & 1) x.fillRect(c - half * U, 0, w, c);
+      if (mask & 2) x.fillRect(c, c - half * U, c, w);
+      if (mask & 4) x.fillRect(c - half * U, c, w, c);
+      if (mask & 8) x.fillRect(0, c - half * U, c, w);
+    };
+    union(3.7, '#eadfc4'); // 路肩
+    union(2.6, '#a9adb0'); // 车行道
+    if (quad) { // 十字相邻的四块路拼在一起：把内角补满（多铺 1 像素，和车行道无缝）
+      const e = 2.6 * U, w = c - e;
+      x.fillStyle = '#a9adb0';
+      if (quad & 1) x.fillRect(c + e - 1, 0, S, w + 1);
+      if (quad & 2) x.fillRect(c + e - 1, c + e - 1, S, S);
+      if (quad & 4) x.fillRect(0, c + e - 1, w + 1, S);
+      if (quad & 8) x.fillRect(0, 0, w + 1, w + 1);
+    }
+    // 中线虚线：只在真的有路的方向画，断头路/拐角不会糊到路肩上
+    x.fillStyle = '#fff6e0';
+    const dashH = (dx) => x.fillRect(c + dx * U - 0.95 * U, c - 0.14 * U, 1.9 * U, 0.28 * U);
+    const dashV = (dz) => x.fillRect(c - 0.14 * U, c + dz * U - 0.95 * U, 0.28 * U, 1.9 * U);
+    if ((mask & 10) === 10) [-2.6, 0, 2.6].forEach(dashH);
+    else if (mask & 2) dashH(2.6); else if (mask & 8) dashH(-2.6);
+    if ((mask & 5) === 5) [-2.6, 0, 2.6].forEach(dashV);
+    else if (mask & 4) dashV(2.6); else if (mask & 1) dashV(-2.6);
+    // 斑马线：路口（三岔、四岔、拐角）在通着的方向各画一组；直路和断头路不画
+    if (arms >= 3 || corner) {
+      x.fillStyle = '#f4f2ea';
+      for (let i = 0; i < 5; i++) {
+        const o = (i - 2) * 0.95 * U;
+        if (mask & 1) x.fillRect(c + o - 0.14 * U, c - 4.75 * U, 0.28 * U, 1.15 * U); // 北
+        if (mask & 4) x.fillRect(c + o - 0.14 * U, c + 3.6 * U, 0.28 * U, 1.15 * U); // 南
+        if (mask & 8) x.fillRect(c - 4.85 * U, c + o - 0.14 * U, 1.15 * U, 0.28 * U); // 西
+        if (mask & 2) x.fillRect(c + 3.7 * U, c + o - 0.14 * U, 1.15 * U, 0.28 * U); // 东
+      }
+    }
+  });
+  roadTexCache.set(ck, tex);
+  return tex;
+}
+export function roadTile(mask, quad = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(CELL, CELL), new THREE.MeshBasicMaterial({ map: roadTex(mask, quad), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = -0.012;
+  m.renderOrder = 1;
+  return m;
+}
+
 export function buildTown() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf3ead6);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.7));
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
-  sun.position.set(-9, 26, 14);
+  sun.position.set(-14, 52, 20);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 24, bottom: -24, near: 1, far: 70 });
-  scene.add(sun);
-  const flat = (w, d, x, y, z, mat) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, y, z);
-    scene.add(m);
-    return m;
-  };
-  const color = (c) => new THREE.MeshBasicMaterial({ color: c });
-  flat(300, 200, 0, -0.04, 0, color(0xd6dfae));
-  flat(300, 6.6, 0, -0.03, STREET_Z, color(0xeadfc4));
-  flat(300, 5.2, 0, -0.02, STREET_Z, color(0xa9adb0));
-  for (let x = -92; x <= 92; x += 4) flat(1.9, 0.2, x, -0.01, STREET_Z, color(0xfff6e0));
-  const shade = flat(80, 60, 0, 0.03, 0, new THREE.ShadowMaterial({ color: 0x3a2c1c, opacity: 0.28, depthWrite: false }));
+  Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 48, bottom: -48, near: 1, far: 130 });
+  scene.add(sun, sun.target);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1200), new THREE.MeshBasicMaterial({ color: 0xd6dfae }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.04;
+  scene.add(ground);
+  // 只负责接阳光投影的透明地面：跟着镜头走，近了才清楚
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(170, 130), new THREE.ShadowMaterial({ color: 0x3a2c1c, opacity: 0.28, depthWrite: false }));
+  shade.rotation.x = -Math.PI / 2;
+  shade.position.y = 0.04;
   shade.receiveShadow = true;
-  shade.renderOrder = 1;
-  // 地面和太阳跟着镜头走，小镇多长都够用
-  scene.add(sun.target);
-  const ground = scene.children.filter((o) => o.isMesh);
-  const home = ground.map((o) => o.position.x);
-  scene.userData.follow = (x) => {
-    const q = Math.round(x / 4) * 4;
-    ground.forEach((o, i) => { o.position.x = home[i] + q; });
-    sun.position.x = x - 9;
-    sun.target.position.x = x;
+  shade.renderOrder = 2;
+  scene.add(shade);
+  scene.userData.follow = (x, z) => {
+    sun.position.set(x - 14, 52, z + 20);
+    sun.target.position.set(x, 0, z);
+    sun.target.updateMatrixWorld();
+    shade.position.x = x;
+    shade.position.z = z;
   };
   return scene;
 }
 
-// 每段街区后面的树
-export function blockTrees(x0) {
-  const g = new THREE.Group();
-  [['tree', 6.4, -19, -19], ['willow', 6.4, -6.5, -20], ['poplar', 7.4, 6, -19.5], ['pine', 7, 15.5, -20], ['poplar', 6.2, 20, -9.5]].forEach(([key, h, x, z]) => {
-    const c = storyCard(key, h);
-    c.rotation.y = Math.PI / 2;
-    c.position.set(x0 + x, 0, z);
-    g.add(c);
-  });
-  return g;
-}
-
-// 谁会来：幼儿园是一群不同的小动物宝宝，面包店是顾客，其他房子是一家人搬进去
-const FLIP = { pony: true };
+// 小动物也是画片：billboard 让它们始终正对镜头，小镇怎么转都看得到脸
 export function residents(t) {
   const list = { school: [['deer', 1.5], ['cow', 1.4], ['pony', 1.5], ['deer', 1.3]], bakery: [['pony', 2.5], ['cow', 2.2], ['deer', 1.8]] }[t]
     || [2.7, 2.3, 1.5].map((h) => [HOUSES[t].animal, h]);
-  return list.map(([key, h]) => {
-    const m = storyCard(key, h);
-    m.rotation.y = FLIP[key] ? -Math.PI / 2 : Math.PI / 2;
-    return m;
-  });
+  return list.map(([key, h]) => storyCard(key, h, { billboard: true }));
 }
 
 // 空地：平地有加号，坑洼地堆着石头
@@ -365,6 +401,7 @@ export function lotPad(bumpy) {
       [[-3.6, 3.6], [3.6, 3.6]].forEach(([z, n]) => { b.box(10, 0.14, 0.08, 0xfff6e0, 0, 0.85, z, { r: 0.03, ink: 0.02 }); if (n) b.box(0.08, 0.14, 7.2, 0xfff6e0, z > 0 ? 5 : -5, 0.85, 0, { r: 0.03, ink: 0.02 }); });
     }));
   }
+  g.scale.setScalar(0.84); // 收进 10 米格子里，不压到马路上
   return g;
 }
 
@@ -391,7 +428,7 @@ export function lotSign(img, lock) {
 }
 
 /* ---------- 停车楼：三层，每层都看得到车；车用小照片，不放完整模型，学习机才跑得动 ---------- */
-export const TOWER_AT = [-26, -9.5];
+export const TOWER_AT = [-34, -12]; // 和网格里的 FACTORY_CELLS 对齐，在十字路口西北角
 const FLOOR_H = 2.5;
 // 屋顶大招牌“车车工厂”：微微向后仰，正对着小镇的镜头；左边是一个会笑的齿轮
 function factorySign() {

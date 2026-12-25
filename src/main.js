@@ -8,6 +8,7 @@ import { brokenParts, canDrive, dropMissing } from './fleet.js';
 import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
 import { say, hush, talk, sfx } from './audio.js';
+import { bindMute, applyMute } from './mute.js';
 import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
@@ -384,7 +385,10 @@ function leaveFactory() {
   scene.remove(cur.root);
   controls.enabled = false;
 }
-const place = (cls) => ['building', 'racing', 'adventuring', 'fruiting'].forEach((c) => document.body.classList.toggle(c, c === cls));
+const place = (cls) => {
+  ['factorying', 'building', 'racing', 'adventuring', 'fruiting'].forEach((c) => document.body.classList.toggle(c, c === cls));
+  $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
+};
 
 function goTown(quiet = false) {
   leaveFactory();
@@ -393,7 +397,12 @@ function goTown(quiet = false) {
     onFactory: () => { goFactory(); say('town_garage'); },
     onTask: () => {
       site.quietPhone(20); // 正在选去哪儿，电话先别响
-      askTask({ renderer, photos, onAdventure: () => { site.close(); openAdventure('town'); }, onFruit: () => { site.close(); openFruit(); } });
+      askTask({
+        renderer, photos,
+        onAdventure: () => { site.close(); openAdventure(); },
+        onFruit: () => { site.close(); openFruit(); },
+        onRace: () => { site.close(); openRace(); },
+      });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
     openRescue,
@@ -401,9 +410,10 @@ function goTown(quiet = false) {
   place('building');
   site.open(quiet);
 }
+// 车车工厂：停车楼里的支线任务，右上角叉回小镇（风格和天气大冒险一致）
 function goFactory(i = state.i, ev = state.ev, speak = false) {
   if (site?.active) site.close();
-  place(null);
+  place('factorying');
   show(i, ev, speak);
 }
 // 修好以后回到刚才的地方；半路不修了，就留在工厂
@@ -411,23 +421,23 @@ function goRepair(i, next, told = false) {
   goFactory(i, false);
   startRepair(next, told);
 }
-const homeName = (from) => (from === 'town' ? '回小镇' : '回工厂');
 
-function openRace(from) {
+// 出任务：天气大冒险、水果大收集、车车大赛跑都从小镇出发，也都回小镇
+function openRace() {
   leaveFactory();
   race ||= new Race({ renderer, rigOf, photos });
-  race.onExit = (i) => { if (from === 'town') goTown(); else goFactory(i ?? state.i, i === null && state.ev, true); };
-  race.onRepair = (i) => goRepair(i, () => openRace(from), true);
-  $('#raceQuit').textContent = homeName(from);
+  race.onExit = () => goTown();
+  race.onRepair = (i) => goRepair(i, () => openRace(), true);
+  $('#raceQuit').textContent = '回小镇';
   place('racing');
   race.open();
 }
-function openAdventure(from, car = state.i) {
+function openAdventure(car = state.i) {
   leaveFactory();
   adventure ||= new Adventure({ renderer, rigOf, photos, gearIcons });
-  adventure.onExit = (i) => { state.i = i; state.ev = false; if (from === 'town') goTown(); else goFactory(i, false, true); };
-  adventure.onRepair = (i, next) => goRepair(i, () => { openAdventure(from, i); next(); }, true);
-  $('#advQuit').textContent = homeName(from);
+  adventure.onExit = (i) => { state.i = i; state.ev = false; goTown(); };
+  adventure.onRepair = (i, next) => goRepair(i, () => { openAdventure(i); next(); }, true);
+  $('#advQuit').textContent = '回小镇';
   place('adventuring');
   adventure.open(car);
 }
@@ -513,8 +523,6 @@ $('.tools').onclick = (e) => {
     }
     refresh();
   }
-  if (act === 'race') openRace('factory');
-  if (act === 'adv') openAdventure('factory');
   if (act === 'town') goTown();
   if (act === 'spin') { controls.autoRotate = !controls.autoRotate; sfx.pop(); refresh(); }
   if (act === 'game') { stopModes(); if (state.game) { hush(); endGame(); } else startGame(); }
@@ -552,6 +560,10 @@ $('#power').onclick = (e) => {
   const b = e.target.closest('button');
   if (b) show(state.i, b.dataset.ev === '1');
 };
+$('#factoryExit').onclick = () => { sfx.pop(); hush(); goTown(); };
+// 顶栏喇叭：所有页面共用一份静音状态，点一下真的静音
+['#bankMute', '#factoryMute', '#raceMute', '#siteMute'].forEach((s) => bindMute($(s)));
+applyMute();
 $('#again').onclick = () => state.card && say(`part_${state.card}`);
 $('#more').onclick = () => state.card && say(`fact_${state.card}`);
 $('#close').onclick = () => { hush(); closeCard(); };

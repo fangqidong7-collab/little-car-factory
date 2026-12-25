@@ -1,4 +1,4 @@
-// 路上同方向行驶的小车：10 种造型，都朝 +x 开；会跟车、会躲路障、会等红灯，被碰到会弹开
+// 路上同方向行驶的小车：10 种造型，都朝 +x 开；会跟车、会躲路障、会给星星水果让道、会等红灯
 import { PAL } from './kit.js';
 import { model } from './road.js';
 
@@ -112,7 +112,7 @@ const HALF = 2.5; // 小车半长
 const GAP = 8; // 跟车距离（中心到中心）
 
 export class Traffic {
-  // env: { scene, laneZ, laneW, speed, gates, hidden(x), blocked(lane, x) }
+  // env: { scene, laneZ, laneW, speed, gates, hidden(x), blocked(lane, x), bonus(lane, x) }
   constructor(env) {
     Object.assign(this, env);
     const order = Array.from({ length: KINDS.length }, (_, i) => i);
@@ -129,9 +129,10 @@ export class Traffic {
     });
   }
 
-  // 换到一条空车道：没有路障、没有别的小车，也不会挤到主角
-  freeLane(c, p) {
+  // 换到一条空车道：没有路障、没有别的小车、不挡星星水果，也不会挤到主角
+  freeLane(c, p, bonusFree = false) {
     return [c.lane - 1, c.lane + 1].filter((l) => l >= 0 && l <= 2).find((l) => !this.blocked(l, c.x)
+      && !(bonusFree && this.bonus?.(l, c.x))
       && !this.cars.some((o) => o !== c && o.lane === l && Math.abs(o.x - c.x) < GAP)
       && !(p.lane === l && c.x + HALF > p.x - p.len - 3 && c.x - HALF < p.x + 9));
   }
@@ -165,11 +166,13 @@ export class Traffic {
       c.x += (c.v + c.push) * dt;
       if (gate) c.x = Math.min(c.x, Math.max(gate.x - 5.5 - HALF, c.x - (c.v + c.push) * dt));
 
-      // 该让一让的时候换道：前面有路障 / 主角要停下来办事 / 刚被碰了一下
+      // 星星和水果不能被小车挡住：前面有奖励就换到没奖励的车道让出来
+      const bonusAhead = !!this.bonus?.(c.lane, c.x);
+      // 该让一让的时候换道：前面有路障 / 主角要停下来办事 / 快到红绿灯 / 给星星水果让道
       const near = c.x > tail - 4 && c.x < p.x + 32;
       const inWay = p.lane === c.lane && near && (p.busy || c.hitAt < 3 || (gate && gate.x - p.x < 75));
-      if (inWay || this.blocked(c.lane, c.x)) {
-        const l = this.freeLane(c, p);
+      if (inWay || bonusAhead || this.blocked(c.lane, c.x)) {
+        const l = this.freeLane(c, p, bonusAhead);
         if (l !== undefined) c.lane = l;
       }
       c.z += (this.laneZ(c.lane) - c.z) * Math.min(1, dt * 3.2);
@@ -177,11 +180,9 @@ export class Traffic {
       c.on = !this.hidden(c.x);
       const over = c.on && c.x + HALF > tail && c.x - HALF < p.x + 0.4 && Math.abs(c.z - p.z) < p.half + 0.95;
       if (over && p.safe && c.hitAt > 1.2) {
-        const rear = c.x > p.x - 1.2;
+        // 贴太近只让主角跟着慢下来，不把别人撞开、也不说教
         c.hitAt = 0;
-        c.side = Math.sign(c.z - p.z) || 1;
-        if (rear) { c.push = 15; c.x = Math.max(c.x, p.x + HALF + 0.4); } else c.z += c.side * 0.5;
-        hit = { kind: rear ? 'rear' : 'side', car: c };
+        hit = { kind: 'yield', car: c };
       }
       const w = Math.max(0, 1 - c.hitAt / 0.9); // 碰一下，左右晃一晃
       c.m.visible = c.on;

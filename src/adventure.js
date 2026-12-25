@@ -727,6 +727,7 @@ export class Adventure {
       gates: this.gates,
       hidden: (x) => this.inZone(x, 18) || Math.abs(x - lv.road.event.at) < 26 || x > lv.road.goal - 20,
       blocked: (lane, x) => this.items.some((i) => !i.hit && i.type !== 'star' && i.type !== 'boost' && !FRUITS[i.type] && i.lane === lane && i.x > x - 3 && i.x < x + 16),
+      bonus: (lane, x) => this.items.some((i) => !i.hit && (i.type === 'star' || !!FRUITS[i.type]) && i.lane === lane && i.x > x - 4 && i.x < x + 24),
     });
   }
 
@@ -1020,7 +1021,7 @@ export class Adventure {
     this.showAsk();
   }
 
-  /* ---------- 路上的小车：碰到会弹开 ---------- */
+  /* ---------- 路上的小车：跟车礼让，不撞开也不说教 ---------- */
   updateTraffic(dt, lv) {
     const hit = this.traffic.update(dt, {
       x: this.x, z: this.z, lane: this.lane, len: this.carMeta.len, half: this.carMeta.half,
@@ -1028,20 +1029,8 @@ export class Adventure {
       safe: !this.busy && !this.eventState.active && !this.ask && this.v > 3,
     });
     if (!hit) return;
-    const { kind, car } = hit;
-    this.bump = this.time;
-    sfx.bonk();
-    this.puff(kind === 'rear' ? this.x + 0.5 : car.x, 1.2, (this.z + car.z) / 2, 10, 0xfff1a8);
-    if (kind === 'rear') {
-      this.v = lv.road.speed * 0.15; // 顶到前车，自己也会猛地慢下来
-      this.bubble('哎呀，碰到前面的车啦！要离远一点哦。');
-      say('adv_crash');
-    } else {
-      this.v *= 0.6;
-      if (this.fromLane !== undefined && Math.sign(laneZ(this.fromLane) - this.z) !== car.side) this.lane = this.fromLane; // 被弹回原来的车道
-      this.bubble('旁边有车！换车道要先看一看。');
-      say('adv_scrape');
-    }
+    // 离前车太近就轻轻跟着慢下来，等它开走或让道，不推开别人
+    this.v = Math.min(this.v, lv.road.speed * 0.2);
   }
 
   drop(type, x, lane) {
@@ -1218,9 +1207,18 @@ export class Adventure {
         say(`adv_sp_${this.carMeta.id}`);
       }
       if (stop) this.lane = 1;
-      // 红灯和收费站：先慢下来，停稳了再问小司机该怎么做
+      // 红灯和收费站：先慢下来，停稳了再问小司机该怎么做；前面有车就排在后头，不叠在一起
       const gate = this.gates.find((g) => !g.open && this.x > g.x - 62);
-      const line = gate ? gate.x - 7 : 0;
+      let line = gate ? gate.x - 7 : 0;
+      if (gate && this.traffic) {
+        const ahead = this.traffic.cars.find((c) => !this.traffic.hidden(c.x)
+          && Math.abs(c.z - this.z) < LANE * 0.7
+          && c.x > this.x + 0.5 && c.x < gate.x + 2);
+        if (ahead) {
+          const queueLine = ahead.x - 2.5 - this.carMeta.front - 2;
+          if (queueLine > this.x - 0.2 && queueLine < line) line = queueLine;
+        }
+      }
       if (gate && !gate.told) {
         gate.told = true;
         if (QUIZ_TELL[gate.kind]) { this.bubble(QUIZ_TELL[gate.kind][0]); say(QUIZ_TELL[gate.kind][1]); }
@@ -1238,6 +1236,16 @@ export class Adventure {
       let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : boosting ? 1.38 : this.gentle ? 0.8 : 1);
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
       if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
+      // 同车道前面有小车：跟着它慢慢开，留足车距，不撞上去也不把它推开
+      if (!holding && this.traffic) {
+        const lead = this.traffic.cars
+          .filter((c) => !this.traffic.hidden(c.x) && Math.abs(c.z - this.z) < LANE * 0.75 && c.x > this.x + 0.5 && c.x < this.x + 55)
+          .sort((a, b) => a.x - b.x)[0];
+        if (lead) {
+          const safeX = lead.x - 2.5 - this.carMeta.front - 2;
+          targetV = Math.min(targetV, Math.max(0, (safeX - this.x + 0.8) * 1.2));
+        }
+      }
       if (stop && !stop.started && this.x >= stop.at - 0.3) this.startStop(stop);
       this.v += (targetV - this.v) * (1 - Math.exp(-dt * 4));
       const prevX = this.x;

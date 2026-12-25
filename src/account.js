@@ -112,9 +112,15 @@ function cleanGrid(raw) {
   return out;
 }
 
-// 工地里盖好的房子：种类、屋顶颜色和格子坐标
-const HOUSE_TYPES = ['cabin', 'bakery', 'school', 'tower', 'castle'];
-const ROOF_COLORS = ['red', 'blue', 'yellow'];
+// 工地里盖好的房子：种类、屋顶颜色、外墙颜色、装饰和格子坐标
+export const HOME_TYPES = ['cabin', 'bakery', 'school', 'tower', 'castle'];
+export const CIVIC_TYPES = ['police', 'market', 'bank', 'firehouse', 'clinic', 'post', 'library', 'cafe'];
+export const HOUSE_TYPES = [...HOME_TYPES, ...CIVIC_TYPES];
+export const ROOF_COLORS = ['red', 'blue', 'yellow'];
+export const WALL_COLORS = ['cream', 'mint', 'pink', 'sky', 'peach'];
+export const DECOR_IDS = ['flowers', 'fence', 'lamp', 'tree', 'sign'];
+export const NEW_HOUSE_STARS = 50; // 攒够 50 颗星，永久解锁 8 栋小镇设施
+export const DRESS_STAR = 1; // 改一次屋顶/外墙颜色或加一件装饰，花 1 颗星
 function readHouses(list, legacy) {
   const out = [];
   const used = new Set();
@@ -134,7 +140,13 @@ function readHouses(list, legacy) {
     const k = cellKey(gx, gz);
     if (used.has(k)) continue;
     used.add(k);
-    out.push({ t: h.t, c: h.c, gx, gz });
+    const rec = { t: h.t, c: h.c, gx, gz };
+    if (WALL_COLORS.includes(h.w)) rec.w = h.w;
+    if (Array.isArray(h.d)) {
+      const d = [...new Set(h.d.filter((x) => DECOR_IDS.includes(x)))];
+      if (d.length) rec.d = d;
+    }
+    out.push(rec);
   }
   return out;
 }
@@ -149,6 +161,7 @@ function defaults() {
     gears: [],
     muted: false,
     totalStars: 0,
+    starPeak: 0, // 历史最高星数：攒够 50 星就永久解锁新建筑，花掉星星也不会再锁回去
     unlockedCars: [...BASE_CARS],
     wordMastery: {},
     mathLevel: 1,
@@ -189,6 +202,7 @@ function load() {
       gears: Array.isArray(d.gears) ? d.gears.filter((x) => typeof x === 'string') : [],
       muted: !!d.muted,
       totalStars: Number.isFinite(d.totalStars) && d.totalStars >= 0 ? Math.floor(d.totalStars) : 0,
+      starPeak: Math.max(Number.isFinite(d.starPeak) && d.starPeak >= 0 ? Math.floor(d.starPeak) : 0, Number.isFinite(d.totalStars) && d.totalStars >= 0 ? Math.floor(d.totalStars) : 0),
       unlockedCars: mergedCars,
       wordMastery: d.wordMastery && typeof d.wordMastery === 'object' ? d.wordMastery : {},
       mathLevel: [1, 2, 3].includes(d.mathLevel) ? d.mathLevel : 1,
@@ -221,6 +235,7 @@ export function onAccountChange(fn) {
 export function addStars(n) {
   if (!Number.isFinite(n) || n <= 0) return;
   account.totalStars += Math.floor(n);
+  account.starPeak = Math.max(account.starPeak || 0, account.totalStars);
   persistAccount();
 }
 
@@ -262,10 +277,40 @@ export function flattenLot(gx, gz) {
   account.townGrid[cellKey(gx, gz)] = 'f';
   persistAccount();
 }
+export const isHouseUnlocked = (t) => !CIVIC_TYPES.includes(t) || (account.starPeak || account.totalStars || 0) >= NEW_HOUSE_STARS;
+
 export function addHouse(t, c, gx, gz) {
-  if (!HOUSE_TYPES.includes(t) || !ROOF_COLORS.includes(c) || !isLot(gx, gz) || houseAt(gx, gz)) return;
+  if (!HOUSE_TYPES.includes(t) || !isHouseUnlocked(t) || !ROOF_COLORS.includes(c) || !isLot(gx, gz) || houseAt(gx, gz)) return;
   account.builtHouses.push({ t, c, gx, gz });
   persistAccount();
+}
+
+// 装扮已盖好的房子：改屋顶/外墙颜色、加一件装饰，花 1 颗星；拆掉装饰不花钱
+export function paintHouse(gx, gz, patch) {
+  const h = houseAt(gx, gz);
+  if (!h || !patch) return false;
+  let cost = 0;
+  if (patch.c !== undefined) {
+    if (!ROOF_COLORS.includes(patch.c) || patch.c === h.c) return false;
+    cost = DRESS_STAR;
+  } else if (patch.w !== undefined) {
+    const w = patch.w || undefined;
+    if (w && !WALL_COLORS.includes(w)) return false;
+    if (w === h.w) return false;
+    cost = DRESS_STAR;
+  } else if (patch.decor !== undefined) {
+    if (!DECOR_IDS.includes(patch.decor)) return false;
+    const list = h.d ? [...h.d] : [];
+    const i = list.indexOf(patch.decor);
+    if (i >= 0) list.splice(i, 1);
+    else { list.push(patch.decor); cost = DRESS_STAR; }
+    h.d = list.length ? list : undefined;
+  } else return false;
+  if (cost && !spendStars(cost)) return false;
+  if (patch.c !== undefined) h.c = patch.c;
+  if (patch.w !== undefined) h.w = patch.w || undefined;
+  persistAccount();
+  return true;
 }
 // 搬房子：搬到空地，或者和另一座房子互换位置；坑洼地不能搬进去
 export function moveHouse(from, to) {

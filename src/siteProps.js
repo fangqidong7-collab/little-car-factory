@@ -4,6 +4,20 @@ import { PAL, prof, canvasTex, textTex } from './kit.js';
 import { model, storyCard } from './road.js';
 import { ART_SKY } from './art.js';
 import { CELL } from './account.js';
+import { CIVIC, CIVIC_ORDER, civicPiece, civicProps, decorPiece } from './civicProps.js';
+
+// 5 种外墙颜色和 5 种小装饰（1 颗星换一次 / 加一件）
+export const WALLS = {
+  cream: { color: 0xf7e3bd, zh: '奶油色' },
+  mint: { color: 0xbfe3d0, zh: '薄荷绿' },
+  pink: { color: 0xf5c6d0, zh: '樱花粉' },
+  sky: { color: 0xc5e2f5, zh: '晴空蓝' },
+  peach: { color: 0xf3c3a0, zh: '蜜桃橙' },
+};
+export const DECORS = {
+  flowers: '🌸 花坛', fence: '🏡 小栅栏', lamp: '💡 路灯', tree: '🌳 小树', sign: '⭐ 星星路牌',
+};
+const wallHex = (t, w) => (w && WALLS[w] ? WALLS[w].color : HOUSES[t].wall);
 
 export const PIT = { w: 9, d: 6, deep: 1.1 }; // 地基坑：长、宽、深
 export const PATH = { x0: -7, x1: 7, z: 0, n: 14 }; // 坑洼的地面，压路机沿着它压
@@ -20,20 +34,27 @@ export const HOUSES = {
   school: { name: '幼儿园', w: 7.4, h: 3.4, d: 4.4, wall: 0xbfe3d0, trim: 0xfff6e0, door: 0xef8f6b, animal: 'cow', flip: false },
   tower: { name: '小高楼', w: 5.2, h: 5.2, d: 4.2, wall: 0xf3c3a0, trim: 0xfff6e0, door: 0x5b9bd5, animal: 'pony', flip: true },
   castle: { name: '圆塔房', w: 5, h: 4.2, d: 5, wall: 0xe6d6f0, trim: 0xb79ccf, door: 0x8d6240, animal: 'deer', flip: false },
+  ...Object.fromEntries(CIVIC_ORDER.map((t) => [t, {
+    name: CIVIC[t].name, w: CIVIC[t].w, h: CIVIC[t].h, d: CIVIC[t].d,
+    wall: CIVIC[t].wallColor, trim: CIVIC[t].trim, door: CIVIC[t].door,
+    animal: CIVIC[t].animal, flip: false,
+  }])),
 };
-export const HOUSE_ORDER = Object.keys(HOUSES);
+export const HOUSE_ORDER = ['cabin', 'bakery', 'school', 'tower', 'castle'];
+export const CIVIC_HOUSE_ORDER = CIVIC_ORDER;
+export const defaultRoof = (t) => CIVIC[t]?.roofColor || 'red';
 
 /* ---------- 房子的每一块 ---------- */
-const wall = (t) => model((b) => {
+const wall = (t, w) => model((b) => {
   const { w, h, d } = HOUSES[t];
   if (t === 'castle') {
-    b.cyl('y', w / 2, h, HOUSES[t].wall, 0, 0, 0, { seg: 40, ink: 0.05 });
+    b.cyl('y', w / 2, h, wallHex(t, w), 0, 0, 0, { seg: 40, ink: 0.05 });
     b.cyl('y', w / 2 + 0.08, 0.34, HOUSES[t].trim, 0, -h / 2 + 0.17, 0, { seg: 40, ink: 0.03 });
     b.cyl('y', w / 2 + 0.1, 0.26, HOUSES[t].trim, 0, h / 2 - 0.17, 0, { seg: 40, ink: 0.03 });
     return;
   }
   if (t === 'tower') b.box(w + 0.14, 0.2, d + 0.14, HOUSES[t].trim, 0, 0.05, 0, { r: 0.04, ink: 0.03 });
-  b.box(w, h, d, HOUSES[t].wall, 0, 0, 0, { r: 0.08, ink: 0.05 });
+  b.box(w, h, d, wallHex(t, w), 0, 0, 0, { r: 0.08, ink: 0.05 });
   b.box(w + 0.12, 0.3, d + 0.12, HOUSES[t].trim, 0, -h / 2 + 0.15, 0, { r: 0.04, ink: 0.03 });
   if (t === 'cabin') for (let y = -1; y < 1.5; y += 0.55) b.box(w + 0.05, 0.05, d + 0.05, HOUSES[t].trim, 0, y, 0, { r: 0.01, ink: 0 });
   else [-1, 1].forEach((s) => b.box(0.3, h, d + 0.1, HOUSES[t].trim, s * (w / 2 - 0.12), 0, 0, { r: 0.04, ink: 0.03 }));
@@ -58,7 +79,7 @@ function windowPiece(t) {
   g.userData.lamp = lamp;
   return g;
 }
-const roof = (t, color) => model((b) => {
+const roof = (t, color, w) => model((b) => {
   const { w, d } = HOUSES[t];
   const x = w / 2 + 0.6;
   if (t === 'castle') {
@@ -72,7 +93,7 @@ const roof = (t, color) => model((b) => {
     return;
   }
   b.add(prof([[-x, -1.1, 0.12], [0, 1.2, 0.2], [x, -1.1, 0.12]], d + 0.9), ROOFS[color].color, { ink: 0.05 });
-  b.add(prof([[-x * 0.62, -0.85, 0.05], [0, 0.62, 0.1], [x * 0.62, -0.85, 0.05]], 0.1), HOUSES[t].wall, { at: [0, 0, d / 2 + 0.46], ink: 0.02 });
+  b.add(prof([[-x * 0.62, -0.85, 0.05], [0, 0.62, 0.1], [x * 0.62, -0.85, 0.05]], 0.1), wallHex(t, w), { at: [0, 0, d / 2 + 0.46], ink: 0.02 });
   b.cyl('z', 0.32, 0.12, 0xfff6e0, 0, -0.35, d / 2 + 0.55, { ink: 0.03, shade: 0 });
 });
 
@@ -80,27 +101,42 @@ const box = (w, h) => [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 
 export const SLAB = 0.12; // 水泥地基高出地面一点
 
 // 每一块：怎么做、放到哪、虚线框是什么形状
-export function piecesOf(t) {
+const boxAt = (w, h) => [[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]];
+export function piecesOf(t, wallId) {
+  const wc = wallHex(t, wallId);
+  if (CIVIC[t]) {
+    const c = CIVIC[t];
+    return [
+      { id: 'wall', make: () => civicPiece(t, 'wall', wc, 0), at: [0, SLAB, 0], shape: boxAt(c.w, c.h), frameY: c.h / 2, rest: 0.42 },
+      { id: 'door', make: () => civicPiece(t, 'front', wc, 0), at: [0, SLAB, 0], shape: boxAt(c.w * 0.55, c.h * 0.75), rest: 0.85 },
+      { id: 'window', make: () => civicPiece(t, 'detail', wc, 0), at: [0, SLAB, 0], shape: boxAt(c.w, c.h * 0.8), rest: 0.95 },
+    ];
+  }
   const { w, h, d } = HOUSES[t];
   const front = d / 2 + 0.08;
   const W = (x, y) => ({ id: 'window', make: () => windowPiece(t), at: [x, SLAB + y, front], shape: box(1.5, 1.35), rest: 0.95 });
   const list = [
-    { id: 'wall', make: () => wall(t), at: [0, SLAB + h / 2, 0], shape: box(w, h), rest: t === 'tower' ? 0.34 : 0.42 },
+    { id: 'wall', make: () => wall(t, wallId), at: [0, SLAB + h / 2, 0], shape: box(w, h), rest: t === 'tower' ? 0.34 : 0.42 },
     { id: 'door', make: () => door(t), at: [{ school: 0, castle: 0, tower: -1.2 }[t] ?? -w * 0.22, SLAB + 1.12, front], shape: box(1.35, 2.2), rest: 0.85 },
     ...{ cabin: [W(1.2, 1.9)], bakery: [W(1.36, 1.9)], school: [W(-2.37, 1.9), W(2.37, 1.9)], tower: [W(-1.2, 3.9), W(1.2, 3.9)], castle: [W(0, 3.2)] }[t],
   ];
   return list;
 }
-export function roofPiece(t, color) {
+export function roofPiece(t, color, wallId) {
+  const wc = wallHex(t, wallId);
+  if (CIVIC[t]) {
+    const c = CIVIC[t];
+    return { id: 'roof', make: () => civicPiece(t, 'roof', wc, ROOFS[color].color), at: [0, SLAB, 0], shape: boxAt(c.w + 0.6, 1.8), frameY: c.h + 0.2, rest: 0.45 };
+  }
   const { w, h } = HOUSES[t];
   const x = w / 2 + 0.6;
   const at = { tower: 0.55, castle: 1.35 }[t] ?? 1.08;
   const shape = t === 'tower' ? box(w + 0.7, 1.15) : [[-x, -1.2], [x, -1.2], [0, 1.3]];
-  return { id: 'roof', make: () => roof(t, color), at: [0, SLAB + h + at, 0], shape, rest: 0.45 };
+  return { id: 'roof', make: () => roof(t, color, wallId), at: [0, SLAB + h + at, 0], shape, rest: 0.45 };
 }
 
 // 完工以后才冒出来的小装饰
-export function extras(t) {
+export function extras(t, wallId, decors) {
   const { w, h, d } = HOUSES[t];
   const g = new THREE.Group();
   if (t === 'cabin') {
@@ -109,7 +145,7 @@ export function extras(t) {
     g.add(model((b) => { b.cyl('y', 0.06, 1.2, PAL.steel, 0, SLAB + h + 3.1, 0, { ink: 0.026 }); b.prof([[0, SLAB + h + 3.7, 0], [1.1, SLAB + h + 3.4, 0], [0, SLAB + h + 3.05, 0]], 0.08, PAL.pink, 0, { bevel: 0.02, ink: 0.026 }); }));
   } else if (t === 'tower') {
     g.add(model((b) => { b.cyl('y', 0.55, 0.9, PAL.steel, 1.1, SLAB + h + 1.6, -0.4, { ink: 0.04 }); b.cyl('y', 0.62, 0.3, PAL.teal, 1.1, SLAB + h + 2.15, -0.4, { r1: 0.1, ink: 0.03 }); [-1.7, -0.9].forEach((x, i) => b.ball(0.42 - i * 0.06, PAL.green, x, SLAB + h + 1.25, 0.6, { ink: 0.03 })); }));
-  } else {
+  } else if (!CIVIC[t]) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 1.0), new THREE.MeshBasicMaterial({ map: textTex(HOUSES[t].name, { size: 120, w: 512, h: 176 }), transparent: true }));
     const sx = t === 'bakery' ? -1.35 : 0; // 面包店的招牌让开雨棚
     sign.position.set(sx, SLAB + h - 0.35, d / 2 + 0.36);
@@ -121,19 +157,21 @@ export function extras(t) {
   if (t === 'school') {
     g.add(model((b) => { b.cyl('y', 0.07, 1.8, PAL.steel, 0, SLAB + h + 3, 0, { ink: 0.03 }); b.prof([[0, SLAB + h + 3.8, 0], [1.3, SLAB + h + 3.4, 0], [0, SLAB + h + 3.0, 0]], 0.1, PAL.orange, 0, { bevel: 0.02, ink: 0.03 }); }));
   }
+  if (CIVIC[t]) g.add(civicProps(t));
+  for (const id of decors || []) g.add(decorPiece(id));
   return g;
 }
 
 // 一整座盖好的房子（放在工地后面留念）
-export function fullHouse(t, color) {
+export function fullHouse(t, color, wallId, decors) {
   const g = new THREE.Group();
-  for (const p of [...piecesOf(t), roofPiece(t, color)]) {
+  for (const p of [...piecesOf(t, wallId), roofPiece(t, color, wallId)]) {
     const m = p.make();
     m.position.set(...p.at);
     if (m.userData.lamp) m.userData.lamp.visible = true;
     g.add(m);
   }
-  g.add(extras(t));
+  g.add(extras(t, wallId, decors));
   return g;
 }
 

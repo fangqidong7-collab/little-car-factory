@@ -861,5 +861,5 @@ let photoNext = 0;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown,  get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene };
+  window.__t = { controls, goFactory, goTown, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene };
 }

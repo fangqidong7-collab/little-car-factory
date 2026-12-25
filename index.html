@@ -194,6 +194,27 @@
     <button id="siteTask" type="button" hidden><i>🏁</i>出任务</button>
     <button id="sitePhone" type="button" aria-label="接电话" hidden>📞</button>
     <div id="sitePick" hidden></div>
+    <div id="siteChoose" hidden>
+      <div class="dressHead">
+        <h2>盖什么房子？</h2>
+        <button id="siteChooseNo" class="advMini" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="dressTabs">
+        <button id="siteTabHome" type="button" class="on">🏠 住宅</button>
+        <button id="siteTabCivic" type="button">🏢 小镇设施 <span id="siteCivicLock"></span></button>
+      </div>
+      <div id="siteChooseGrid" class="dressGrid"></div>
+    </div>
+    <div id="siteDress" hidden>
+      <div class="dressHead">
+        <h2 id="siteDressTitle"></h2>
+        <button id="siteDressNo" class="advMini" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="dressRow"><b>屋顶</b><div id="siteDressRoof" class="dressOpts"></div></div>
+      <div class="dressRow"><b>外墙</b><div id="siteDressWall" class="dressOpts"></div></div>
+      <div class="dressRow"><b>装饰</b><div id="siteDressDecor" class="dressOpts"></div></div>
+      <p id="siteDressTip">换一次颜色或加一件装饰，花 1 颗星 ⭐</p>
+    </div>
     <div id="siteLock" hidden>
       <img id="siteLockPic" alt="">
       <p id="siteLockTip"></p>

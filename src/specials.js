@@ -222,15 +222,17 @@ const LAND = {
 
 export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null, spots = []) {
   // 冒险模式：8 关按地理位置各自配专属水彩地标与小动物（只有广州有广州塔）
+  // 地标都是绘本画片，需要始终正对镜头（billboard），不然侧面看就是一张纸片
+  const card = (key, h) => storyCard(key, h, { billboard: true });
   const REGION_LAND = {
-    gz: () => [storyCard('landmark', 26), storyCard('arcade', 9.5), storyCard('cow', 2.5)],
-    nanling: () => [storyCard('tulou', 10.5), storyCard('bamboo', 10.0), storyCard('cow', 2.5)],
-    yangtze: () => [storyCard('bridgeTower', 22), storyCard('jiangnan', 8.8), storyCard('cow', 2.5)],
-    huabei: () => [storyCard('pagoda', 15.5), storyCard('courtyard', 8.6), storyCard('pony', 2.6)],
-    huanghuai: () => [storyCard('silo', 10.5), storyCard('sunflower', 3.8), storyCard('pony', 2.6)],
-    shanhaiguan: () => [storyCard('passGate', 13.5), storyCard('castle', 12.0), storyCard('deer', 2.7)],
-    dongbei: () => [storyCard('castle', 13.0), storyCard('snowHouse', 7.4), storyCard('deer', 2.7)],
-    forest: () => [storyCard('station', 8.8), storyCard('birch', 10.5), storyCard('deer', 2.7)],
+    gz: () => [card('landmark', 26), card('arcade', 9.5), card('cow', 2.5)],
+    nanling: () => [card('tulou', 10.5), card('bamboo', 10.0), card('cow', 2.5)],
+    yangtze: () => [card('bridgeTower', 22), card('jiangnan', 8.8), card('cow', 2.5)],
+    huabei: () => [card('pagoda', 15.5), card('courtyard', 8.6), card('pony', 2.6)],
+    huanghuai: () => [card('silo', 10.5), card('sunflower', 3.8), card('pony', 2.6)],
+    shanhaiguan: () => [card('passGate', 13.5), card('castle', 12.0), card('deer', 2.7)],
+    dongbei: () => [card('castle', 13.0), card('snowHouse', 7.4), card('deer', 2.7)],
+    forest: () => [card('station', 8.8), card('birch', 10.5), card('deer', 2.7)],
   };
   const kinds = storybook
     ? (REGION_LAND[region] || (type === 'snow' ? REGION_LAND.dongbei : type === 'north' ? REGION_LAND.huabei : REGION_LAND.gz))()
@@ -276,8 +278,45 @@ export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, 
 }
 
 /* ---------- 公路设施：高速龙门架、红绿灯、收费站、立交桥、隧道 ---------- */
+function buildDynamicStructures(lv) {
+  const profile = lv.theme.roadProfile;
+  if (!profile) return lv.theme.structures || [];
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const shuffle = (arr) => [...arr].sort(() => Math.random() - 0.5);
+  const sceneryPool = profile.scenery && profile.scenery.length ? profile.scenery : ['gantry'];
+  const localPool = profile.localEvents && profile.localEvents.length ? profile.localEvents : ['robot', 'accident', 'math'];
+  const hwyPool = profile.highwayEvents && profile.highwayEvents.length ? profile.highwayEvents : ['accident', 'math'];
+
+  const hasHighway = Math.random() < (profile.highwayChance || 0);
+  const list = [];
+
+  if (hasHighway) {
+    // 拟实高速片段：可选前段普通路事件 → tollIn → 高速景观 + 1个高速事件 → tollOut → 可选后段普通路事件
+    const beforeLocal = Math.random() < 0.55;
+    const localPick = shuffle(localPool);
+    const hwyPick = shuffle(hwyPool);
+    if (beforeLocal && localPick.length) list.push(localPick.shift());
+    list.push('tollIn');
+    list.push(pick(sceneryPool));
+    if (hwyPick.length && Math.random() < 0.75) list.push(hwyPick[0]);
+    list.push('tollOut');
+    if (!beforeLocal && localPick.length && Math.random() < 0.75) list.push(localPick.shift());
+  } else {
+    // 非高速路线：从地貌事件池随机抽 3~4 个互动节点 + 1~2 个不停车景观
+    const count = Math.min(localPool.length, 3 + (Math.random() < 0.5 ? 1 : 0));
+    const events = shuffle(localPool).slice(0, count);
+    const extraScenery = shuffle(sceneryPool).slice(0, 1 + (Math.random() < 0.5 ? 1 : 0));
+    list.push(...events);
+    for (const sc of extraScenery) {
+      const pos = Math.floor(Math.random() * (list.length + 1));
+      list.splice(pos, 0, sc);
+    }
+  }
+  return list;
+}
+
 export function addRoadStructures(scene, lv, edge, avoid) {
-  const list = lv.theme.structures;
+  const list = buildDynamicStructures(lv);
   const gates = []; // 要停下来答题的地方：红绿灯、收费站
   const W = edge - 0.8;
   const anims = [];
@@ -301,13 +340,20 @@ export function addRoadStructures(scene, lv, edge, avoid) {
     return m;
   };
 
-  // 整条路上的 6 个安全位置（避开专属场景和中段事件）
-  const anchors = [0.09, 0.28, 0.36, 0.52, 0.62, 0.78, 0.88].map((k) => Math.round(lv.road.goal * k));
+  // 按本局生成的结构数量动态分段，并在每段内随机浮动位置（避开专属场景和中段事件）
+  const startX = lv.road.goal * 0.1;
+  const endX = lv.road.goal * 0.88;
+  const span = (endX - startX) / Math.max(1, list.length);
+  let lastX = 0;
   list.forEach((kind, idx) => {
     if (!kind) return;
-    let x = anchors[idx % anchors.length];
-    if (avoid(x)) x += 44;
-    if (avoid(x) || x >= lv.road.goal - 50) return;
+    const segCenter = startX + span * (idx + 0.5);
+    const jitter = (Math.random() - 0.5) * span * 0.45;
+    let x = Math.round(Math.max(lastX + 95, segCenter + jitter));
+    if (avoid(x)) x += 48;
+    if (avoid(x)) x -= 96;
+    if (avoid(x) || x <= lastX + 70 || x >= lv.road.goal - 50) return;
+    lastX = x;
     const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4 }[kind] || 2.5;
     blocks.push([x - room, x + room]);
 

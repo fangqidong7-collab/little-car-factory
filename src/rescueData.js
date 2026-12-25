@@ -1,0 +1,101 @@
+// 救援中心的来电和台词。改了文字以后运行 npm run voice，再 npm run build。
+
+// game: 小游戏；car: 该派的车；who: 打电话的小动物；其余是小游戏自己的设定
+export const CALLS = [
+  { id: 'fire_cabin', game: 'fire', car: 'fire', who: 'bear', house: 'cabin', roof: 'red', text: '小木屋着火啦！' },
+  { id: 'fire_bakery', game: 'fire', car: 'fire', who: 'pig', house: 'bakery', roof: 'yellow', text: '面包店的烤箱冒火啦！' },
+  { id: 'fire_school', game: 'fire', car: 'fire', who: 'bunny', house: 'school', roof: 'blue', text: '幼儿园着火啦！' },
+  { id: 'fire_tower', game: 'fire', car: 'fire', who: 'cat', house: 'tower', roof: 'blue', text: '小高楼着火啦！' },
+  { id: 'fire_castle', game: 'fire', car: 'fire', who: 'dog', house: 'castle', roof: 'red', text: '圆塔房着火啦！' },
+  { id: 'amb_bunny', game: 'ambulance', car: 'ambulance', who: 'dog', hurt: 'bunny', place: 'slide', text: '小兔子玩滑梯，脚摔疼啦！' },
+  { id: 'amb_bear', game: 'ambulance', car: 'ambulance', who: 'cat', hurt: 'bear', place: 'bike', text: '小熊骑车摔倒，脚好疼！' },
+  { id: 'amb_cat', game: 'ambulance', car: 'ambulance', who: 'bunny', hurt: 'cat', place: 'tree', text: '小猫爬树，掉下来啦！' },
+  { id: 'amb_deer', game: 'ambulance', car: 'ambulance', who: 'bunny', hurt: 'deer', place: 'bike', text: '小鹿骑车摔倒，脚好疼！' },
+  { id: 'amb_pony', game: 'ambulance', car: 'ambulance', who: 'cat', hurt: 'pony', place: 'slide', text: '小马玩滑梯，脚摔疼啦！' },
+  { id: 'amb_cow', game: 'ambulance', car: 'ambulance', who: 'dog', hurt: 'cow', place: 'slide', text: '小牛玩滑梯，脚摔疼啦！' },
+  { id: 'dir_school', game: 'police-traffic', car: 'police', who: 'bunny', walkers: ['bunny', 'bear', 'cat'], text: '路口车太多，小朋友过不去！' },
+  { id: 'dir_ducks', game: 'police-traffic', car: 'police', who: 'duck', walkers: ['duck', 'duckling', 'duckling'], text: '鸭妈妈带宝宝，要过马路！' },
+  { id: 'chase_red', game: 'police-chase', car: 'police', who: 'dog', runner: 0, driver: 'cat', text: '有辆小红车，开得太快啦！' },
+  { id: 'chase_van', game: 'police-chase', car: 'police', who: 'pig', runner: 9, driver: 'bear', text: '有辆快递车，开得太快啦！' },
+  { id: 'tow_car', game: 'tow', car: 'tow', who: 'cat', broken: 1, text: '小汽车冒烟，开不动啦！' },
+  { id: 'tow_ice', game: 'tow', car: 'tow', who: 'bear', broken: 7, text: '冰淇淋车坏在路上啦！' },
+];
+export const MISSIONS = [...new Set(CALLS.map((c) => c.game))];
+
+// 选错时，车子自己介绍自己；前几辆沿用工地里录好的声音
+export const SELF = {
+  fire: ['site_no_fire', '我是消防车，我会喷水灭火！'],
+  police: ['resc_no_police', '我是警车，我会指挥交通！'],
+  ambulance: ['resc_no_ambulance', '我是救护车，我送大家去医院！'],
+  tow: ['resc_no_tow', '我是清障车，我会拖走坏车！'],
+  excavator: ['site_no_excavator', '我是挖掘机，我会挖土！'],
+  dump: ['site_no_dump', '我是自卸车，我会运石头！'],
+  mixer: ['site_no_mixer', '我是搅拌车，我会搅拌水泥！'],
+  car: ['site_no_car', '我是小轿车，我会带大家出去玩！'],
+};
+
+const KID = { voice: 'zh-CN-YunxiaNeural', rate: '+4%', pitch: '+0Hz' };
+const GIRL = { voice: 'zh-CN-XiaoyiNeural', rate: '+4%', pitch: '+24Hz' };
+const MOM = { voice: 'zh-CN-XiaoxiaoNeural', rate: '+4%', pitch: '+8Hz' };
+const by = (v, text) => ({ text, ...v });
+
+// 字符串 = 旁白；[车, 台词] = 那辆车自己的声音；对象 = 指定音色
+export const RESCUE_LINES = {
+  resc_ring: '叮铃铃，有人找镇长！点一点电话，接起来！',
+  resc_town_ring: '镇长，电话响啦！居民需要你帮忙，点一点电话！',
+  resc_town_back: '小镇又平平安安啦！大家都说：谢谢镇长！',
+  resc_call_fire_cabin: by(KID, '喂喂，镇长镇长！小木屋着火啦！'),
+  resc_call_fire_bakery: by(MOM, '喂，是镇长吗？面包店的烤箱冒火啦！'),
+  resc_call_fire_school: by(GIRL, '喂喂，镇长镇长！幼儿园着火啦！'),
+  resc_call_fire_tower: by(GIRL, '喂，是镇长吗？小高楼着火啦！'),
+  resc_call_fire_castle: by(KID, '喂喂，镇长镇长！圆塔房着火啦！'),
+  resc_call_amb_bunny: by(KID, '喂，镇长！小兔子玩滑梯，脚摔疼啦！要去医院看看！'),
+  resc_call_amb_bear: by(GIRL, '喂，镇长！小熊骑车摔倒啦，脚好疼！要去医院看看！'),
+  resc_call_amb_cat: by(GIRL, '喂，镇长！小猫爬树掉下来啦，脚好疼！要去医院看看！'),
+  resc_call_amb_deer: by(GIRL, '喂，镇长！小鹿骑车摔倒啦，脚好疼！要去医院看看！'),
+  resc_call_amb_pony: by(GIRL, '喂，镇长！小马玩滑梯，脚摔疼啦！要去医院看看！'),
+  resc_call_amb_cow: by(KID, '喂，镇长！小牛玩滑梯，脚摔疼啦！要去医院看看！'),
+  resc_call_dir_school: by(GIRL, '喂，镇长！路口的车太多啦，我们过不了马路！谁来指挥一下？'),
+  resc_call_dir_ducks: by(MOM, '喂，镇长！我要带宝宝过马路，可是车太多啦！谁来指挥一下？'),
+  resc_call_chase_red: by(KID, '喂，镇长！有辆小红车开得太快啦，好危险！谁去追上它？'),
+  resc_call_chase_van: by(MOM, '喂，镇长！有辆快递车开得太快啦，好危险！谁去追上它？'),
+  resc_call_tow_car: by(GIRL, '喂，镇长！我的小汽车冒烟啦，开不动了！谁来拖走它？'),
+  resc_call_tow_ice: by(KID, '喂，镇长！冰淇淋车坏在路上啦！谁来把它拖去修？'),
+  resc_pick: '派哪辆车去帮忙呢？选一选！',
+  resc_look: '看，发光的这辆车，最会帮这个忙！',
+  resc_go: '选对啦！我们出发！',
+  resc_borrow: '选对啦！这辆车借给你开，我们出发！',
+  resc_no_police: ['police', '我是警车，我会指挥交通！这件事，请别的朋友来吧！'],
+  resc_no_ambulance: ['ambulance', '我是救护车，我送大家去医院！这件事，请别的朋友来吧！'],
+  resc_no_tow: ['tow', '我是清障车，我会拖走坏车！这件事，请别的朋友来吧！'],
+  resc_fire: ['fire', '手指按住小火苗，我来喷水！'],
+  resc_fire_ok: ['fire', '火全都灭啦！大家安全啦！'],
+  resc_amb_door: ['ambulance', '我来啦！点一点我的后门，把门打开！'],
+  resc_amb_band: ['ambulance', '把绷带拉到它的脚上，轻轻包一包！'],
+  resc_amb_bed: ['ambulance', '包好啦！把担架拉到车里来！'],
+  resc_amb_drive: ['ambulance', '坐稳啦，我们去医院！跟着红十字走！'],
+  resc_amb_fork: ['ambulance', '红十字在哪边？点一点那条路！'],
+  resc_amb_wrong: ['ambulance', '这边不是医院哦，找一找红十字！'],
+  resc_amb_right: ['ambulance', '对啦，往这边走！'],
+  resc_amb_out: ['ambulance', '医院到啦！点一点后门，送它去看医生！'],
+  resc_amb_ok: ['ambulance', '医生来照顾它啦，很快就会好的！'],
+  resc_dir_stop: ['police', '车太多啦！点一点小手，请汽车停下来！'],
+  resc_dir_walk: ['police', '车停好啦！点一点小动物，请它们过马路！'],
+  resc_dir_go: ['police', '都过去啦！点一点箭头，请汽车出发！'],
+  resc_dir_first: ['police', '先请汽车停下来，再过马路！'],
+  resc_dir_wait: ['police', '等一等，让小动物先走！'],
+  resc_dir_again: ['police', '那边也有朋友要过马路，再指挥一次！'],
+  resc_dir_ok: ['police', '大家都安全过马路啦！'],
+  resc_chase: ['police', '追上前面的快车！点一点旁边的路，绕过去！'],
+  resc_chase_slow: ['police', '前面有车，换一条路绕过去！'],
+  resc_chase_near: ['police', '追上啦！按住大喇叭，请它靠边停！'],
+  resc_chase_sorry: by(KID, '对不起，我开得太快啦，下次一定慢慢开！'),
+  resc_chase_ok: ['police', '停好啦！慢慢开车，才最安全！'],
+  resc_tow_back: ['tow', '倒车，倒车！拉着我，退到亮亮的格子里！'],
+  resc_tow_arm: ['tow', '按住大按钮，把拖臂放下来！'],
+  resc_tow_hook: ['tow', '点一点亮亮的钩子，把小车挂好！'],
+  resc_tow_go: ['tow', '挂好啦！按住大按钮，拖去修车店！'],
+  resc_tow_fix: ['tow', '修车店到啦！点一点坏车，帮它修一修！'],
+  resc_tow_ok: ['tow', '修好啦！它又能开开心心地跑啦！'],
+  resc_done: '救援成功！谢谢镇长！星星送给你！',
+};

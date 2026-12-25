@@ -23,7 +23,9 @@ const wait = (ms) => page.waitForTimeout(ms);
 await page.goto('file://' + path.join(root, 'index.html') + '#test');
 await wait(1500);
 await shot('00-cover');
-await page.click('#start');
+await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), named: true })); });
+await page.reload(); await wait(1200);
+await page.click('#start'); await page.evaluate(() => window.__t.goFactory());
 const n = await page.locator('.garage button').count();
 
 // 每个零件在拆开状态下，至少有一个屏幕位置能点中吗？

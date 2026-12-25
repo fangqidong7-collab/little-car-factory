@@ -1222,7 +1222,7 @@ function doublebus() {
   both((s) => { for (let i = 0; i < 5; i++) u.decal(wt, 1.12, 0.86, [2.5 - i * 1.26, 3.6, s * 1.312], s > 0 ? 'left' : 'right'); });
   const g = r.part('routesign', [2.0, 1.6, 0], [3.72, 2.8, 0]);
   g.box(0.12, 0.36, 1.7, C.dark, 3.74, 2.8, 0, { r: 0.05 });
-  g.decal(textTex('恰恰小镇', { color: '#ffd34d', ink: false, size: 118 }), 1.6, 0.68, [3.81, 2.8, 0]);
+  g.decal(textTex('车车小镇', { color: '#ffd34d', ink: false, size: 118 }), 1.6, 0.68, [3.81, 2.8, 0]);
   roundLamps(r, 3.68, 1.1, 0.95, 0.21);
   bumper(r, 3.82, 0.74, 2.6, 0.46, [2.5, 0, 0], null);
   engine(r, -2.9, 1.4, [-0.9, 0.3, 0], 0.8);

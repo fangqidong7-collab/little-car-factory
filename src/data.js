@@ -1,6 +1,7 @@
 // 所有文案都在这里。改了文字以后运行 npm run voice 重新录音，再 npm run build。
 import { QUIZ_LINES } from './quiz.js';
 import { EDU_LINES } from './edu.js';
+import { RESCUE_LINES } from './rescueData.js';
 
 // [名字, 介绍, 小知识]
 const P = {
@@ -169,8 +170,8 @@ const MISC = {
   site_open_school: '好呀，我们来盖一所漂亮的幼儿园！',
   site_open_tower: '好呀，我们来盖一座小高楼！',
   site_open_castle: '好呀，我们来盖一座圆圆的塔房！',
-  site_map: '欢迎来到恰恰小镇！点一块空地，我们来盖房子！',
-  site_map2: '这是你的小镇！点一块空地，再盖一座房子吧！',
+  site_map: '镇长，欢迎来到车车小镇！点一块空地盖房子，点停车楼看车车！',
+  site_map2: '镇长，这是你的小镇！点一块空地，再盖一座房子吧！',
   site_shape: '你想盖哪一种房子？选一个你喜欢的！',
   site_bumpy_lock: '这块地坑坑洼洼，要请压路机先压平。攒够星星，把压路机带回家，就能在这里盖房子啦！',
   site_bumpy_buy: '这块地坑坑洼洼，要请压路机先压平。你的星星够啦，带它回家吧！',
@@ -186,12 +187,25 @@ const MISC = {
   site_n3: '三！',
   site_n4: '四！',
   site_n5: '五！',
-  site_done_home: '房子盖好啦！小动物一家搬进来喽！谢谢你，小小工程师！',
-  site_done_school: '幼儿园盖好啦！小动物宝宝们来上学喽！谢谢你，小小工程师！',
-  site_done_bakery: '面包店盖好啦！小动物们来买面包喽！谢谢你，小小工程师！',
+  site_done_home: '房子盖好啦！小动物一家搬进来喽！谢谢镇长！',
+  site_done_school: '幼儿园盖好啦！小动物宝宝们来上学喽！谢谢镇长！',
+  site_done_bakery: '面包店盖好啦！小动物们来买面包喽！谢谢镇长！',
   site_add: '哇，小镇变大啦！这里有新的地块，快来盖房子吧！',
   site_move: '想把房子搬到哪里？按住它，拖到你喜欢的地方！',
   site_move_no: '这块地坑坑洼洼，先压平，才能放房子哦！',
+  town_name: '你好呀，小镇长！你叫什么名字？',
+  town_garage: '停车楼到啦！车车们都住在这里，选一辆看看吧！',
+  town_need_fix: '盖房子要用的车车坏啦！镇长，我们先去把它修好吧！',
+  fix_small: '哎呀，有个小零件坏啦！车车还能跑，不过要早点修哦！',
+  fix_big: '糟糕，重要的零件坏啦！车车跑不动了，快来帮它修一修吧！',
+  fix_need: '这辆车跑不动啦，我们先去修好它！',
+  fix_take: '点一点闪红光的旧零件，把它拆下来！',
+  fix_place: '对啦，就是它！点一点发光的地方，把它装上去！',
+  fix_screw: '点一点大螺丝，把它拧紧！',
+  fix_next: '真棒！还有零件坏了，我们接着修！',
+  fix_done: '修好啦！谢谢镇长，车车又有力气啦！',
+  fix_wash: '星星不够也没关系！先把车车洗干净，就能免费修！点一点脏脏的泥巴！',
+  fix_wash_ok: '洗得亮晶晶！开始修车吧！',
   build_start: '车车拆开啦！点一点下面的零件，把它装回发光的位置吧！',
   build_ok: '咔嚓！装好啦，真棒！',
   build_done: '太厉害啦！全部拼装完成，车车启动出发喽！',
@@ -201,12 +215,9 @@ const MISC = {
   race_bump: '哎呀，小心路障！',
   race_win: '耶！第一名！你是超级赛车手！',
   race_finish: '冲过终点啦！跑得真棒，再来一局吧！',
-  adv_pick_qia: '恰恰，选一辆车，去送春天种子吧！',
-  adv_pick_gen: '小司机，选一辆车，去送春天种子吧！',
-  adv_go_qia: '装好啦！恰恰，我们出发！点哪条车道，车车就开到哪条！',
-  adv_go_gen: '装好啦！小司机，我们出发！点哪条车道，车车就开到哪条！',
-  adv_done_qia: '到站啦！恰恰真棒，送你一枚徽章！',
-  adv_done_gen: '到站啦！小司机真棒，送你一枚徽章！',
+  adv_pick: '镇长，选一辆车，去送春天种子吧！',
+  adv_go: '装好啦！镇长，我们出发！点哪条车道，车车就开到哪条！',
+  adv_done: '到站啦！镇长真棒，送你一枚徽章！',
   adv_bump: '没关系，车车稳稳的！',
   adv_l1_intro: '广州起台风啦，我们先给车车换装！',
   adv_l1_q1: '地上有水坑，穿什么鞋？',
@@ -334,5 +345,10 @@ for (const [id, [who, t]] of Object.entries(ACT)) add(id, t, CHAR[who]);
 for (const [id, t] of Object.entries({ ...MISC, ...QUIZ_LINES })) add(id, t);
 for (const [id, t] of Object.entries(EDU_LINES)) {
   if (typeof t === 'string') add(id, t);
+  else LINES[id] = t;
+}
+for (const [id, t] of Object.entries(RESCUE_LINES)) {
+  if (Array.isArray(t)) add(id, t[1], CHAR[t[0]]);
+  else if (typeof t === 'string') add(id, t);
   else LINES[id] = t;
 }

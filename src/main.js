@@ -3,13 +3,18 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PARTS, INTRO } from './data.js';
 import { VEHICLES } from './vehicles.js';
-import { account, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll } from './account.js';
+import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll } from './account.js';
+import { brokenParts, canDrive, dropMissing } from './fleet.js';
+import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
 import { say, hush, talk, sfx } from './audio.js';
 import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
+import { FruitRush, askTask } from './fruit.js';
 import { Site } from './site.js';
+import { Rescue } from './rescue.js';
+import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
 
 const $ = (s) => document.querySelector(s);
@@ -33,50 +38,17 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 });
 scene.add(sun);
 
-// 地面：和背景同色系的大圆台，加一圈虚线，像绘本里的展示台
+// 工厂布景：室内修车工坊（转盘、工具墙、拱窗、零件箱、吊灯），都在 homeStage.js
 const stage = new THREE.Group();
 scene.add(stage);
-const disc = (r, color, y) => {
-  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 80), new THREE.MeshBasicMaterial({ color }));
-  m.rotation.x = -Math.PI / 2;
-  m.position.y = y;
-  stage.add(m);
-  return m;
-};
-// 草地一直铺到天边，车停在水泥场地上，才有踩在地上的感觉
-scene.fog = new THREE.Fog(0xe6f4fc, 65, 160);
-disc(260, 0xcbe3b5, -0.06);
-const rim = disc(1.035, 0xf3e3bd, -0.045);
-const floor = disc(1, 0x9aa1ad, -0.03);
+scene.fog = new THREE.Fog(0xdcf1f8, 65, 160);
+const home = buildHomeStage(scene, stage);
 const shade = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: 0x141a28, opacity: 0.36, depthWrite: false }));
 shade.rotation.x = -Math.PI / 2;
 shade.position.y = 0;
 shade.renderOrder = 1;
 shade.receiveShadow = true;
 stage.add(shade);
-const dashes = new THREE.Group();
-for (let i = 0; i < 44; i++) {
-  const a = (i / 44) * Math.PI * 2;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.018, 0.075), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  m.rotation.set(-Math.PI / 2, 0, -a);
-  m.position.set(Math.cos(a) * 0.93, 0, Math.sin(a) * 0.93);
-  dashes.add(m);
-}
-dashes.position.y = -0.015;
-stage.add(dashes);
-
-// 几个路锥做装饰，跟车一样的墨线风格
-const cones = [2.25, 3.3, 4.6, 5.5].map((a) => {
-  const g = new THREE.Group();
-  const b = new Builder('cone', g);
-  b.box(0.8, 0.1, 0.8, PAL.orange, 0, 0.06, 0);
-  b.add(cyl('y', 0.3, 0.07, 0.95), PAL.orange, { at: [0, 0.56, 0] });
-  b.add(cyl('y', 0.245, 0.17, 0.26), PAL.white, { at: [0, 0.6, 0], ink: 0.02 });
-  b.finish();
-  g.userData.a = a;
-  stage.add(g);
-  return g;
-});
 
 /* ---------------- 状态 ---------------- */
 const cache = new Map();
@@ -85,7 +57,10 @@ let cur = null;
 let buildGame = null;
 let race = null;
 let adventure = null;
+let fruit = null;
 let site = null;
+let repair = null;
+let rescue = null;
 const photos = [];
 let gearIcons = {};
 let hl = null;
@@ -160,20 +135,12 @@ function moveCamera(open, instant = false, keepAngle = false) {
   }
 }
 
-function fitStage() {
-  const b = cur.boxClosed;
-  const r = Math.max(b.max.x - b.min.x, 7) * 0.72 + 1.6;
-  const cx = (b.max.x + b.min.x) / 2;
-  floor.scale.setScalar(r);
-  rim.scale.setScalar(r);
-  dashes.scale.set(r, 1, r);
-  rim.position.x = floor.position.x = dashes.position.x = cx;
-  cones.forEach((c) => c.position.set(cx + Math.cos(c.userData.a) * r * 0.93, 0, Math.sin(c.userData.a) * r * 0.93));
-}
+function fitStage() { home.fit(cur.boxClosed, cur.boxOpen); }
 
 /* ---------------- 切换车辆 ---------------- */
 function stopModes() {
   if (buildGame) { buildGame.stop(); buildGame = null; }
+  if (repair) { repair.stop(); repair = null; document.body.classList.remove('fixing'); }
   state.mode = null;
   controls.enabled = true;
   $('#buildUI').hidden = true;
@@ -190,10 +157,13 @@ function show(i, ev = false, speak = true) {
   scene.add(cur.root);
   fitStage();
   moveCamera(false, true);
-  entry = { t0: now(), from: -(cur.boxClosed.max.x - cur.boxClosed.min.x) - 9 };
-  sfxSafe('honk', speak);
-  if (speak) say(`intro_${key()}`, { who: 'car' });
-  setMood('happy', 4);
+  const { id } = VEHICLES[i];
+  const runs = canDrive(id);
+  entry = runs ? { t0: now(), from: -(cur.boxClosed.max.x - cur.boxClosed.min.x) - 9 } : null; // 趴窝的车开不进来，停在原地
+  sfxSafe('honk', speak && runs);
+  if (speak && brokenParts(id).length) say(runs ? 'fix_small' : 'fix_big');
+  else if (speak) say(`intro_${key()}`, { who: 'car' });
+  setMood(runs ? 'happy' : 'wow', runs ? 4 : 1e9);
   $('#card').hidden = true;
   renderChips();
   refresh();
@@ -374,6 +344,9 @@ function refresh() {
   document.body.classList.toggle('gaming', state.mode === 'build');
   $('#power').hidden = !VEHICLES[state.i].ev || !!state.mode;
   document.querySelectorAll('#power button').forEach((b) => b.classList.toggle('on', (b.dataset.ev === '1') === state.ev));
+  const bad = brokenParts(VEHICLES[state.i].id);
+  $('#fixBtn').hidden = !bad.length || !!state.mode || !!g;
+  $('#fixBtn span').textContent = `修车：${bad.map((p) => PARTS[p].name).join('、')}`;
   $('#name').textContent = VEHICLES[state.i].ev ? (state.ev ? '电动小轿车' : '燃油小轿车') : VEHICLES[state.i].name;
   $('#intro').textContent = INTRO[key()];
   $('#head').hidden = !!g;
@@ -401,6 +374,127 @@ function gameEnv() {
   };
 }
 
+/* ---------------- 去哪儿：小镇是家，工厂在停车楼里，大冒险和赛跑从哪来回哪去 ---------------- */
+function leaveFactory() {
+  stopModes();
+  state.game = null;
+  closeCard();
+  assembleRun++; // 组装动画还在排队的话，不要再响
+  settle(cur);
+  scene.remove(cur.root);
+  controls.enabled = false;
+}
+const place = (cls) => ['building', 'racing', 'adventuring', 'fruiting'].forEach((c) => document.body.classList.toggle(c, c === cls));
+
+function goTown(quiet = false) {
+  leaveFactory();
+  site ||= new Site({
+    renderer, canvas, rigOf, photos,
+    onFactory: () => { goFactory(); say('town_garage'); },
+    onTask: () => {
+      site.quietPhone(20); // 正在选去哪儿，电话先别响
+      askTask({ renderer, photos, onAdventure: () => { site.close(); openAdventure('town'); }, onFruit: () => { site.close(); openFruit(); } });
+    },
+    onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
+    openRescue,
+  });
+  place('building');
+  site.open(quiet);
+}
+function goFactory(i = state.i, ev = state.ev, speak = false) {
+  if (site?.active) site.close();
+  place(null);
+  show(i, ev, speak);
+}
+// 修好以后回到刚才的地方；半路不修了，就留在工厂
+function goRepair(i, next, told = false) {
+  goFactory(i, false);
+  startRepair(next, told);
+}
+const homeName = (from) => (from === 'town' ? '回小镇' : '回工厂');
+
+function openRace(from) {
+  leaveFactory();
+  race ||= new Race({ renderer, rigOf, photos });
+  race.onExit = (i) => { if (from === 'town') goTown(); else goFactory(i ?? state.i, i === null && state.ev, true); };
+  race.onRepair = (i) => goRepair(i, () => openRace(from), true);
+  $('#raceQuit').textContent = homeName(from);
+  place('racing');
+  race.open();
+}
+function openAdventure(from, car = state.i) {
+  leaveFactory();
+  adventure ||= new Adventure({ renderer, rigOf, photos, gearIcons });
+  adventure.onExit = (i) => { state.i = i; state.ev = false; if (from === 'town') goTown(); else goFactory(i, false, true); };
+  adventure.onRepair = (i, next) => goRepair(i, () => { openAdventure(from, i); next(); }, true);
+  $('#advQuit').textContent = homeName(from);
+  place('adventuring');
+  adventure.open(car);
+}
+
+// 水果大收集：从小镇去，回小镇
+function openFruit() {
+  leaveFactory();
+  fruit ||= new FruitRush({ renderer, canvas, rigOf, photos });
+  fruit.onExit = (i) => { state.i = i; state.ev = false; goTown(); };
+  fruit.onRepair = (i, next) => goRepair(i, () => { openFruit(); next(); }, true);
+  place('fruiting');
+  fruit.open();
+}
+
+/* ---------------- 修车 ---------------- */
+function startRepair(next = null, told = false) {
+  const { id } = VEHICLES[state.i];
+  if (state.ev) show(state.i, false, false); // 车况记在油车上
+  if (state.game) endGame();
+  stopModes();
+  closeCard();
+  if (state.open) setOpen(false, { speak: false });
+  dropMissing(id, cur.partIds);
+  if (!brokenParts(id).length) { refresh(); next?.(); return; }
+  assembleRun++;
+  state.act = false;
+  entry = null;
+  cur.root.position.x = 0;
+  state.mode = 'repair';
+  controls.enabled = false; // 修车时镜头不动，手指只管干活
+  moveCamera(false);
+  repair = new Repair({
+    scene, camera, cur, id, told, partIcon, confetti, setMood,
+    onDone: () => { stopModes(); refresh(); next?.(); },
+    onExit: () => { hush(); stopModes(); refresh(); },
+  });
+  document.body.classList.add('fixing');
+  repair.start();
+  refresh();
+}
+$('#fixBtn').onclick = () => { sfx.pop(); startRepair(); };
+
+// 单个零件的小照片，不识字也能选
+function partIcon(rig, id) {
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 2.2), new THREE.DirectionalLight(0xfff4e0, 2));
+  rig.nodes.filter((n) => n.userData.id === id).forEach((n) => {
+    const c = n.clone(true);
+    c.visible = true;
+    c.position.copy(n.userData.home);
+    sc.add(c);
+  });
+  const ball = new THREE.Box3().setFromObject(sc).getBoundingSphere(new THREE.Sphere());
+  const cam = new THREE.PerspectiveCamera(30, 1.5, 0.05, 200);
+  cam.position.copy(ball.center).addScaledVector(new THREE.Vector3(1, 0.5, 1).normalize(), ball.radius * 3.9);
+  cam.lookAt(ball.center);
+  const size = renderer.getSize(new THREE.Vector2());
+  const ratio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1);
+  renderer.setSize(240, 160, false);
+  renderer.render(sc, cam);
+  const url = canvas.toDataURL('image/png');
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(size.x, size.y, false);
+  return url;
+}
+
 $('.tools').onclick = (e) => {
   const act = e.target.closest('button')?.dataset.act;
   if (!act) return;
@@ -419,39 +513,9 @@ $('.tools').onclick = (e) => {
     }
     refresh();
   }
-  if (act === 'race') {
-    stopModes();
-    state.game = null;
-    closeCard();
-    settle(cur);
-    scene.remove(cur.root);
-    race ||= new Race({ renderer, rigOf, photos, onExit: (i) => { document.body.classList.remove('racing'); show(i ?? state.i, i === null && state.ev); } });
-    document.body.classList.add('racing');
-    controls.enabled = false;
-    race.open();
-  }
-  if (act === 'adv') {
-    stopModes();
-    state.game = null;
-    closeCard();
-    settle(cur);
-    scene.remove(cur.root);
-    adventure ||= new Adventure({ renderer, rigOf, photos, gearIcons, onExit: (i) => { document.body.classList.remove('adventuring'); show(i ?? state.i, false); } });
-    document.body.classList.add('adventuring');
-    controls.enabled = false;
-    adventure.open(state.i);
-  }
-  if (act === 'site') {
-    stopModes();
-    state.game = null;
-    closeCard();
-    settle(cur);
-    scene.remove(cur.root);
-    site ||= new Site({ renderer, canvas, rigOf, photos, onExit: () => { document.body.classList.remove('building'); show(state.i, state.ev); } });
-    document.body.classList.add('building');
-    controls.enabled = false;
-    site.open();
-  }
+  if (act === 'race') openRace('factory');
+  if (act === 'adv') openAdventure('factory');
+  if (act === 'town') goTown();
   if (act === 'spin') { controls.autoRotate = !controls.autoRotate; sfx.pop(); refresh(); }
   if (act === 'game') { stopModes(); if (state.game) { hush(); endGame(); } else startGame(); }
   if (act === 'play') {
@@ -469,6 +533,18 @@ $('.tools').onclick = (e) => {
     refresh();
   }
 };
+
+// 救援任务：没有自己的按钮，由小镇地图上的电话打开。
+// 只从小镇地图的电话打开，小镇停在后面；openRescue({ mission, house, streets, answered, onExit })，onExit 离开时只调用一次
+function openRescue({ onExit, ...job } = {}) {
+  if (rescue?.active) return false;
+  rescue ||= new Rescue({ renderer, canvas, rigOf, photos });
+  document.body.classList.add('rescuing');
+  return rescue.open({ ...job, onExit: (result) => {
+    document.body.classList.remove('rescuing');
+    onExit?.(result);
+  } });
+}
 $('#buildUI').onclick = (e) => {
   if (e.target.closest('[data-exit]')) { stopModes(); refresh(); }
 };
@@ -480,7 +556,24 @@ $('#again').onclick = () => state.card && say(`part_${state.card}`);
 $('#more').onclick = () => state.card && say(`fact_${state.card}`);
 $('#close').onclick = () => { hush(); closeCard(); };
 $('#askAgain').onclick = () => { const g = state.game; if (g && !g.busy) say(`find_${g.list[g.at]}`); };
-$('#start').onclick = () => { $('#cover').hidden = true; show(state.i); };
+// 点开始：第一次先给镇长取名字，然后进小镇
+const enterTown = () => { $('#cover').hidden = true; site.wake(); };
+$('#start').onclick = () => {
+  if (account.named) { enterTown(); return; }
+  $('#start').hidden = true;
+  $('#nameInput').value = account.driverName;
+  $('#nameBox').hidden = false;
+  say('town_name');
+};
+$('#nameBox').onsubmit = (e) => {
+  e.preventDefault();
+  account.driverName = $('#nameInput').value.trim().slice(0, 8) || '恰恰';
+  account.named = true;
+  persistAccount();
+  $('#nameInput').blur();
+  sfx.badge();
+  enterTown();
+};
 
 /* ---------------- 点三维模型（和拖动区分开） ---------------- */
 const ray = new THREE.Raycaster();
@@ -491,7 +584,7 @@ function hitAt(cx, cy) {
   return ray.intersectObject(cur.root, true)[0]?.object.userData.partId;
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (site?.active) { down = null; return; } // 工地自己处理手势
+  if (site?.active || fruit?.active) { down = null; return; } // 小镇自己处理手势
   const game = race?.active ? race : adventure?.active ? adventure : null;
   if (game) { down = null; game.tap(e.clientX, e.clientY); return; }
   down = [e.clientX, e.clientY];
@@ -502,6 +595,7 @@ canvas.addEventListener('pointerup', (e) => {
   const far = Math.hypot(e.clientX - down[0], e.clientY - down[1]);
   down = null;
   if (far > 12) return; // 小手会抖，放宽一点
+  if (repair) { repair.onClick(e.clientX, e.clientY); return; }
   if (buildGame && buildGame.onClick(e.clientX, e.clientY)) return;
   const id = hitAt(e.clientX, e.clientY);
   if (id) pick(id);
@@ -509,6 +603,7 @@ canvas.addEventListener('pointerup', (e) => {
 window.addEventListener('pointermove', (e) => {
   mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
   mouse.y = (e.clientY / window.innerHeight) * 2 - 1;
+  if (down && repair) repair.rub(e.clientX, e.clientY); // 按住擦一擦也能洗掉泥巴
 });
 
 /* ---------------- 循环 ---------------- */
@@ -529,8 +624,10 @@ function frame() {
   const t = now();
   const dt = Math.min(t - last, 0.05);
   last = t;
+  if (rescue?.active) { rescue.frame(dt); return; } // 从小镇里打开时，小镇先停在后面
   if (race?.active) { race.frame(dt); return; }
   if (adventure?.active) { adventure.frame(dt); return; }
+  if (fruit?.active) { fruit.frame(dt); return; }
   if (site?.active) { site.frame(dt); return; }
 
   for (const n of cur.nodes) {
@@ -596,7 +693,9 @@ function frame() {
     controls.target.lerpVectors(camTween.from.target, camTween.to.target, ease(k));
     if (k >= 1) camTween = null;
   }
+  repair?.update(dt);
   controls.update();
+  home.update(camera, controls.target, Math.min(1, Math.max(...cur.nodes.map((n) => n.userData.k))));
   renderer.render(scene, camera);
 }
 
@@ -666,6 +765,8 @@ function syncBank() {
     b.classList.toggle('lock', locked);
     if (locked) b.dataset.lock = `🔒${carPrice(id)}★`;
     else delete b.dataset.lock;
+    b.classList.toggle('broken', !locked && !canDrive(id));
+    b.classList.toggle('hurt', !locked && canDrive(id) && brokenParts(id).length > 0);
   });
 }
 onAccountChange(syncBank);
@@ -709,12 +810,14 @@ if ($('#bankBackup')) {
 }
 gearIcons = renderGearIcons(renderer);
 stage.visible = true;
+home.showSky();
 
 resize();
 show(0, false, false);
+goTown(true); // 封面后面就是小镇
 frame();
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get build() { return buildGame; }, get cur() { return cur; }, state, hitAt, camera, THREE, renderer };
+  window.__t = { controls, goFactory, goTown,  get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene };
 }

@@ -1,14 +1,17 @@
-// 恰恰的天气大冒险：选车 → 看天气 → 两轮 3 选 1 装配件 → 三车道历险 → 收徽章 & 道具图鉴
+// 天气大冒险：选车 → 看天气 → 两轮 3 选 1 装配件 → 三车道历险 → 收徽章 & 道具图鉴
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
-import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing } from './road.js';
+import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing, faceCamera } from './road.js';
 import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from './levels.js';
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
 import { QUIZ, QUIZ_TELL, QUIZ_NO } from './quiz.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
+import { canDrive, brokenParts, recordTrip } from './fleet.js';
+import { PARTS } from './data.js';
 import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, makeMathQuiz } from './edu.js';
-import { PAL, setStorybookStyle } from './kit.js';
+import { makeFruit } from './fruit3d.js';
+import { PAL, setStorybookStyle, canvasTex } from './kit.js';
 import { say, hush, sfx, bgm, setMuted, isMuted } from './audio.js';
 
 const LANE = 4.6;
@@ -39,18 +42,93 @@ function loadSave() {
   }
 }
 
+// 一眼能看懂的正负反馈标识（不识字也能分辨）：
+// 红色感叹号 = 路上有东西，要躲开；绿色闪电 = 加速带，冲！
+// 标识永远浮在最上面（depthTest 关掉），上下轻轻跳动，和地上的东西区分开
+function makeBadgeTex(kind) {
+  return canvasTex(128, 128, (c) => {
+    c.beginPath();
+    c.arc(64, 64, 56, 0, Math.PI * 2);
+    c.fillStyle = kind === 'danger' ? '#e5484d' : '#27b36a';
+    c.fill();
+    c.lineWidth = 10;
+    c.strokeStyle = '#ffffff';
+    c.stroke();
+    c.fillStyle = '#ffffff';
+    c.font = '900 84px "PingFang SC", "Noto Sans CJK SC", sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(kind === 'danger' ? '!' : '⚡', 64, 70);
+  });
+}
+
+function makeBadge(tex) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(1.9, 1.9, 1);
+  s.position.y = 2.6;
+  s.renderOrder = 10;
+  s.userData.bob = true;
+  return s;
+}
+
+// 加速带：绿色路面 + 白色大箭头一直往前冲（贴图每帧滚动，见 update）
+function makeBoostTex() {
+  const tex = canvasTex(512, 256, (c) => {
+    c.fillStyle = '#2fd18a';
+    c.fillRect(0, 0, 512, 256);
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 30;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const x0 of [0, 256]) {
+      c.beginPath();
+      c.moveTo(x0 + 50, 50);
+      c.lineTo(x0 + 150, 128);
+      c.lineTo(x0 + 50, 206);
+      c.stroke();
+    }
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
 function makeAdvProps() {
   const base = makeBaseProps();
+  const badgeTex = { danger: makeBadgeTex('danger'), boost: makeBadgeTex('boost') };
+  const boostTex = makeBoostTex();
+  // 立体水果：正面转向车后面的镜头，高度和以前一样
+  const fruits = Object.fromEntries(Object.keys(FRUITS).map((k) => {
+    const g = new THREE.Group();
+    const m = makeFruit(k);
+    m.rotation.y = -Math.PI / 2;
+    m.scale.setScalar(1.15);
+    g.add(m);
+    return [k, g];
+  }));
+  const boost = new THREE.Group();
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.4), new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, depthWrite: false }));
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.05;
+  boost.add(pad);
+  boost.add(makeBadge(badgeTex.boost));
   return {
     ...base,
+    ...fruits,
+    boostTex,
+    badgeTex,
     puddle: model((b) => {
       b.cyl('y', 1.45, 0.06, 0x4ba3e3, 0, 0.03, 0, { ink: 0.02, shade: 0 });
       b.cyl('y', 0.9, 0.07, 0x87d4ff, 0.2, 0.04, -0.1, { ink: 0, shade: 0 });
     }),
-    leaf: model((b) => {
-      b.box(1.5, 0.16, 1.1, PAL.green, 0, 0.15, 0, { r: 0.08, ink: 0.03 });
-      b.box(1.1, 0.16, 0.8, 0x5ea34d, 0.3, 0.32, 0.2, { r: 0.06, ink: 0.025 });
+    // 倒下的树枝：横在车道上，颜色深、有粗树干，一眼就是障碍物（以前的绿色小块看着像草）
+    log: model((b) => {
+      b.cyl('z', 0.3, 2.6, 0x7a4a26, 0, 0.36, 0, { ink: 0.04, shade: 0.05 });
+      b.cyl('z', 0.22, 0.05, 0xf2c48d, 0, 0.36, 1.31, { ink: 0.02, shade: 0 });
+      b.cyl('z', 0.22, 0.05, 0xf2c48d, 0, 0.36, -1.31, { ink: 0.02, shade: 0 });
+      b.ball(0.32, 0x4f9a46, -0.6, 0.7, 0.35, { ink: 0.03 });
+      b.ball(0.26, 0x63b255, 0.5, 0.66, -0.4, { ink: 0.03 });
     }),
+    boost,
     sand: model((b) => {
       b.ball(0.85, 0xdba958, 0, 0.75, 0, { ink: 0.04 });
       b.ball(0.6, 0xe8be72, 0.65, 0.55, 0.3, { ink: 0.03 });
@@ -87,8 +165,8 @@ function makeAdvProps() {
 }
 
 export class Adventure {
-  constructor({ renderer, rigOf, photos, gearIcons, onExit }) {
-    Object.assign(this, { renderer, rigOf, photos, gearIcons, onExit });
+  constructor({ renderer, rigOf, photos, gearIcons, onExit, onRepair }) {
+    Object.assign(this, { renderer, rigOf, photos, gearIcons, onExit, onRepair });
     this.save = account;
     setMuted(this.save.muted);
     this.active = false;
@@ -114,12 +192,14 @@ export class Adventure {
   }
 
   driverLabel() {
-    return this.save.driverName.trim() || '小司机';
+    return this.save.driverName.trim() || '小镇长';
   }
 
-  sayDriver(base) {
-    const isQia = this.save.driverName.trim() === '恰恰';
-    say(`${base}_${isQia ? 'qia' : 'gen'}`);
+  // 趴窝的车不能出门：先去修，修好再接着做 next
+  ready(next) {
+    if (canDrive(VEHICLES[this.carIdx].id)) { next(); return; }
+    this.leave();
+    this.onRepair(this.carIdx, next);
   }
 
   bind() {
@@ -139,8 +219,12 @@ export class Adventure {
     $('#advDexClose').onclick = () => { $('#advDex').hidden = true; if (this.autoPaused) { this.autoPaused = false; this.setPaused(false); } };
     $('#advGo').onclick = () => this.startRoad();
     $('#advEvBtn').onclick = () => this.tapEvent();
-    $('#advAgain').onclick = () => this.enterGarage(this.levelIdx);
-    $('#advNext').onclick = () => { if (this.routePos + 1 < this.route.length) { this.routePos++; this.enterGarage(this.route[this.routePos]); } else { this.enterGarage((this.levelIdx + 1) % LEVELS.length); } };
+    $('#advAgain').onclick = () => { const lv = this.levelIdx; this.ready(() => this.enterGarage(lv)); };
+    $('#advNext').onclick = () => {
+      const more = this.routePos + 1 < this.route.length;
+      const lv = more ? this.route[this.routePos + 1] : (this.levelIdx + 1) % LEVELS.length;
+      this.ready(() => { if (more) this.routePos++; this.enterGarage(lv); });
+    };
     $('#advPickCar').onclick = () => this.showPick();
     const nameInput = $('#advName');
     nameInput.value = this.save.driverName;
@@ -242,6 +326,7 @@ export class Adventure {
     this.buildPreviewRoad(LEVELS[this.levelIdx]);
     this.attachCar(this.carIdx, []);
     this.ui('pick');
+    $('#advName').value = this.save.driverName;
     this.updateTitle();
 
     // 8 关全部解锁：点亮想去的几站，连成自己的专属路线！
@@ -287,6 +372,7 @@ export class Adventure {
         b.classList.toggle('lock', locked);
         if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
         else delete b.dataset.lock;
+        b.classList.toggle('broken', !locked && !canDrive(v.id));
       };
       syncBtn();
       b.onclick = () => {
@@ -297,17 +383,19 @@ export class Adventure {
         this.carIdx = i;
         sfx.pop();
         this.routePos = 0;
-        this.enterGarage(this.route[0]);
+        const lv = this.route[0];
+        this.ready(() => this.enterGarage(lv));
       };
       return b;
     }));
-    this.sayDriver('adv_pick');
+    say('adv_pick');
   }
 
   buildPreviewRoad(lv) {
     // 先把车取下来，再释放旧场景，反复换关也不会越玩越卡
     this.detachCar();
     if (this.road) {
+      this.items.forEach((i) => { if (FRUITS[i.type]) i.m.removeFromParent(); }); // 水果是全游戏共用的，不跟着旧场景释放
       this.road.scene.traverse((o) => o.geometry?.dispose());
       this.road.sun.shadow.map?.dispose();
     }
@@ -479,7 +567,7 @@ export class Adventure {
     const lv = LEVELS[this.levelIdx];
     this.ui('run');
     this.renderNodes(false);
-    this.sayDriver('adv_go');
+    say('adv_go');
     this.bubble('点哪条车道，车车就开到哪条车道！');
 
     this.x = 0;
@@ -503,7 +591,12 @@ export class Adventure {
     this.ask = null;
     this.headlamp = false;
     this.magnetUntil = 0;
-    this.fruitId = LEVEL_FRUIT[this.levelIdx % LEVEL_FRUIT.length];
+    this.boostUntil = 0;
+    this.combo = 0;
+    const allFruits = Object.keys(FRUITS).sort(() => Math.random() - 0.5);
+    this.runFruits = allFruits.slice(0, 2 + (Math.random() < 0.5 ? 1 : 0));
+    this.fruitId = this.runFruits[0];
+    this.pickedFruits = [];
     this.fruitCount = 0;
     this.updateFruitHud();
     // 每站的路都是新的，车灯也要装到新路上
@@ -516,18 +609,24 @@ export class Adventure {
     for (const g of this.road.scenery) for (const c of g.children) c.visible = true;
     this.setupZones(lv);
 
-    // 摆放星星与软障碍（留出足够的反应间距，多放备用星）
+    // 摆放星星、随机水果、加速带与软障碍（留出足够的反应间距，多放备用星）
     this.items.forEach((i) => this.road.scene.remove(i.m));
     this.items = [];
     const step = lv.road.speed * lv.road.reaction;
+    let boostCount = 0;
     for (let x = 55; x < lv.road.goal - 45; x += step) {
       if (Math.abs(x - lv.road.event.at) < 38 || this.inZone(x, 38) || this.gates.some((g) => x > g.x - 34 && x < g.x + 22)) continue;
       const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
       const hType = lv.road.hazardTypes[Math.floor(Math.random() * lv.road.hazardTypes.length)];
       this.drop(hType, x, lanes[0]);
       const useFruit = Math.floor(x / step) % 2 === 1;
-      this.drop(useFruit ? this.fruitId : 'star', x, lanes[1]);
+      const pickFruit = this.runFruits[Math.floor(Math.random() * this.runFruits.length)];
+      this.drop(useFruit ? pickFruit : 'star', x, lanes[1]);
       if (Math.random() < 0.45) this.drop('star', x + 9, lanes[1]);
+      if (boostCount < 3 && x > lv.road.goal * 0.18 && x < lv.road.goal * 0.85 && Math.random() < 0.16) {
+        this.drop('boost', x, lanes[2]);
+        boostCount++;
+      }
     }
 
     // 暴雪关中途大雪堆
@@ -583,7 +682,7 @@ export class Adventure {
       speed: lv.road.speed,
       gates: this.gates,
       hidden: (x) => this.inZone(x, 18) || Math.abs(x - lv.road.event.at) < 26 || x > lv.road.goal - 20,
-      blocked: (lane, x) => this.items.some((i) => !i.hit && i.type !== 'star' && i.lane === lane && i.x > x - 3 && i.x < x + 16),
+      blocked: (lane, x) => this.items.some((i) => !i.hit && i.type !== 'star' && i.type !== 'boost' && !FRUITS[i.type] && i.lane === lane && i.x > x - 3 && i.x < x + 16),
     });
   }
 
@@ -904,6 +1003,9 @@ export class Adventure {
   drop(type, x, lane) {
     const m = this.props[type].clone();
     m.position.set(x, 0, laneZ(lane));
+    // 路上的障碍（星星、水果、加速带以外的都算）头顶挂红色感叹号
+    const isHazard = type !== 'star' && type !== 'boost' && !FRUITS[type];
+    if (isHazard) m.add(makeBadge(this.props.badgeTex.danger));
     this.road.scene.add(m);
     this.items.push({ type, x, lane, m, hit: false });
   }
@@ -929,9 +1031,12 @@ export class Adventure {
     $('#advStarText').textContent = `${this.stars}`;
   }
   updateFruitHud() {
-    const f = FRUITS[this.fruitId];
     const el = $('#advFruit');
-    if (el && f) el.textContent = `${f.icon} ${this.fruitCount}/3`;
+    if (!el) return;
+    const icons = this.pickedFruits && this.pickedFruits.length
+      ? this.pickedFruits.map((id) => FRUITS[id]?.icon || '').join('')
+      : (this.runFruits || [this.fruitId]).map((id) => FRUITS[id]?.icon || '').join('');
+    el.textContent = `${icons} ${this.fruitCount}/3`;
   }
 
   triggerEvent() {
@@ -1006,7 +1111,13 @@ export class Adventure {
     this.ui('done');
     this.renderNodes(true);
     sfx.badge();
-    this.sayDriver('adv_done');
+    // 出车一次，车会慢慢变旧
+    const { id } = this.carMeta;
+    const bad = recordTrip(id, this.rig.partIds);
+    const stuck = !canDrive(id);
+    $('#advDoneCare').hidden = !brokenParts(id).length;
+    $('#advDoneCare').textContent = `🔧 ${brokenParts(id).map((p) => PARTS[p].name).join('、')}坏了，${stuck ? '要先修好才能再出门' : '还能跑，记得早点修'}`;
+    say('adv_done', { then: () => { if (bad) say(stuck ? 'fix_big' : 'fix_small'); } });
     $('#advDoneBadge').textContent = `🏅 ${lv.badge}`;
     $('#advDoneTitle').textContent = `${this.driverLabel()}到达${lv.place}啦！`;
     $('#advDoneStars').textContent = '★'.repeat(starRank) + '☆'.repeat(3 - starRank);
@@ -1079,7 +1190,8 @@ export class Adventure {
         this.beams.position.set(this.x, 0, this.z);
       }
       if (this.headlamp && this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x > g.end + 4)) this.headlamp = false; // 出了隧道再关灯
-      let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : this.gentle ? 0.8 : 1);
+      const boosting = this.time < (this.boostUntil || 0);
+      let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : boosting ? 1.38 : this.gentle ? 0.8 : 1);
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
       if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
       if (stop && !stop.started && this.x >= stop.at - 0.3) this.startStop(stop);
@@ -1095,7 +1207,7 @@ export class Adventure {
 
       // 前面有东西挡着自己这条道时，用小箭头指一条空车道
       const danger = (lv.road.wind || this.gentle) && !this.busy && !this.inZone(this.x, 14)
-        && this.items.find((i) => !i.hit && i.type !== 'star' && !FRUITS[i.type] && i.lane === this.lane && i.x > this.x + 4 && i.x < this.x + 55);
+        && this.items.find((i) => !i.hit && i.type !== 'star' && i.type !== 'boost' && !FRUITS[i.type] && i.lane === this.lane && i.x > this.x + 4 && i.x < this.x + 55);
       this.safeStrip.visible = !!danger;
       if (danger) this.safeStrip.position.set(this.x + 12, 0, laneZ(this.lane === 1 ? 2 : 1));
 
@@ -1118,14 +1230,23 @@ export class Adventure {
         if (i.type === 'star') {
           i.m.visible = false;
           this.stars++;
+          this.combo = (this.combo || 0) + 1;
+          if (this.combo === 3 || this.combo === 5 || this.combo === 8) {
+            this.stars++;
+            this.puff(this.x, 1.1, this.z, 10, 0xffe066);
+            this.bubble(`连击 x${this.combo}！太棒啦！`);
+          }
           this.updateStarHud();
           sfx.ding();
         } else if (FRUITS[i.type]) {
           i.m.visible = false;
+          const f = FRUITS[i.type];
           this.fruitCount++;
+          this.pickedFruits.push(i.type);
+          this.combo = (this.combo || 0) + 1;
           if (this.fruitCount >= 3) {
-            const f = FRUITS[i.type];
             this.fruitCount = 0;
+            this.pickedFruits = [];
             this.stars += 2;
             this.updateStarHud();
             sfx.ding();
@@ -1134,8 +1255,20 @@ export class Adventure {
             say(f.comboLine);
           } else {
             sfx.pop();
+            if (this.combo === 3 || this.combo === 5 || this.combo === 8) {
+              this.stars++;
+              this.updateStarHud();
+              this.puff(this.x, 1.1, this.z, 10, 0xffe066);
+              this.bubble(`连击 x${this.combo}！拾到${f.zh}！`);
+            }
           }
           this.updateFruitHud();
+        } else if (i.type === 'boost') {
+          this.boostUntil = this.time + 2.2;
+          this.v = Math.max(this.v, lv.road.speed * 1.35);
+          sfx.ding();
+          this.puff(this.x - 1.2, 0.5, this.z, 14, 0x2ec4b6);
+          this.bubble('加速带冲鸭！咻——！');
         } else if (i.type === 'puddle') {
           sfx.splash();
           this.puff(this.x - 1.5, 0.3, this.z, 10, 0x9bdcf7);
@@ -1144,6 +1277,7 @@ export class Adventure {
           }
         } else {
           i.m.visible = false;
+          this.combo = 0;
           if (this.stars > 0) this.stars--;
           this.updateStarHud();
           this.bump = this.time;
@@ -1244,7 +1378,7 @@ export class Adventure {
       p.position.set(cx + u.ox, u.oy, u.oz);
     }
 
-    // 星星转圈；水果是画片，只轻轻摇摆，不转成一条线
+    // 星星转圈；水果只轻轻摇摆，正面一直看得见
     for (const i of this.items) {
       if (i.hit) continue;
       if (i.type === 'star') i.m.rotation.y = this.time * 2.2 + i.x;
@@ -1252,7 +1386,13 @@ export class Adventure {
         i.m.rotation.y = Math.sin(this.time * 2 + i.x) * 0.3;
         i.m.position.y = 0.5 + Math.sin(this.time * 2.6 + i.x) * 0.15;
       }
+      // 障碍和加速带头顶的标识上下跳动，比地上的东西更显眼
+      for (const c of i.m.children) {
+        if (c.userData.bob) c.position.y = 2.6 + Math.sin(this.time * 4 + i.x) * 0.15;
+      }
     }
+    // 加速带的箭头一直往前流动
+    if (this.props.boostTex) this.props.boostTex.offset.x = -(((this.time || 0) * 0.6) % 0.5);
 
     // 镜头
     const cam = this.road.camera;
@@ -1283,16 +1423,21 @@ export class Adventure {
       for (const g of this.road.scenery) for (const c of g.children) if (!c.isInstancedMesh) near(c, g.position.x + c.position.x, c.position.z);
       if (this.phase === 'done') for (const m of this.landmarks) near(m, m.position.x, m.position.z);
     }
+    // 绘本画片（地标、路边树房）每帧转向镜头，侧面看也是正面
+    faceCamera([...this.road.scenery.flatMap((g) => g.children), ...(this.landmarks || [])], cam);
     this.renderer.render(this.road.scene, cam);
   }
 
-  close() {
+  leave() {
     this.detachCar();
     hush();
     bgm.stop();
     this.active = false;
     $('#advUI').hidden = true;
     $('#advDex').hidden = true;
+  }
+  close() {
+    this.leave();
     this.onExit(this.carIdx);
   }
 }

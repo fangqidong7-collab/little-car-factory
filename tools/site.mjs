@@ -25,7 +25,7 @@ const save = () => page.evaluate(() => JSON.parse(localStorage.getItem('qiaqia_a
 
 // 旧存档：没有房子字段，升级后原来的东西一样不能少
 await page.goto(url);
-await page.evaluate(() => localStorage.setItem('qiaqia_adventure_v1', JSON.stringify({ driverName: '恰恰', totalStars: 47, badges: ['typhoon'], gears: ['wing'], stars: { typhoon: 3 }, unlockedCars: ['police'], mathLevel: 2 })));
+await page.evaluate(() => localStorage.setItem('qiaqia_adventure_v1', JSON.stringify({ driverName: '恰恰', totalStars: 47, badges: ['typhoon'], gears: ['wing'], stars: { typhoon: 3 }, unlockedCars: ['police'], mathLevel: 2, named: true })));
 await page.reload();
 await wait(1200);
 await page.click('#start');
@@ -127,7 +127,6 @@ async function build(tag, shots) {
   console.log(`${tag} 用时`, Math.round((Date.now() - t0) / 1000), '秒');
 }
 
-await page.click('[data-act=site]');
 await wait(1500); await shot('map-0');
 await lot(2); await wait(500); await shot('lock');
 ok('坑洼地上锁', await page.locator('#siteLock').isVisible() && !(await page.locator('#siteLockYes').isVisible()), await page.textContent('#siteLockTip'));
@@ -146,13 +145,12 @@ await lot(1); await wait(500); await page.click('#sitePick [data-id=tower]');
 await until(async () => (await T()).phase === 'ask');
 await page.click('#siteExit'); await wait(500);
 ok('中途退出回小镇', (await T()).phase === 'map' && (await save()).builtHouses.length === 1);
-await page.click('#siteExit'); await wait(500);
-ok('再退回工厂', await page.evaluate(() => !document.body.classList.contains('building') && !Object.keys(window.__t.site.cars).length));
+ok('小镇是首页，没有退出按钮', !(await page.locator('#siteExit').isVisible()) && await page.evaluate(() => !Object.keys(window.__t.site.cars).length));
 
 // 星星够了：当场带压路机回家，在坑洼地上盖圆塔
 await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; const s = JSON.parse(localStorage.getItem(k)); s.totalStars = 150; s.builtHouses.push({ t: 'x', c: 'red' }, null, { t: 'bakery', c: 'red' }); localStorage.setItem(k, JSON.stringify(s)); });
 const clip1 = await page.evaluate(() => window.__clip);
-await page.reload(); await wait(1200); await page.click('#start'); await watch(); await page.click('[data-act=site]'); await wait(1000);
+await page.reload(); await wait(1200); await page.click('#start'); await watch(); await wait(1000);
 ok('重开后房子还在', await page.evaluate(() => window.__t.site.lots.filter((l) => l.h).length === 2));
 await lot(2); await wait(400); await shot('buy');
 await page.click('#siteLockYes'); await wait(600);
@@ -196,7 +194,9 @@ await until(async () => { (await page.evaluate(() => window.__t.site.traffic.map
 ok('自己的车轮流上路', seen.size >= 5, [...seen].join(' '));
 // 几十座房子也留得住，平地盖满自动多一段
 await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; const s = JSON.parse(localStorage.getItem(k)); s.townStreets = 1; s.builtHouses = Array.from({ length: 66 }, (_, p) => ({ t: ['cabin', 'bakery', 'school', 'tower', 'castle'][p % 5], c: ['red', 'blue', 'yellow'][p % 3], p })); localStorage.setItem(k, JSON.stringify(s)); });
-await page.reload(); await wait(1200); await page.click('#start'); await page.click('[data-act=site]'); await wait(1000);
+await page.reload(); await wait(1200); await page.click('#start'); await wait(1000);
+ok('先看到停车楼', await page.evaluate(() => window.__t.site.no === 0));
+await page.click('#siteAdd'); await wait(1800);
 ok('盖满自动多一段', await page.evaluate(() => window.__t.site.no === 11 && window.__t.site.lots.every((l) => !l.h)));
 await page.click('#sitePrev'); await wait(1500); await page.click('#sitePrev'); await wait(1500); await shot('map-full');
 await page.click('#siteZoom'); await wait(1800); await shot('zoom');

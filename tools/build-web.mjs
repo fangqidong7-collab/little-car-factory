@@ -34,7 +34,7 @@ fs.writeFileSync(to('index.html'), html);
 
 for (const s of [192, 512]) fs.copyFileSync(from(`tools/icon-${s}.png`), to(`icon-${s}.png`));
 fs.writeFileSync(to('manifest.webmanifest'), JSON.stringify({
-  name: '车车工厂', short_name: '车车工厂', lang: 'zh-CN',
+  name: '车车小镇', short_name: '车车小镇', lang: 'zh-CN',
   start_url: './index.html', scope: './', display: 'fullscreen', orientation: 'landscape',
   background_color: '#b6dbf5', theme_color: '#b6dbf5',
   icons: [192, 512].map((s) => ({ src: `icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png' })),

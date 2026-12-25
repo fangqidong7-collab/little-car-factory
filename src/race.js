@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { addStars, isCarUnlocked, carPrice, unlockCar, onAccountChange } from './account.js';
+import { canDrive } from './fleet.js';
 import { buildRoadScene, makeBaseProps, laneAt, makeTapRing } from './road.js';
 import { say, hush, sfx } from './audio.js';
 
@@ -11,8 +12,8 @@ const laneZ = (l) => (l - 1.5) * LANE;
 const $ = (s) => document.querySelector(s);
 
 export class Race {
-  constructor({ renderer, rigOf, photos, onExit }) {
-    Object.assign(this, { renderer, rigOf, photos, onExit });
+  constructor({ renderer, rigOf, photos, onExit, onRepair }) {
+    Object.assign(this, { renderer, rigOf, photos, onExit, onRepair });
     this.active = false;
     this.phase = 'pick'; // pick → count → run → done
     this.cars = [];
@@ -56,6 +57,7 @@ export class Race {
         b.classList.toggle('lock', locked);
         if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
         else delete b.dataset.lock;
+        b.classList.toggle('broken', !locked && !canDrive(v.id));
       };
       syncBtn();
       onAccountChange(syncBtn);
@@ -64,6 +66,7 @@ export class Race {
           if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); syncBtn(); }
           else { sfx.nope(); say('adv_unlock_need'); return; }
         }
+        if (!canDrive(v.id)) { this.leave(); this.onRepair(i); return; }
         this.start(i);
       };
       return b;
@@ -82,7 +85,7 @@ export class Race {
   open() {
     this.active = true;
     this.clear();
-    this.line([3, 0, 4, 8]);
+    this.line(this.fit([3, 0, 4, 8, ...VEHICLES.keys()]).slice(0, 4));
     this.swing = 0;
     this.ui('pick');
     say('race_pick');
@@ -96,6 +99,13 @@ export class Race {
     this.cars = [];
     this.items = [];
     this.puffs = [];
+  }
+
+  // 能跑的车排前面；万一不够四辆，才请坏车来凑数
+  fit(list) {
+    const ids = [...new Set(list)];
+    const ok = (i) => canDrive(VEHICLES[i].id);
+    return [...ids.filter(ok), ...ids.filter((i) => !ok(i))];
   }
 
   // 四辆车在起跑线排好
@@ -116,7 +126,7 @@ export class Race {
 
   start(i) {
     this.clear();
-    const others = VEHICLES.map((_, k) => k).filter((k) => k !== i).sort(() => Math.random() - 0.5).slice(0, 3);
+    const others = this.fit(VEHICLES.map((_, k) => k).filter((k) => k !== i).sort(() => Math.random() - 0.5)).slice(0, 3);
     this.line([others[0], i, others[1], others[2]]);
     this.player.base = 20.6;
     this.stars = 0;
@@ -354,10 +364,13 @@ export class Race {
 
   close() {
     const i = this.phase === 'pick' ? null : this.player.i;
+    this.leave();
+    this.onExit(i);
+  }
+  leave() {
     this.clear();
     hush();
     this.active = false;
     $('#raceUI').hidden = true;
-    this.onExit(i);
   }
 }

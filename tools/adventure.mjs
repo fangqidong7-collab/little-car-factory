@@ -21,7 +21,9 @@ const shot = (n) => page.screenshot({ path: path.join(out, n + '.png') });
 
 await page.goto('file://' + path.join(root, 'index.html') + '#test');
 await wait(1200);
-await page.click('#start');
+await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), named: true })); });
+await page.reload(); await wait(1200);
+await page.click('#start'); await page.evaluate(() => window.__t.goFactory());
 await wait(600);
 
 // 1. 检查两栖巴士“下水啦”时柔影是否不再穿地
@@ -77,7 +79,9 @@ const runs = [
   [6, 6], // strong 推雪 1 下
   [8, 3], // clean 吹沙 1 下
 ];
-for (const [car, lv] of runs) {
+// 全程 29 趟要一个多小时；node tools/adventure.mjs 2 只抽最后 2 趟快速看看
+const few = Number(process.argv[2]) || runs.length;
+for (const [car, lv] of runs.slice(-few)) {
     const ok = await page.evaluate(({ car, lv }) => {
       const a = window.__t.adventure;
       a.carIdx = car;
@@ -134,7 +138,7 @@ for (const [car, lv] of runs) {
     if (lv === 3 && ok.skill === 'clean' && ok.need === 1) skillChecks.clean = true;
     if (lv === 6 && ok.skill === 'steady' && ok.need === 3) skillChecks.normal = true;
 }
-console.log(`8关全覆盖通关: ${passedRuns}/${runs.length}`, '本领检查:', skillChecks);
+console.log(`8关全覆盖通关: ${passedRuns}/${runs.slice(-few).length}`, '本领检查:', skillChecks);
 
 // 拍几张图：结算页、道具图鉴、上路中
 await shot('03-done');

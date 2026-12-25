@@ -13,7 +13,9 @@ page.on('console', (m) => ['error', 'warning'].includes(m.type()) && errors.push
 const wait = (ms) => page.waitForTimeout(ms);
 const shot = (n) => page.screenshot({ path: path.join(out, n + '.png') });
 await page.goto('file://' + path.join(root, 'index.html') + '#test');
-await wait(1200); await page.click('#start'); await wait(2200); await shot('home-portrait');
+await wait(1200); await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), named: true })); });
+await page.reload(); await wait(1200);
+await page.click('#start'); await page.evaluate(() => window.__t.goFactory()); await wait(2200); await shot('home-portrait');
 const play = async (name, i, smart) => {
   await page.click('[data-act=race]'); await wait(900); await shot(name + '-0pick');
   await page.locator('#pickGrid button').nth(i).click(); await wait(500); await shot(name + '-1count');

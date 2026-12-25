@@ -27,7 +27,24 @@ const starPts = Array.from({ length: 10 }, (_, i) => {
 });
 
 // 水彩卡片道具：宽度按图片真实宽高比计算，永远不会被拉伸变形
-export function storyCard(key, h) {
+// 脚下的柔和阴影：让立着的画片贴在地上，不会看起来像飘在空中
+let blobShadowTex = null;
+function getBlobShadowTex() {
+  if (!blobShadowTex) {
+    blobShadowTex = canvasTex(64, 64, (c) => {
+      const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(60,50,40,0.42)');
+      gr.addColorStop(1, 'rgba(60,50,40,0)');
+      c.fillStyle = gr;
+      c.fillRect(0, 0, 64, 64);
+    });
+  }
+  return blobShadowTex;
+}
+
+// 绘本画片卡片。billboard=true 时会在每帧转向镜头（见 faceCamera），
+// 从路的任何一侧看过去都是正面，不再变成一张侧面的纸片
+export function storyCard(key, h, { billboard = false } = {}) {
   const info = ART_PROPS[key];
   const w = h * info.aspect;
   const tex = new THREE.TextureLoader().load(info.url);
@@ -38,10 +55,36 @@ export function storyCard(key, h) {
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide }),
   );
   m.position.y = h / 2 - 0.05;
-  m.rotation.y = -Math.PI / 2;
+  if (!billboard) m.rotation.y = -Math.PI / 2;
   g.add(m);
+  if (billboard) {
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(w * 0.95, 1.2),
+      new THREE.MeshBasicMaterial({ map: getBlobShadowTex(), transparent: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.02;
+    g.add(shadow);
+    g.userData.billboard = true;
+  }
   g.userData.hw = w / 2; // 半宽：摆放时用来避免互相重叠
   return g;
+}
+
+// 让所有 billboard 卡片的画面始终正对镜头（只绕竖直轴转，不歪、不飘）。
+// 卡片组的 rotation.y 可能被摆放时设置过（比如镜像），所以要减掉父级的朝向
+const _bbPos = new THREE.Vector3();
+export function faceCamera(groups, camera) {
+  const cx = camera.position.x;
+  const cz = camera.position.z;
+  for (const g of groups) {
+    const plane = g.children[0];
+    if (!plane || !g.userData.billboard) continue;
+    g.updateWorldMatrix(true, false);
+    g.getWorldPosition(_bbPos);
+    const worldYaw = Math.atan2(cx - _bbPos.x, cz - _bbPos.z);
+    plane.rotation.y = worldYaw - g.rotation.y;
+  }
 }
 
 // 路边找空位：前后 near 米以内的画片左右不能重叠，也不能伸到马路上。
@@ -65,8 +108,6 @@ export function findSpot(used, x, z, hw, { inner, near = 11, gap = 0.5, period =
 export function makeBaseProps() {
   return {
     star: model((b) => b.add(prof(starPts, 0.42, { bevel: 0.1 }).rotateY(Math.PI / 2), 0xffc928, { at: [0, 1.5, 0], ink: 0.07 })),
-    // 水果和路边风景同一套水彩画
-    ...Object.fromEntries(['apple', 'banana', 'orange', 'grape', 'pear', 'peach'].map((k) => [k, storyCard(`fruit_${k}`, 2.3)])),
     cone: model((b) => [-1, 0, 1].forEach((i) => {
       b.box(0.95, 0.12, 0.95, PAL.orange, 0, 0.07, i * 1.05, { ink: 0.05 });
       b.add(cyl('y', 0.36, 0.08, 1.2), PAL.orange, { at: [0, 0.7, i * 1.05], ink: 0.05 });
@@ -285,6 +326,7 @@ export function buildRoadScene({
   dash.frustumCulled = false;
   scene.add(dash);
 
+  // 绘本路边画片：和 storyCard 一样转向镜头、带脚下阴影
   const card = (key, h) => {
     const info = ART_PROPS[key];
     const w = h * info.aspect;
@@ -294,8 +336,15 @@ export function buildRoadScene({
       new THREE.MeshBasicMaterial({ map: imgTex(info.url), transparent: true, alphaTest: 0.15, side: THREE.DoubleSide }),
     );
     m.position.y = h / 2 - 0.05;
-    m.rotation.y = -Math.PI / 2;
     g.add(m);
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(w * 0.95, 1.2),
+      new THREE.MeshBasicMaterial({ map: getBlobShadowTex(), transparent: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.02;
+    g.add(shadow);
+    g.userData.billboard = true;
     g.userData.hw = w / 2;
     return g;
   };

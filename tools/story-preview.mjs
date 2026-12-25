@@ -20,7 +20,9 @@ const wait = (ms) => page.waitForTimeout(ms);
 
 await page.goto('file://' + path.join(root, 'index.html') + '#test');
 await wait(1200);
-await page.click('#start');
+await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), named: true })); });
+await page.reload(); await wait(1200);
+await page.click('#start'); await page.evaluate(() => window.__t.goFactory());
 await wait(500);
 await page.click('[data-act=adv]');
 await wait(400);

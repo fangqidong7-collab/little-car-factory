@@ -389,3 +389,111 @@ export function lotSign(img, lock) {
   s.renderOrder = 8;
   return s;
 }
+
+/* ---------- 停车楼：三层，每层都看得到车；车用小照片，不放完整模型，学习机才跑得动 ---------- */
+export const TOWER_AT = [-26, -9.5];
+const FLOOR_H = 2.5;
+// 屋顶大招牌“车车工厂”：微微向后仰，正对着小镇的镜头；左边是一个会笑的齿轮
+function factorySign() {
+  const g = new THREE.Group();
+  g.add(model((b) => {
+    [-3.6, 3.6].forEach((x) => b.box(0.34, 1.5, 0.34, 0x9a6a43, x, -1.5, -0.2, { r: 0.06, ink: 0.04 }));
+    b.box(11.4, 2.7, 0.36, 0xe4573d, 0.3, 0, 0, { r: 0.18, ink: 0.07 });
+    b.box(10.8, 2.12, 0.2, 0xfff0cf, 0.3, 0, 0.16, { r: 0.1, ink: 0.03, shade: 0 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(0.62, 0.62, 0.4, 0xffc53d, -5 + Math.cos(a) * 1.42, Math.sin(a) * 1.42, 0.3, { r: 0.1, rot: [0, 0, a], ink: 0.05 });
+    }
+    b.cyl('z', 1.4, 0.44, 0xffc53d, -5, 0, 0.32, { ink: 0.05, shade: 0 });
+  }));
+  const put = (map, w, h, x, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true }));
+    m.position.set(x, 0, z);
+    g.add(m);
+  };
+  put(canvasTex(1024, 256, (x) => {
+    x.font = '900 212px "Yuanti SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.lineWidth = 30;
+    x.strokeStyle = '#17161d';
+    ['#ef5a4a', '#ffb52b', '#4a9be0', '#6cb84c'].forEach((c, i) => {
+      const at = [140 + i * 248, 134];
+      x.strokeText('车车工厂'[i], ...at);
+      x.fillStyle = c;
+      x.fillText('车车工厂'[i], ...at);
+    });
+  }), 8.7, 2.175, 1.25, 0.3);
+  put(canvasTex(128, 128, (x) => {
+    x.fillStyle = x.strokeStyle = '#17161d';
+    x.lineWidth = 9;
+    [40, 88].forEach((cx) => { x.beginPath(); x.ellipse(cx, 50, 9, 13, 0, 0, 7); x.fill(); });
+    x.beginPath(); x.arc(64, 66, 26, 0.35, Math.PI - 0.35); x.stroke();
+    x.fillStyle = '#f58f7c';
+    [22, 106].forEach((cx) => { x.beginPath(); x.arc(cx, 74, 10, 0, 7); x.fill(); });
+  }), 2.2, 2.2, -5, 0.56);
+  g.position.set(0, 3 * FLOOR_H + 2.35, 1.7);
+  g.rotation.x = -0.3;
+  return g;
+}
+export function parkingTower() {
+  const g = new THREE.Group();
+  g.add(model((b) => {
+    const wallC = 0xf7e3bd;
+    for (let f = 0; f <= 3; f++) {
+      const y = f * FLOOR_H + 0.15;
+      b.box(12.6, 0.32, 6.4, f === 3 ? 0x7fb4e6 : 0xd8d4c8, 0, y, 0, { r: 0.06, ink: 0.05 });
+      if (f === 3) continue;
+      b.box(12, FLOOR_H, 0.25, wallC, 0, y + FLOOR_H / 2, -2.9, { r: 0.04, ink: 0.03 });
+      [-1, 1].forEach((s) => b.box(0.45, FLOOR_H, 0.45, 0xef8f6b, s * 6, y + FLOOR_H / 2, 2.9, { r: 0.08, ink: 0.04 }));
+      if (f) b.box(11.6, 0.4, 0.14, 0xfff6e0, 0, y + 0.34, 3.12, { r: 0.05, ink: 0.03 });
+    }
+    // 屋顶围栏、停车楼小牌子，和一条从地面通到二楼的坡道
+    b.box(12.4, 0.5, 0.2, 0xfff6e0, 0, 3 * FLOOR_H + 0.5, 3.05, { r: 0.05, ink: 0.03 });
+    [-1, 1].forEach((s) => b.box(0.2, 0.5, 6, 0xfff6e0, s * 6.15, 3 * FLOOR_H + 0.5, 0, { r: 0.05, ink: 0.03 }));
+    b.box(4.4, 1.05, 0.2, 0x4a90d9, 3.6, 3 * FLOOR_H + 0.3, 3.24, { r: 0.18, ink: 0.05 });
+    b.box(1.9, 0.24, 7, 0xb9b4a8, 7.4, FLOOR_H / 2 + 0.1, 0, { r: 0.04, rot: [Math.atan2(FLOOR_H, 6.4), 0, 0], ink: 0.04 });
+  }));
+  const label = (text, w, h, x, y, z, opt) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: textTex(text, opt), transparent: true }));
+    m.position.set(x, y, z);
+    g.add(m);
+  };
+  label('P 停车楼', 4.2, 1.05, 3.6, 3 * FLOOR_H + 0.3, 3.36, { size: 116, w: 640, h: 160, color: '#ffffff' });
+  g.add(factorySign());
+  // 看不见的大方块：小手点到楼的任何地方都算
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(14.5, 3 * FLOOR_H + 4, 7), new THREE.MeshBasicMaterial());
+  hit.position.y = (3 * FLOOR_H + 4) / 2;
+  hit.visible = false;
+  g.add(hit);
+  g.userData = { hit, slots: new THREE.Group() };
+  g.add(g.userData.slots);
+  g.position.set(TOWER_AT[0], 0, TOWER_AT[1]);
+  g.scale.setScalar(0.88);
+  return g;
+}
+
+let wrenchTex = null;
+// 把车停进楼里：cars 是 [{ i, tex, stuck }]，跑不动的车头上挂一个扳手
+export function fillTower(tower, cars) {
+  const { slots } = tower.userData;
+  slots.children.forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
+  slots.clear();
+  wrenchTex ||= canvasTex(128, 128, (c) => {
+    c.beginPath(); c.arc(64, 64, 56, 0, 7); c.fillStyle = '#ffd6d9'; c.fill(); c.lineWidth = 9; c.strokeStyle = '#d8434f'; c.stroke();
+    c.font = '68px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🔧', 64, 68);
+  });
+  const plane = (w, h, map, x, y, z, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+    m.position.set(x, y, z);
+    m.userData.car = i;
+    slots.add(m);
+  };
+  const per = Math.max(4, Math.ceil(cars.length / 3)); // 平均停在三层里
+  cars.forEach(({ i, tex, stuck }, n) => {
+    const x = (n % per - (per - 1) / 2) * (11 / per);
+    const y = Math.floor(n / per) * FLOOR_H + 1.42;
+    plane(3.3, 2.2, tex, x, y, 2.6, i);
+    if (stuck) plane(1.25, 1.25, wrenchTex, x + 0.5, y + 0.5, 2.8, i);
+  });
+}

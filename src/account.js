@@ -19,6 +19,29 @@ export const CAR_PRICES = {
   doublebus: 160,
 };
 
+// 会坏的零件：小件坏了还能跑，大件坏了只能趴窝
+export const SMALL_PARTS = ['headlight', 'bumper', 'fender', 'grille', 'hood', 'exhaust', 'siren', 'spare', 'hose', 'lifebuoy', 'stopsign', 'routesign', 'bell'];
+export const CORE_PARTS = ['engine', 'motor', 'powerpack', 'wheel'];
+// 每辆车的车况：{ 车: { trips: 修好后出车几次, broken: [坏掉的零件] } }
+const CAR_IDS = [...BASE_CARS, ...Object.keys(CAR_PRICES)];
+// 水果大收集：每辆车玩满了几局（满 3 局算出车一次，再从 0 数）；不对的值当作 0
+function readRuns(d) {
+  const out = {};
+  if (d && typeof d === 'object') for (const id of CAR_IDS) if (d[id] === 1 || d[id] === 2) out[id] = d[id];
+  return out;
+}
+function readCare(d) {
+  const out = {};
+  if (!d || typeof d !== 'object') return out;
+  for (const id of CAR_IDS) {
+    const c = d[id];
+    if (!c || typeof c !== 'object') continue;
+    const broken = Array.isArray(c.broken) ? [...new Set(c.broken.filter((p) => SMALL_PARTS.includes(p) || CORE_PARTS.includes(p)))] : [];
+    out[id] = { trips: Number.isInteger(c.trips) && c.trips >= 0 ? Math.min(c.trips, 99) : 0, broken };
+  }
+  return out;
+}
+
 // 工地里盖好的房子：种类和屋顶颜色
 const HOUSE_TYPES = ['cabin', 'bakery', 'school', 'tower', 'castle'];
 const ROOF_COLORS = ['red', 'blue', 'yellow'];
@@ -44,6 +67,7 @@ function readHouses(list) {
 function defaults() {
   return {
     driverName: '恰恰',
+    named: false, // 给镇长取过名字了吗
     unlocked: 1,
     stars: {},
     badges: [],
@@ -57,6 +81,8 @@ function defaults() {
     builtHouses: [],
     flatLots: [],
     townStreets: 1,
+    carCare: {},
+    fruitRuns: {},
   };
 }
 
@@ -71,6 +97,7 @@ function load() {
     const mergedCars = [...new Set([...BASE_CARS, ...cars])];
     return {
       driverName: typeof d.driverName === 'string' ? d.driverName.slice(0, 8) : def.driverName,
+      named: d.named === true,
       unlocked: Number.isInteger(d.unlocked) && d.unlocked >= 1 && d.unlocked <= 8 ? d.unlocked : 1,
       stars: d.stars && typeof d.stars === 'object' ? d.stars : {},
       badges: Array.isArray(d.badges) ? d.badges.filter((x) => typeof x === 'string') : [],
@@ -84,6 +111,8 @@ function load() {
       builtHouses: readHouses(d.builtHouses),
       flatLots: Array.isArray(d.flatLots) ? [...new Set(d.flatLots.filter((p) => Number.isInteger(p) && p >= 0 && p < MAX_LOT))] : [],
       townStreets: Number.isInteger(d.townStreets) && d.townStreets >= 1 ? Math.min(d.townStreets, MAX_LOT / LOTS) : 1,
+      carCare: readCare(d.carCare),
+      fruitRuns: readRuns(d.fruitRuns),
     };
   } catch {
     return def;

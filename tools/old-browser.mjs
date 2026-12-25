@@ -43,7 +43,7 @@ try {
   console.log(await js('navigator.userAgent'));
   await shot('1-cover');
   if (await js('!!window.__t')) {
-    await js("document.querySelector('#start').click()");
+    await js("document.querySelector('#start').click(); document.querySelector('#nameBox button').click(); window.__t.goFactory()");
     await wait(3000);
     await shot('2-factory');
     console.log('车库按钮', await js("document.querySelectorAll('.garage button').length"));
@@ -59,9 +59,9 @@ try {
     await js("window.__t.adventure.exit ? window.__t.adventure.exit() : 0");
     await js("location.reload()");
     await wait(9000);
-    await js("document.querySelector('#start').click()");
+    await js("document.querySelector('#start').click(); window.__t.goFactory()");
     await wait(1500);
-    await js("document.querySelector('[data-act=site]').click()");
+    await js("document.querySelector('[data-act=town]').click()");
     await wait(3000);
     await shot('6-town');
     await js("window.__t.site.chooseShape(0)");

@@ -681,6 +681,7 @@ export class Rig {
 
 /* ---------- 大冒险专属：绘本水彩融合材质（进大冒险开启，回工厂还原） ---------- */
 let storyToon = null;
+let storySiren;
 let storyInk = null;
 function makePaperTex() {
   return canvasTex(128, 128, (c) => {
@@ -705,6 +706,7 @@ export function setStorybookStyle(rig, on) {
       map: tex,
       gradientMap: toon().gradientMap,
     });
+    storySiren = storyToon.clone();
     storyInk = new THREE.MeshBasicMaterial({ color: 0x4a3f38, side: THREE.BackSide }); // 暖深棕细钢笔线
   }
   rig.root.traverse((o) => {
@@ -713,9 +715,9 @@ export function setStorybookStyle(rig, on) {
       if (o.material === inkMat) {
         o.userData._origMat = o.material;
         o.material = storyInk;
-      } else if (o.material !== storyToon && o.material?.isMeshToonMaterial && o.material.vertexColors) { // 已换过的不能再存一次，否则全车会共用一份材质
+      } else if (o.material !== storyToon && o.material !== storySiren && o.material?.isMeshToonMaterial && o.material.vertexColors) { // 已换过的不能再存一次，否则全车会共用一份材质
         o.userData._origMat = o.material;
-        o.material = storyToon;
+        o.material = o.userData.partId === 'siren' ? storySiren : storyToon; // 警灯会发光，单独一份，不然一闪整车都变色
       }
     } else if (o.userData._origMat) {
       o.material = o.userData._origMat;

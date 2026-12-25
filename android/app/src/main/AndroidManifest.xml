@@ -6,7 +6,7 @@
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="车车工厂"
+        android:label="车车小镇"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <activity

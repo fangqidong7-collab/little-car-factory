@@ -1,0 +1,851 @@
+// 水果大收集：俯视草地上开车收水果。吃 1 个挂 1 节小拖斗，满 3 节合成 1 辆小货车，60 秒一局，不会失败
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { VEHICLES } from './vehicles.js';
+import { PARTS } from './data.js';
+import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, onAccountChange } from './account.js';
+import { canDrive, brokenParts, recordTrip } from './fleet.js';
+import { makeBaseProps } from './road.js';
+import { FRUIT_COLOR, FRUIT_IDS } from './fruit3d.js';
+import { buildField, placeFruit, truckSpot, makeTrailer, makeMiniTruck } from './fruitProps.js';
+import { say, hush, sfx, bgm } from './audio.js';
+
+/* ---------- 手感和规则：想调就改这里 ---------- */
+export const TUNE = {
+  seconds: 60, // 一局多久
+  speed: 6.2, // 车速（每秒几米；场地大约 33 × 22 米）
+  turn: 2.3, // 最快每秒转多少弧度，越大转得越急
+  turnSoft: 9, // 方向盘跟手的快慢，越小越柔
+  near: 2.0, // 手指离车头这么近就保持方向，不乱转
+  reach: 2.2, // 水果离车头多近算吃到
+  fruits: 10, // 地上同时有几个水果（手机上少 2 个）
+  kinds: 4, // 一局出现几种水果；越少越容易凑出纯色
+  stars: 6, // 一局路上最多几颗星星
+  starEvery: 6, // 隔几秒出一颗星星
+  maxTrucks: 6, // 最多拖几辆小货车
+  safe: 1.6, // 碰到车尾以后几秒内不再碰
+  baseStars: 4, // 玩完一局的保底星星；每辆小货车再加 1 颗
+  maxStars: 20, // 一局总共最多几颗星
+  tripRounds: 3, // 玩满几局算出车一次
+};
+
+const TRUCK = { type: 'truck', f: 2.9, b: 2.35 };
+const CART = { type: 'cart', f: 1.95, b: 1.05 };
+const { clamp } = THREE.MathUtils;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const any = (list) => list[Math.floor(Math.random() * list.length)];
+const pop = (t) => (t >= 1 ? 1 : 1 - Math.cos(t * 13) * Math.exp(-t * 5)); // 弹一下再站稳
+const $ = (s) => document.querySelector(s);
+
+// 固定的页面骨架；会变的文字都用 textContent 填
+const HTML = `
+<div id="fruitUI" hidden>
+  <div id="fruitTop">
+    <button id="fruitExit" type="button" aria-label="退出">×</button>
+    <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span></div>
+  </div>
+  <div id="fruitBig" hidden></div>
+  <div id="fruitPick" hidden><h2>开哪辆车去收水果？</h2><div id="fruitGrid"></div></div>
+  <div id="fruitPause" class="frMask" hidden><div class="frBox"><h2>休息一下</h2><div class="frRow"><button id="fruitResume" type="button">继续开</button><button id="fruitQuit" type="button">回小镇</button></div></div></div>
+  <div id="fruitDone" class="frMask" hidden><div class="frBox">
+    <h2>镇长真棒！</h2>
+    <div class="frSum"><span>🍎<b id="fruitSumFruit"></b><small>个水果</small></span><span>🚚<b id="fruitSumTruck"></b><small>辆小货车</small></span><span><i class="star on"></i><b id="fruitSumStar"></b><small>颗星星</small></span></div>
+    <p id="fruitCare" hidden><span></span><button id="fruitFix" type="button">去修车</button></p>
+    <div class="frRow"><button id="fruitAgain" type="button">再来一局</button><button id="fruitHome" type="button">回小镇</button></div>
+  </div></div>
+</div>`;
+
+/* ---------- 全游戏共用的小零件，只做一份 ---------- */
+const trailers = new Map();
+let trainMat = null;
+function trailerModel(id) {
+  if (!trailers.has(id)) {
+    const g = makeTrailer(id);
+    trainMat ||= g.children[0].material;
+    g.children[0].material = trainMat;
+    trailers.set(id, g);
+  }
+  return trailers.get(id).clone();
+}
+
+// 小货车的形状都一样，只有三道条纹的颜色不同：形状只做一次，合体时换颜色，不会卡一下
+let truckBase = null;
+const paints = new Map();
+function truckModel(ids) {
+  if (!truckBase) {
+    const [A, B] = ['apple', 'pear'];
+    const make = (list) => makeMiniTruck(list);
+    const base = make([A, A, A]);
+    const col = base.children[0].geometry.attributes.color.array;
+    const slot = new Int8Array(col.length / 3).fill(-1);
+    for (let k = 0; k < 3; k++) {
+      const probe = make([0, 1, 2].map((i) => (i === k ? B : A)));
+      const c = probe.children[0].geometry.attributes.color.array;
+      for (let i = 0; i < slot.length; i++) if (Math.abs(c[i * 3 + 1] - col[i * 3 + 1]) > 0.02) slot[i] = k;
+      probe.children.forEach((m) => m.geometry.dispose());
+    }
+    truckBase = { base, col, slot, red: new THREE.Color(FRUIT_COLOR[A]).r };
+    trainMat ||= base.children[0].material;
+    base.children[0].material = trainMat;
+  }
+  const key = ids.join();
+  const { base, col, slot, red } = truckBase;
+  if (!paints.has(key)) {
+    const cs = ids.map((id) => new THREE.Color(FRUIT_COLOR[id]));
+    const arr = col.slice();
+    for (let i = 0; i < slot.length; i++) {
+      if (slot[i] < 0) continue;
+      const c = cs[slot[i]];
+      const shade = col[i * 3] / red;
+      arr[i * 3] = c.r * shade; arr[i * 3 + 1] = c.g * shade; arr[i * 3 + 2] = c.b * shade;
+    }
+    const src = base.children[0].geometry;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', src.attributes.position);
+    geo.setAttribute('normal', src.attributes.normal);
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    geo.boundingSphere = (src.boundingSphere || (src.computeBoundingSphere(), src.boundingSphere)).clone();
+    paints.set(key, geo);
+  }
+  const g = base.clone();
+  g.children[0].geometry = paints.get(key);
+  return g;
+}
+
+let starProto = null;
+function starModel() {
+  if (!starProto) {
+    starProto = new THREE.Group();
+    const m = makeBaseProps().star;
+    m.rotation.y = -Math.PI / 2;
+    m.position.y = -1.5;
+    const halo = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24), new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.55, depthWrite: false }));
+    halo.position.z = -0.7;
+    const rays = [];
+    [[-1.2, 0.8, 1], [1.25, 0.3, 0.75], [0.8, -1.1, 0.6]].forEach(([x, y, k]) => [0, Math.PI / 2].forEach((a) => {
+      rays.push(new THREE.OctahedronGeometry(0.2).scale(0.45 * k, 1.7 * k, 0.45 * k).rotateZ(a).translate(x, y, 0.4));
+    }));
+    starProto.add(m, halo, new THREE.Mesh(mergeGeometries(rays), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+  }
+  return starProto.clone();
+}
+
+export class FruitRush {
+  constructor({ renderer, canvas, rigOf, photos }) {
+    Object.assign(this, { renderer, canvas, rigOf, photos });
+    this.active = false;
+    this.paused = false;
+    this.phase = 'pick'; // pick → count → run → done
+    this.carIdx = 0;
+    this.train = [];
+    this.leaving = [];
+    this.items = [];
+    this.pointers = new Map();
+    this.keys = new Set();
+    this.camera = new THREE.PerspectiveCamera(34, 1, 1, 200);
+    this.ray = new THREE.Raycaster();
+    this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.spot = new THREE.Vector3();
+    document.body.insertAdjacentHTML('beforeend', HTML);
+    this.bind();
+  }
+
+  /* ---------- 手指、鼠标、按钮 ---------- */
+  bind() {
+    const on = () => this.active && !this.paused && (this.phase === 'run' || this.phase === 'count');
+    const time = () => performance.now();
+    const palm = (e) => e.pointerType === 'touch' && Math.max(e.width || 0, e.height || 0) > 90; // 很大一片，多半是手掌
+    // 正在用的手指停了半秒以上，新手指才能接手；这样手掌搭上来不会抢方向
+    const free = () => { const p = this.pointers.get(this.finger); return !p || time() - p.t > 500; };
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!on() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      try { this.canvas.setPointerCapture(e.pointerId); } catch {}
+      const p = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: time() };
+      const take = !palm(e) && free();
+      this.pointers.set(e.pointerId, p);
+      if (take) this.finger = e.pointerId;
+    });
+    window.addEventListener('pointermove', (e) => {
+      const p = this.pointers.get(e.pointerId);
+      if (!p) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) { this.lift(e.pointerId); return; } // 在窗口外松开了鼠标
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 2) p.t = time();
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (this.finger !== e.pointerId && !palm(e) && free() && Math.hypot(p.x - p.x0, p.y - p.y0) > 24) this.finger = e.pointerId;
+    });
+    const up = (e) => this.lift(e.pointerId);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => window.addEventListener(n, up));
+    // 屏幕上已经没有手指了，就一定不能还留着方向
+    const none = (e) => { if (this.active && !e.touches.length) this.letGo(); };
+    window.addEventListener('touchend', none);
+    window.addEventListener('touchcancel', none);
+    window.addEventListener('blur', () => this.letGo());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
+    window.addEventListener('pagehide', () => this.pause());
+    // 玩的时候页面不滚动、不缩放、不弹长按菜单（选车时列表仍可以滑）
+    document.addEventListener('touchmove', (e) => { if (this.active && this.phase !== 'pick' && e.cancelable) e.preventDefault(); }, { passive: false });
+    ['gesturestart', 'contextmenu'].forEach((n) => document.addEventListener(n, (e) => { if (this.active) e.preventDefault(); }));
+    window.addEventListener('keydown', (e) => {
+      if (!this.active || !/^Arrow/.test(e.key) || this.phase === 'pick') return;
+      e.preventDefault();
+      this.keys.add(e.key);
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key));
+    window.addEventListener('resize', () => { if (this.active) this.resize(); });
+
+    // 玩到一半点退出，先停下来问一句，免得误碰
+    $('#fruitExit').onclick = () => { sfx.pop(); if (this.phase === 'run' || this.phase === 'count') this.pause(); else this.close(); };
+    $('#fruitResume').onclick = () => { sfx.pop(); this.resume(); };
+    $('#fruitQuit').onclick = $('#fruitHome').onclick = () => { sfx.pop(); this.close(); };
+    $('#fruitAgain').onclick = () => { sfx.pop(); this.ready(() => this.start(this.carIdx)); };
+    $('#fruitFix').onclick = () => { sfx.pop(); this.repair(() => this.start(this.carIdx)); };
+    $('#fruitGrid').replaceChildren(...VEHICLES.map((v, i) => {
+      const b = document.createElement('button');
+      const img = document.createElement('img');
+      img.src = this.photos[i];
+      img.alt = '';
+      const s = document.createElement('span');
+      s.textContent = v.name;
+      b.type = 'button';
+      b.append(img, s);
+      b.dataset.car = v.id;
+      const sync = () => {
+        const locked = !isCarUnlocked(v.id);
+        b.classList.toggle('lock', locked);
+        if (locked) b.dataset.lock = `🔒${carPrice(v.id)}★`;
+        else delete b.dataset.lock;
+        b.classList.toggle('broken', !locked && !canDrive(v.id));
+      };
+      sync();
+      onAccountChange(sync);
+      b.onclick = () => {
+        if (!isCarUnlocked(v.id)) {
+          if (unlockCar(v.id)) { sfx.ding(); say('adv_unlock_ok'); }
+          else { sfx.nope(); say('adv_unlock_need'); return; }
+        }
+        this.carIdx = i;
+        sfx.pop();
+        this.ready(() => this.start(i));
+      };
+      return b;
+    }));
+  }
+
+  lift(id) { this.pointers.delete(id); if (this.finger === id) this.finger = null; }
+  letGo() { this.pointers.clear(); this.finger = null; this.keys.clear(); }
+
+  /* ---------- 进出 ---------- */
+  open() {
+    this.active = true;
+    this.paused = false;
+    $('#fruitUI').hidden = false;
+    this.phase = 'pick';
+    this.newField();
+    this.ui('pick');
+    this.resize();
+    bgm.start();
+  }
+
+  // 趴窝的车不能出门：先去修，修好再接着玩
+  ready(next) { if (canDrive(VEHICLES[this.carIdx].id)) next(); else this.repair(next); }
+  repair(next) { this.leave(); this.onRepair(this.carIdx, next); }
+
+  ui(phase) {
+    this.phase = phase;
+    $('#fruitHud').hidden = phase === 'pick';
+    $('#fruitPick').hidden = phase !== 'pick';
+    $('#fruitDone').hidden = phase !== 'done';
+    $('#fruitExit').hidden = phase === 'done';
+    $('#fruitBig').hidden = phase !== 'count';
+    $('#fruitPause').hidden = true;
+  }
+
+  pause() {
+    this.letGo();
+    if (!this.active) return;
+    bgm.stop();
+    hush();
+    this.paused = true;
+    if (this.phase === 'run' || this.phase === 'count') $('#fruitPause').hidden = false;
+    else this.waitBack = true; // 选车、结算页没有计时，回来直接接着用
+  }
+  resume() {
+    if (!this.active) return;
+    this.paused = false;
+    this.waitBack = false;
+    $('#fruitPause').hidden = true;
+    bgm.start();
+  }
+
+  close() {
+    this.leave();
+    this.onExit(this.carIdx);
+  }
+  leave() {
+    hush();
+    bgm.stop();
+    this.letGo();
+    this.dropField();
+    paints.forEach((g) => g.dispose());
+    paints.clear();
+    this.active = this.paused = false;
+    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    $('#fruitUI').hidden = true;
+  }
+
+  /* ---------- 场地 ---------- */
+  // 场地的长宽比按屏幕来定，长边总是顺着屏幕的长边；转屏时只转镜头，场地和进度都不动
+  newField() {
+    this.dropField();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const tall = h > w;
+    this.small = Math.min(w, h) < 560;
+    const seen = h - (this.small ? 62 : 96); // 顶上留给倒计时
+    const ratio = clamp(tall ? seen / w / 0.93 : (w / seen) * 0.86, 1.25, 2.15);
+    const area = this.small ? 128 : 178;
+    this.X = Math.sqrt(area * ratio);
+    this.Z = area / this.X;
+    this.field = buildField([this.X, this.Z]);
+    this.scene = this.field.scene;
+    this.field.sun.shadow.mapSize.set(1024, 1024);
+    this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.75, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3f6a2a, transparent: true, opacity: 0.25, depthWrite: false }), 24);
+    this.blobs.frustumCulled = false;
+    this.blobs.count = 0;
+    this.scene.add(this.blobs);
+    this.level = 0;
+    this.slow = 0;
+    this.kinds = [...FRUIT_IDS].sort(() => Math.random() - 0.5).slice(0, TUNE.kinds);
+    this.head = null;
+    this.time = 0;
+    for (let i = 0; i < this.wantFruits(); i++) this.addFruit();
+    truckModel(['apple', 'apple', 'apple']); // 先把小货车的形状备好
+  }
+  wantFruits() { return TUNE.fruits - (this.small ? 2 : 0); }
+
+  dropField() {
+    this.dropCar();
+    this.train = [];
+    this.leaving = [];
+    this.items.forEach((i) => i.m.removeFromParent()); // 水果、星星和拖斗是共用的，只拿走不释放
+    this.items = [];
+    if (!this.field) return;
+    this.scene.children.filter((o) => o.userData.train).forEach((o) => o.removeFromParent());
+    this.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      if (o.material.side === THREE.BackSide) return; // 墨线材质全游戏共用
+      o.material.map?.dispose();
+      o.material.dispose();
+    });
+    this.blobs.dispose();
+    this.field.sun.shadow.map?.dispose();
+    this.field.sun.dispose();
+    this.field = this.scene = null;
+  }
+
+  dropCar() {
+    if (!this.rig) return;
+    const { root } = this.rig;
+    root.removeFromParent();
+    root.position.set(0, 0, 0);
+    root.rotation.set(0, 0, 0);
+    root.scale.setScalar(1);
+    this.rig.wheels.forEach((w) => { w.steer.rotation.y = 0; });
+    this.rig.updateGround(0);
+    this.rig = null;
+  }
+
+  /* ---------- 开始一局 ---------- */
+  start(i) {
+    this.carIdx = i;
+    this.newField();
+    this.letGo();
+    const rig = this.rig = this.rigOf(i, false);
+    const b = rig.boxClosed;
+    const len = b.max.x - b.min.x;
+    const k = Math.min(1, (len > 10 ? 7.4 : 5.6) / len, 2.9 / (b.max.z - b.min.z)); // 特别长的车多留一点长度，不然太细
+    this.car = new THREE.Group();
+    this.car.add(rig.root);
+    rig.root.scale.setScalar(k);
+    rig.root.position.x = (-(b.max.x + b.min.x) / 2) * k;
+    rig.face?.update({ mood: 'happy' });
+    this.scene.add(this.car);
+    Object.assign(this, { k, len: len * k, base: len * k * 0.55, left: TUNE.seconds, count: 3.6, stars: 0, starIn: 3, starsOut: 0, trucks: 0, merging: 0, inv: 0, touching: false, bump: -9, spin: 0, side: 1, hold: false });
+    // 轨迹：车头开过的路，后面每一节都沿着它走。先在车后面铺一段直路
+    this.head = { x: -this.X * 0.25, z: 0, a: 0 };
+    this.trail = [0, 80, 80].map((s) => ({ x: this.head.x - 80 + s, z: 0, s }));
+    this.run = 80;
+    this.ui('count');
+    this.hud();
+    this.beeped = null;
+    $('#fruitBig').textContent = '3';
+    this.resize();
+    this.pose(0);
+  }
+
+  /* ---------- 水果和星星 ---------- */
+  // 找一块空地：离别的东西、车头和车队都远一点
+  empty() {
+    let best = null;
+    let most = -1;
+    for (let n = 0; n < 24; n++) {
+      const x = (Math.random() * 2 - 1) * (this.X - 2.2);
+      const z = (Math.random() * 2 - 1) * (this.Z - 2.2);
+      let d = 5;
+      for (const i of this.items) d = Math.min(d, Math.hypot(i.x - x, i.z - z));
+      for (const t of this.train) d = Math.min(d, Math.hypot(t.g.position.x - x, t.g.position.z - z) + 1);
+      if (this.head) d = Math.min(d, Math.hypot(this.head.x - x, this.head.z - z) - 2);
+      if (d > most) { most = d; best = { x, z }; }
+      if (d >= 5) break;
+    }
+    return best;
+  }
+  addItem(type, m, at, wait = 0) {
+    m.position.set(at.x, 0, at.z);
+    this.scene.add(m);
+    this.items.push({ type, m, x: at.x, z: at.z, born: this.time, wait });
+  }
+  addFruit(id = any(this.kinds), at = this.empty(), wait = 0) {
+    this.addItem(id, placeFruit(id, 2.2), at, wait);
+  }
+  addStar() {
+    this.starsOut++;
+    this.addItem('star', starModel(), this.empty());
+  }
+
+  eat(i) {
+    this.items.splice(this.items.indexOf(i), 1);
+    i.m.removeFromParent();
+    if (i.type === 'star') {
+      this.stars++;
+      sfx.ding();
+      this.beat('#fruitStars');
+    } else {
+      sfx.pop();
+      this.attach(CART, [i.type]);
+      this.beat('#fruitCount');
+      if (this.carts().length >= 3 && !this.merging) this.merging = 0.45; // 让孩子先看清第三节
+      if (this.items.filter((o) => o.type !== 'star').length < this.wantFruits()) this.addFruit();
+    }
+    this.hud();
+  }
+
+  /* ---------- 车队 ---------- */
+  carts() { return this.train.filter((t) => t.type === 'cart'); }
+  total() { return this.trucks * 3 + this.carts().length; }
+
+  attach(kind, ids, at = this.train.length, off = null) {
+    const g = kind === TRUCK ? truckModel(ids) : trailerModel(ids[0]);
+    g.userData.train = true;
+    const loads = ids.map((id, i) => {
+      const f = placeFruit(id, kind === TRUCK ? 1.25 : 1.45);
+      f.position.set(...(kind === TRUCK ? truckSpot(i) : [0, 0.6, 0]));
+      g.add(f);
+      return f;
+    });
+    this.scene.add(g);
+    const seg = { ...kind, ids, g, loads, born: this.time, off };
+    this.train.splice(at, 0, seg);
+    if (off === null) { this.goals(); seg.off = seg.goal; }
+    return seg;
+  }
+  // 每一节离车头应该有多远
+  goals() {
+    let s = this.base / 2 + this.len / 2 + 0.3;
+    for (const t of this.train) { t.goal = s + t.f; s = t.goal + t.b; }
+  }
+
+  merge() {
+    const three = this.carts().slice(0, 3);
+    if (three.length < 3) return;
+    const at = this.train.indexOf(three[0]);
+    const off = three[1].off;
+    three.forEach((t) => t.g.removeFromParent());
+    this.train.splice(at, 3);
+    const ids = three.map((t) => t.ids[0]);
+    this.attach(TRUCK, ids, at, off);
+    this.trucks++;
+    sfx.boost();
+    if (ids[0] === ids[1] && ids[1] === ids[2]) say(`en_yummy_${ids[0]}`); // 纯色：用大冒险已有的台词夸一句
+    const list = this.train.filter((t) => t.type === 'truck');
+    if (list.length > TUNE.maxTrucks) this.sendHome(list[0]);
+    this.goals();
+    this.hud();
+  }
+
+  // 最早的那辆先开回小镇：自己拐向近的长边，跳过护栏开走
+  sendHome(t) {
+    this.train.splice(this.train.indexOf(t), 1);
+    sfx.honk();
+    this.leaving.push({ g: t.g, loads: t.loads, a: -t.g.rotation.y, to: t.g.position.z > 0 ? Math.PI / 2 : -Math.PI / 2, t: 0 });
+  }
+
+  hitTail() {
+    this.inv = TUNE.safe;
+    this.bump = this.time;
+    const last = this.train[this.train.length - 1];
+    if (!last || last.type !== 'cart') { sfx.pop(); return; }
+    sfx.bonk();
+    this.train.pop();
+    last.g.removeFromParent();
+    if (this.carts().length < 3) this.merging = 0;
+    const p = last.g.position;
+    this.addFruit(last.ids[0], { x: clamp(p.x, 2 - this.X, this.X - 2), z: clamp(p.z, 2 - this.Z, this.Z - 2) }, 0.9);
+    this.goals();
+    this.hud();
+  }
+
+  // 轨迹上离车头 off 远的那个点
+  back(off, out) {
+    const s = this.run - off;
+    const t = this.trail;
+    let lo = 0;
+    let hi = t.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (t[mid].s <= s) lo = mid; else hi = mid; }
+    const a = t[lo];
+    const b = t[hi];
+    const k = b.s > a.s ? clamp((s - a.s) / (b.s - a.s), 0, 1) : 0;
+    out.x = a.x + (b.x - a.x) * k;
+    out.z = a.z + (b.z - a.z) * k;
+    return out;
+  }
+
+  /* ---------- 方向 ---------- */
+  // 想去的方向；没有手指就返回 null，保持现在的方向
+  want() {
+    const h = this.head;
+    if (this.keys.size) {
+      const x = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0);
+      const y = (this.keys.has('ArrowDown') ? 1 : 0) - (this.keys.has('ArrowUp') ? 1 : 0);
+      return x || y ? Math.atan2(y, x) - this.yaw : null;
+    }
+    const p = this.pointers.get(this.finger);
+    if (!p) { this.hold = false; return null; }
+    this.ray.setFromCamera({ x: (p.x / window.innerWidth) * 2 - 1, y: 1 - (p.y / window.innerHeight) * 2 }, this.camera);
+    if (!this.ray.ray.intersectPlane(this.plane, this.spot)) return null;
+    const dx = this.spot.x - h.x;
+    const dz = this.spot.z - h.z;
+    const d = Math.hypot(dx, dz);
+    // 手指就在车头上：先保持方向，等离远一点再跟，免得左右乱抖
+    if (d < TUNE.near) this.hold = true;
+    else if (d > TUNE.near * 1.7) this.hold = false;
+    return this.hold ? null : Math.atan2(dz, dx);
+  }
+
+  steer(dt) {
+    const h = this.head;
+    const to = this.want();
+    let spin = 0;
+    if (to !== null) {
+      const d = wrap(to - h.a);
+      if (Math.abs(d) < 2.6) this.side = Math.sign(d) || 1; // 目标在正后方时认准一边转，不来回摆
+      spin = Math.abs(d) < 2.6 ? clamp(d * 4.5, -TUNE.turn, TUNE.turn) : this.side * TUNE.turn;
+    }
+    this.spin += (spin - this.spin) * (1 - Math.exp(-dt * TUNE.turnSoft));
+    h.a = wrap(h.a + this.spin * dt);
+  }
+
+  // 碰到护栏：不往外冲，车头顺着栏杆转过去接着开
+  fence(dt) {
+    const h = this.head;
+    const mx = this.X - 1.7;
+    const mz = this.Z - 1.7;
+    const ox = Math.abs(h.x) >= mx && Math.cos(h.a) * h.x > 0;
+    const oz = Math.abs(h.z) >= mz && Math.sin(h.a) * h.z > 0;
+    h.x = clamp(h.x, -mx, mx);
+    h.z = clamp(h.z, -mz, mz);
+    if (!ox && !oz) return;
+    let to;
+    if (ox) {
+      const s = Math.abs(h.z) > mz - 1 ? -Math.sign(h.z) : Math.sign(Math.sin(h.a)) || 1; // 在角落里就往场地里面拐
+      to = Math.atan2(s, 0);
+    } else {
+      const s = Math.abs(h.x) > mx - 1 ? -Math.sign(h.x) : Math.sign(Math.cos(h.a)) || 1;
+      to = Math.atan2(0, s);
+    }
+    const d = wrap(to - h.a);
+    h.a = wrap(h.a + clamp(d, -7 * dt, 7 * dt));
+    this.spin = 0;
+  }
+
+  /* ---------- 规则：每一小步 ---------- */
+  step(dt) {
+    this.time += dt;
+    if (this.phase === 'count') {
+      this.count -= dt;
+      const n = Math.ceil(this.count - 0.6);
+      if (n !== this.beeped) {
+        if (n > 0) sfx.pop(); else sfx.honk();
+        this.beeped = n;
+        $('#fruitBig').textContent = n > 0 ? String(n) : '出发！';
+      }
+      if (this.count <= 0) this.ui('run');
+      this.pose(dt);
+      return;
+    }
+    if (this.phase !== 'run') { this.pose(dt); return; }
+
+    const h = this.head;
+    this.steer(dt);
+    const x0 = h.x;
+    const z0 = h.z;
+    h.x += Math.cos(h.a) * TUNE.speed * dt;
+    h.z += Math.sin(h.a) * TUNE.speed * dt;
+    this.fence(dt);
+    const moved = Math.hypot(h.x - x0, h.z - z0);
+    this.run += moved;
+    // 最后一点一直跟着车头，每走 0.12 米留下一个脚印
+    const n = this.trail.length;
+    Object.assign(this.trail[n - 1], { x: h.x, z: h.z, s: this.run });
+    if (this.run - this.trail[n - 2].s > 0.12) this.trail.push({ x: h.x, z: h.z, s: this.run });
+    if (this.trail.length > 1400) this.trail.splice(0, 500);
+    this.rig.roll(moved / this.k);
+
+    if (this.merging > 0 && (this.merging -= dt) <= 0) {
+      this.merging = 0;
+      this.merge();
+      if (this.carts().length >= 3) this.merging = 0.45;
+    }
+    this.pose(dt);
+
+    // 吃东西
+    const nose = this.len / 2 - this.base / 2;
+    const ex = h.x + Math.cos(h.a) * nose * 0.5;
+    const ez = h.z + Math.sin(h.a) * nose * 0.5;
+    for (const i of [...this.items]) {
+      if (this.time - i.born < i.wait) continue;
+      if (Math.hypot(i.x - ex, i.z - ez) < TUNE.reach) this.eat(i);
+    }
+    this.starIn -= dt;
+    if (this.starIn <= 0 && this.starsOut < TUNE.stars) { this.addStar(); this.starIn = TUNE.starEvery; }
+
+    // 碰到自己的车尾：紧挨车头的、刚挂上或刚合体的都不算；一直挨着也只算一次
+    this.inv = Math.max(0, this.inv - dt);
+    const touch = this.train.some((t) => this.hits(t, h.x + Math.cos(h.a) * nose, h.z + Math.sin(h.a) * nose));
+    if (touch && !this.touching && !this.inv) this.hitTail();
+    this.touching = touch;
+
+    this.left -= dt;
+    const sec = Math.max(0, Math.ceil(this.left));
+    if (sec !== this.shown) {
+      if (sec <= 5 && sec > 0) sfx.beep();
+      this.hud();
+    }
+    if (this.left <= 0) this.finish();
+  }
+
+  hits(t, x, z) {
+    if (t.off < 9 || this.time - t.born < 0.9) return false;
+    const half = t.type === 'truck' ? 1.9 : 0.5;
+    const c = Math.cos(t.g.rotation.y);
+    const s = -Math.sin(t.g.rotation.y);
+    const dx = x - t.g.position.x;
+    const dz = z - t.g.position.z;
+    const along = clamp(dx * c + dz * s, -half, half);
+    return Math.hypot(dx - c * along, dz - s * along) < 1.5;
+  }
+
+  finish() {
+    // 正要合体的三节也算上
+    while (this.carts().length >= 3) this.merge();
+    this.merging = 0;
+    const fruit = this.total();
+    const { id } = VEHICLES[this.carIdx];
+    const gain = Math.min(TUNE.maxStars, TUNE.baseStars + this.stars + this.trucks);
+    this.gain = gain;
+    this.letGo();
+    this.ui('done');
+    sfx.badge();
+    // 同一辆车完整玩满 3 局，才算出车一次
+    const rounds = (account.fruitRuns[id] || 0) + 1;
+    if (rounds >= TUNE.tripRounds) delete account.fruitRuns[id];
+    else account.fruitRuns[id] = rounds;
+    addStars(gain);
+    const bad = rounds >= TUNE.tripRounds ? recordTrip(id, this.rig.partIds) : null;
+    const broken = brokenParts(id);
+    const stuck = !canDrive(id);
+    $('#fruitCare').hidden = !broken.length;
+    $('#fruitCare span').textContent = `🔧 ${broken.map((p) => PARTS[p].name).join('、')}坏了，${stuck ? '修好才能再出门' : '还能跑，记得早点修'}`;
+    if (bad) say(stuck ? 'fix_big' : 'fix_small');
+    $('#fruitSumFruit').textContent = String(fruit);
+    $('#fruitSumTruck').textContent = String(this.trucks);
+    $('#fruitSumStar').textContent = String(gain);
+    this.hud();
+  }
+
+  hud() {
+    this.shown = Math.max(0, Math.ceil(this.left));
+    $('#fruitCount').textContent = String(this.total());
+    $('#fruitStars').textContent = String(this.stars);
+    $('#fruitTime').textContent = String(this.shown);
+    $('.frTime').classList.toggle('hurry', this.phase === 'run' && this.shown <= 10);
+  }
+  beat(sel) {
+    const el = $(sel).parentNode;
+    el.classList.remove('beat');
+    void el.offsetWidth; // 让动画从头再来
+    el.classList.add('beat');
+  }
+
+  /* ---------- 摆好每一节 ---------- */
+  chord(g, front, rear, center) {
+    const a = this.back(front, this.pa || (this.pa = {}));
+    const b = this.back(rear, this.pb || (this.pb = {}));
+    g.rotation.y = -Math.atan2(a.z - b.z, a.x - b.x);
+    if (center === null) g.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+    else { const c = this.back(center, this.pc || (this.pc = {})); g.position.set(c.x, 0, c.z); }
+  }
+
+  pose(dt) {
+    if (this.head) {
+      this.chord(this.car, 0, this.base, null);
+      const hit = Math.max(0, 1 - (this.time - this.bump) / 0.5);
+      this.car.position.y = Math.abs(Math.sin(hit * 9)) * 0.35 * hit;
+      this.rig.wheels.forEach((w) => { if (w.x > 0.5) w.steer.rotation.y = -this.spin * 0.22; });
+      const ease = 1 - Math.exp(-dt * 5);
+      for (const t of this.train) {
+        t.off += (t.goal - t.off) * ease;
+        if (t.type === 'truck') this.chord(t.g, t.off - 1.4, t.off + 1.4, null);
+        else this.chord(t.g, t.off - 1.8, t.off, t.off);
+        const p = pop((this.time - t.born) / 0.9);
+        t.g.scale.set(1 / Math.sqrt(Math.max(p, 0.3)), Math.max(p, 0.05), 1 / Math.sqrt(Math.max(p, 0.3)));
+        for (const f of t.loads) f.rotation.y = this.yaw - t.g.rotation.y;
+      }
+    }
+    for (let i = this.leaving.length - 1; i >= 0; i--) {
+      const l = this.leaving[i];
+      l.t += dt;
+      l.a = wrap(l.a + clamp(wrap(l.to - l.a), -3 * dt, 3 * dt));
+      const p = l.g.position;
+      p.x += Math.cos(l.a) * 9 * dt;
+      p.z += Math.sin(l.a) * 9 * dt;
+      const out = Math.max(Math.abs(p.z) - this.Z, Math.abs(p.x) - this.X); // 正好在护栏上方时跳得最高
+      p.y = Math.max(0, 2.6 - (out - 0.4) ** 2 * 0.28);
+      l.g.rotation.y = -l.a;
+      l.g.scale.setScalar(clamp(1 - (out - 3) / 4, 0.01, 1));
+      for (const f of l.loads) f.rotation.y = this.yaw + l.a;
+      if (out > 7 || l.t > 9) { l.g.removeFromParent(); this.leaving.splice(i, 1); }
+    }
+    let n = 0;
+    for (const i of this.items) {
+      const k = Math.max(0.01, pop((this.time - i.born) / 0.8));
+      const sway = Math.sin(this.time * 2.4 + i.x);
+      if (i.type === 'star') { i.m.quaternion.copy(this.camera.quaternion); i.m.position.y = 2 + sway * 0.15; i.m.scale.setScalar(k * (1 + sway * 0.05)); } else { i.m.rotation.y = this.yaw + sway * 0.16; i.m.position.y = 0.1 + Math.abs(sway) * 0.12; i.m.scale.setScalar(k); }
+      this.mt ||= new THREE.Matrix4();
+      this.blobs.setMatrixAt(n++, this.mt.makeScale(k, 1, k).setPosition(i.x, 0.03, i.z));
+    }
+    this.blobs.count = n;
+    this.blobs.instanceMatrix.needsUpdate = true;
+  }
+
+  /* ---------- 画面 ---------- */
+  // 退到刚好装下整块场地；竖屏时镜头转 90 度，场地的长边还是顺着屏幕
+  resize() {
+    if (!this.field) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, [1.5, 1.2, 1][this.level]));
+    this.renderer.setSize(w, h, false);
+    const cam = this.camera;
+    cam.clearViewOffset();
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+    this.yaw = h > w ? Math.PI / 2 : 0;
+    const top = this.phase === 'pick' ? 90 : $('#fruitTop').getBoundingClientRect().bottom + 4;
+    const pitch = h > w ? 1.13 : 1.02;
+    const dir = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
+    const v = new THREE.Vector3();
+    let x0; let x1; let y0; let y1;
+    for (let d = 14; d < 170; d *= 1.015) {
+      cam.position.copy(dir).multiplyScalar(d);
+      cam.lookAt(0, 0, 0);
+      cam.updateMatrixWorld();
+      x0 = y0 = 1e9; x1 = y1 = -1e9;
+      for (let c = 0; c < 8; c++) {
+        v.set((c & 1 ? 1 : -1) * (this.X + 0.75), c & 4 ? 1.4 : 0, (c & 2 ? 1 : -1) * (this.Z + 0.75)).project(cam);
+        const x = ((v.x + 1) / 2) * w;
+        const y = ((1 - v.y) / 2) * h;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      if (x1 - x0 <= w - 8 && y1 - y0 <= h - top - 6) break;
+    }
+    // 把场地挪到倒计时下面的正中间
+    cam.setViewOffset(w, h, (x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - (top + h - 6) / 2, w, h);
+    cam.updateMatrixWorld();
+    if (this.head) this.pose(0);
+  }
+
+  // 平板跑不动时自动省一点：先降清晰度，再隔一帧才更新影子
+  watch() {
+    const t = performance.now();
+    const ms = t - (this.lastT || t);
+    this.lastT = t;
+    if (ms > 250) return;
+    this.slow = clamp(this.slow + (ms > 27 ? ms : -ms * 1.5), 0, 3000);
+    if (this.slow < 2000 || this.level >= 2) return;
+    this.level++;
+    this.slow = 0;
+    this.resize();
+  }
+
+  frame(dt) {
+    if (!this.field) return;
+    if (this.waitBack && !document.hidden) this.resume();
+    if (!this.paused) { this.step(dt); this.watch(); }
+    const map = this.renderer.shadowMap;
+    this.odd = !this.odd;
+    map.autoUpdate = this.level < 2;
+    if (this.level >= 2 && this.odd) map.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+/* ---------- 出任务：天气大冒险，还是水果大收集 ---------- */
+// 不识字也能选：左边是台风天的车，右边是装满水果的小货车
+function truckPhoto(renderer) {
+  const sc = new THREE.Scene();
+  const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
+  sun.position.set(-3, 8, 5);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.9), sun);
+  const ids = ['apple', 'banana', 'grape'];
+  const t = truckModel(ids);
+  t.rotation.y = -0.5;
+  ids.forEach((id, i) => { const f = placeFruit(id, 1.35); f.position.set(...truckSpot(i)); f.rotation.y = 0.5; t.add(f); });
+  sc.add(t);
+  const cam = new THREE.PerspectiveCamera(28, 1.5, 0.5, 60);
+  cam.position.set(0, 6.4, 8.4);
+  cam.lookAt(-0.1, 1.15, 0);
+  const size = renderer.getSize(new THREE.Vector2());
+  const ratio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1);
+  renderer.setSize(360, 240, false);
+  renderer.render(sc, cam);
+  const url = renderer.domElement.toDataURL('image/png');
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(size.x, size.y, false);
+  return url;
+}
+
+export function askTask({ renderer, photos, onAdventure, onFruit }) {
+  if (!$('#taskPick')) {
+    document.body.insertAdjacentHTML('beforeend', `
+<div id="taskPick" class="frMask" hidden><div class="frBox">
+  <button id="taskClose" type="button" aria-label="关闭">×</button>
+  <h2>镇长，去哪儿？</h2>
+  <div class="taskRow">
+    <button id="taskAdv" type="button"><span class="taskPic"><img alt=""><i>⛈️</i></span>天气大冒险</button>
+    <button id="taskFruit" type="button"><span class="taskPic"><img alt=""></span>水果大收集</button>
+  </div>
+</div></div>`);
+    $('#taskAdv img').src = photos[0];
+    $('#taskFruit img').src = truckPhoto(renderer);
+    $('#taskClose').onclick = () => { sfx.pop(); $('#taskPick').hidden = true; };
+  }
+  $('#taskAdv').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onAdventure(); };
+  $('#taskFruit').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onFruit(); };
+  $('#taskPick').hidden = false;
+}

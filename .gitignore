@@ -14,3 +14,6 @@ android/app/build
 android/local.properties
 dist/*.apk
 tools/site-shots
+tools/town-shots
+tools/rescue-shots
+tools/fruit-shots

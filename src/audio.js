@@ -58,6 +58,11 @@ export const sfx = {
   snow: () => tone(180, 90, 0.18, { type: 'triangle', vol: 0.14 }),
   gust: () => tone(260, 440, 0.28, { type: 'sine', vol: 0.09 }),
   bonk: () => { tone(190, 70, 0.2, { type: 'square', vol: 0.07 }); tone(520, 180, 0.16, { type: 'triangle', delay: 0.04 }); },
+  ring: () => [0, 0.12, 0.24, 0.36, 0.7, 0.82, 0.94, 1.06].forEach((d, i) => tone(i % 2 ? 988 : 1319, i % 2 ? 988 : 1319, 0.12, { delay: d, vol: 0.12 })),
+  siren: () => { tone(620, 930, 0.6, { vol: 0.045 }); tone(930, 620, 0.6, { delay: 0.6, vol: 0.045 }); }, // 一声只有 1.2 秒，退出后马上安静
+  steam: () => tone(1500, 260, 0.6, { type: 'triangle', vol: 0.07 }),
+  whistle: () => [0, 0.16].forEach((d) => tone(2100, 2250, 0.14, { type: 'triangle', delay: d, vol: 0.08 })),
+  beep: () => tone(880, 880, 0.2, { type: 'square', vol: 0.03 }),
   badge: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.28, { delay: i * 0.08, vol: 0.14 })),
 };
 

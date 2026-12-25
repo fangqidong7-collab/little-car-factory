@@ -234,7 +234,7 @@ export class Site {
 
   // 已经有的车都停进停车楼
   parkCars() {
-    const cars = VEHICLES.map((v, i) => ({ i, id: v.id })).filter((c) => isCarUnlocked(c.id));
+    const cars = VEHICLES.map((v, i) => ({ i, id: v.id })).filter((c) => isCarUnlocked(c.id) && this.photos[c.i]);
     fillTower(this.tower, cars.map(({ i, id }) => {
       if (!this.carTex.has(i)) {
         const t = new THREE.TextureLoader().load(this.photos[i]);

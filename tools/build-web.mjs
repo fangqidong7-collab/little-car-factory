@@ -12,7 +12,7 @@ const to = (p) => path.join(web, p);
 fs.rmSync(web, { recursive: true, force: true });
 for (const d of ['src', 'dist', 'audio', 'art']) fs.mkdirSync(to(d), { recursive: true });
 const voices = fs.readdirSync(from('audio')).filter((f) => f.endsWith('.mp3')).sort();
-const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg'];
+const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art/town-preview.jpg'];
 const files = ['src/style.css', 'dist/app.js', ...art, ...voices.map((f) => `audio/${f}`)];
 for (const f of files) fs.copyFileSync(from(f), to(f));
 

@@ -424,6 +424,7 @@ function goRepair(i, next, told = false) {
 
 // 出任务：天气大冒险、水果大收集、车车大赛跑都从小镇出发，也都回小镇
 function openRace() {
+  ensurePhotos();
   leaveFactory();
   race ||= new Race({ renderer, rigOf, photos });
   race.onExit = () => goTown();
@@ -433,6 +434,7 @@ function openRace() {
   race.open();
 }
 function openAdventure(car = state.i) {
+  ensurePhotos();
   leaveFactory();
   adventure ||= new Adventure({ renderer, rigOf, photos, gearIcons });
   adventure.onExit = (i) => { state.i = i; state.ev = false; goTown(); };
@@ -444,6 +446,7 @@ function openAdventure(car = state.i) {
 
 // 水果大收集：从小镇去，回小镇
 function openFruit() {
+  ensurePhotos();
   leaveFactory();
   fruit ||= new FruitRush({ renderer, canvas, rigOf, photos });
   fruit.onExit = (i) => { state.i = i; state.ev = false; goTown(); };
@@ -712,29 +715,46 @@ function frame() {
 }
 
 /* ---------------- 车库栏：给每辆车拍一张小照片，不识字也能选 ---------------- */
+// 拍车库小照用单独的轻量场景，不碰主场景，也不用在首帧前一次拍完 20 张
+const photoScene = new THREE.Scene();
+photoScene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.7));
+const photoSun = new THREE.DirectionalLight(0xfff4e0, 2.3);
+photoSun.position.set(5, 22, 9);
+photoScene.add(photoSun);
 function photo(i) {
   const rig = rigOf(i, false);
-  scene.add(rig.root);
+  photoScene.add(rig.root);
   rig.face?.update({ mood: 'cool' });
   const c = rig.boxClosed.getCenter(new THREE.Vector3());
   const s = rig.boxClosed.getSize(new THREE.Vector3());
   const cam = new THREE.PerspectiveCamera(30, 1.5, 0.5, 200);
   cam.position.copy(c).addScaledVector(new THREE.Vector3(1, 0.3, 0.95).normalize(), Math.max(s.x * 1.5, s.y * 2.4) + 3);
   cam.lookAt(c);
-  renderer.render(scene, cam);
+  renderer.render(photoScene, cam);
   const url = canvas.toDataURL('image/png');
-  scene.remove(rig.root);
+  photoScene.remove(rig.root);
   return url;
 }
+function ensurePhoto(i) {
+  if (photos[i]) return photos[i];
+  const url = photo(i);
+  photos[i] = url;
+  const img = document.querySelector(`.garage button[data-car="${VEHICLES[i].id}"] img`);
+  if (img) img.src = url;
+  // 照片补齐后把停车楼里对应的小车卡片刷出来
+  if (site?.active) { site.carTex.delete(i); site.parkCars(); }
+  return url;
+}
+function ensurePhotos() { VEHICLES.forEach((_, i) => ensurePhoto(i)); }
+const ROLLER_I = VEHICLES.findIndex((v) => v.id === 'roller');
 stage.visible = false;
 renderer.setPixelRatio(1);
 renderer.setSize(300, 200, false);
 VEHICLES.forEach((v, i) => {
   const b = document.createElement('button');
   const img = document.createElement('img');
-  const url = photo(i);
-  photos.push(url);
-  img.src = url;
+  photos.push('');
+  if (i === 0 || i === ROLLER_I) img.src = ensurePhoto(i); // 首屏只拍当前车和压路机（坑洼地圆牌要用），其余后台补
   img.alt = '';
   img.draggable = false;
   const s = document.createElement('span');
@@ -828,6 +848,16 @@ resize();
 show(0, false, false);
 goTown(true); // 封面后面就是小镇
 frame();
+// 让小镇先画出第一帧，再淡入封面 UI
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('booting')));
+// 剩下的车库小照分批补，不堵住首屏
+let photoNext = 0;
+(function photoStep() {
+  while (photoNext < VEHICLES.length && photos[photoNext]) photoNext++;
+  if (photoNext >= VEHICLES.length) return;
+  ensurePhoto(photoNext++);
+  setTimeout(photoStep, 0);
+})();
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {

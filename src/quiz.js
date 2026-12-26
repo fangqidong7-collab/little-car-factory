@@ -1,52 +1,61 @@
-// 红绿灯、收费站的小考题：停下来想一想，应该怎么做？
-// 每一步：ask 问题；choices 第一个是对的（显示时会打乱）；ok 答对后的话；wait 答对后等几秒；light 答对后变灯；open 放行
-export const QUIZ = {
+// 红绿灯、收费站、隧道、车祸的小考题：全部改成英语启蒙小课堂
+// 每一步：target 要选的英语单词；pool 干扰词；ask 屏幕上的问题；askLine 问题语音（念完再逐个念单词）
+// okText 答对气泡；okLine 答对语音；wait 答对后等多久；light / card / headlamp / tow / open 和以前一样
+export const GATE_Q = {
   trafficLight: [
     {
-      pic: 'red', ask: '红灯亮了，怎么办？', line: 'adv_red_q',
-      choices: [['✋', '停下来等'], ['💨', '快快冲过去', 'adv_red_no'], ['📢', '按喇叭催一催', 'adv_horn_no']],
-      ok: '对啦！红灯停，我们等一等。', okLine: 'adv_red_ok', wait: 3.4, light: 'green',
+      target: 'redlight', pool: ['greenlight', 'stop', 'go'],
+      ask: '红灯亮了！“红灯”用英语怎么说？', askLine: 'adv_en_redlight_q',
+      okText: 'Red light! 红灯停一停，等一等！', okLine: 'en_gate_redlight_ok',
+      wait: 3.2, light: 'green',
     },
     {
-      pic: 'green', ask: '绿灯亮了，怎么办？', line: 'adv_green_q',
-      choices: [['🚗', '看一看，出发'], ['😴', '停着睡觉', 'adv_green_no'], ['⬅️', '倒着开回去', 'adv_back_no']],
-      ok: '对啦！绿灯亮，出发喽！', okLine: 'adv_green_ok', wait: 0.6, open: true,
+      target: 'greenlight', pool: ['redlight', 'stop', 'go'],
+      ask: '绿灯亮了！“绿灯”用英语怎么说？', askLine: 'adv_en_greenlight_q',
+      okText: 'Green light! 绿灯亮，出发喽！', okLine: 'en_gate_greenlight_ok',
+      wait: 0.8, open: true,
     },
   ],
   tollIn: [
     {
-      pic: '🎫', ask: '要上高速啦，先做什么？', line: 'adv_tollin_q',
-      choices: [['🎫', '停车拿卡'], ['💨', '撞开杆子冲过去', 'adv_toll_no'], ['⬅️', '倒着开回去', 'adv_back_no']],
-      ok: '拿到高速卡啦！要收好哦。', okLine: 'adv_tollin_ok', wait: 1.8, card: true, open: true,
+      target: 'highway', pool: ['tunnel', 'exit', 'stop'],
+      ask: '要上高速啦！“高速公路”用英语怎么说？', askLine: 'adv_en_highway_q',
+      okText: 'Highway! 拿到高速卡啦，出发！', okLine: 'en_gate_highway_ok',
+      wait: 1.8, card: true, open: true,
     },
   ],
   tollOut: [
     {
-      pic: '🎫', ask: '要下高速啦，卡怎么办？', line: 'adv_tollout_q',
-      choices: [['🎫', '把卡交回去'], ['🙈', '把卡藏起来', 'adv_card_no'], ['💨', '撞开杆子冲过去', 'adv_toll_no']],
-      ok: '好啦，卡交给收费站啦！', okLine: 'adv_card_ok', wait: 2.0, card: false,
+      target: 'exit', pool: ['highway', 'tunnel', 'stop'],
+      ask: '要下高速啦！“出口”用英语怎么说？', askLine: 'adv_en_exit_q',
+      okText: 'Exit! 到出口啦，把卡交回去。', okLine: 'en_gate_exit_ok',
+      wait: 1.8, card: false,
     },
     {
-      pic: '💰', ask: '还要做什么，杆子才会抬起来？', line: 'adv_pay_q',
-      choices: [['💰', '交过路费'], ['📢', '按喇叭催一催', 'adv_horn_no'], ['🏃', '不给钱就跑', 'adv_pay_no']],
-      ok: '付好钱啦，杆子抬起来喽！', okLine: 'adv_pay_ok', wait: 1.8, open: true,
+      target: 'pay', pool: ['stop', 'go', 'exit'],
+      ask: '杆子要抬起来，还要做什么？“付钱”用英语怎么说？', askLine: 'adv_en_pay_q',
+      okText: 'Pay! 付好钱，杆子抬起来喽！', okLine: 'en_gate_pay_ok',
+      wait: 1.8, open: true,
     },
   ],
   tunnel: [
     {
-      pic: '💡', ask: '要进黑黑的隧道啦，要做什么？', line: 'adv_tunnel_q',
-      choices: [['💡', '减速、开车灯'], ['💨', '关灯加速冲进去', 'adv_tunnel_fast'], ['😴', '停在隧道里睡觉', 'adv_tunnel_stop']],
-      ok: '对啦！打开车灯慢慢开，安全进隧道！', okLine: 'adv_tunnel_ok', wait: 1.6, headlamp: true, open: true,
+      target: 'tunnel', pool: ['highway', 'exit', 'stop'],
+      ask: '要进黑黑的山洞啦！“隧道”用英语怎么说？', askLine: 'adv_en_tunnel_q',
+      okText: 'Tunnel! 打开车灯，减速进隧道！', okLine: 'en_gate_tunnel_ok',
+      wait: 1.8, headlamp: true, open: true,
     },
   ],
   accident: [
     {
-      pic: '🚓', ask: '前面发生车祸堵车啦，怎么办？', line: 'adv_acc_q',
-      choices: [['📞', '打电话给警察叔叔'], ['💨', '从旁边硬挤过去', 'adv_acc_push'], ['📢', '一直按喇叭催', 'adv_horn_no']],
-      ok: '警察叔叔收到啦！清障车来把坏车运走喽！', okLine: 'adv_acc_ok', wait: 6.6, tow: true, open: true,
+      target: 'police', pool: ['doctor', 'driver', 'stop'],
+      ask: '前面撞车啦！“警察”用英语怎么说？', askLine: 'adv_en_police_q',
+      okText: 'Police! 警察叔叔来帮忙啦！', okLine: 'en_gate_police_ok',
+      wait: 6.2, tow: true, open: true,
     },
   ],
 };
+// 停稳之前先说一句，让孩子知道前面是什么
 export const QUIZ_TELL = {
   trafficLight: ['前面有红绿灯，慢慢开！', 'adv_light_tell'],
   tollIn: ['前面是高速公路入口，慢慢停下来！', 'adv_tollin_tell'],

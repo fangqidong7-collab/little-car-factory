@@ -5,11 +5,11 @@ import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing, faceCamera }
 import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from './levels.js';
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
-import { QUIZ, QUIZ_TELL, QUIZ_NO } from './quiz.js';
+import { GATE_Q, QUIZ_TELL } from './quiz.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
-import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, makeMathQuiz } from './edu.js';
+import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, pickWordQuiz, makeMathQuiz, HAZARD_WORDS } from './edu.js';
 import { makeFruit } from './fruit3d.js';
 import { PAL, setStorybookStyle, canvasTex } from './kit.js';
 import { say, hush, sfx, bgm, isMuted } from './audio.js';
@@ -392,6 +392,7 @@ export class Adventure {
     };
     renderRoute();
     renderCars();
+    $('#advPick').scrollTop = 0;
     say(`adv_task_${LEVELS[this.levelIdx].id}`);
   }
 
@@ -598,6 +599,9 @@ export class Adventure {
     this.busy = false;
     this.eventState = { active: false, taps: 0, need: lv.road.event.taps };
     this.ask = null;
+    this.gateStep = 0;
+    this.bumpQuizN = 0;
+    this.lastBumpQuiz = -9;
     this.headlamp = false;
     this.magnetUntil = 0;
     this.boostUntil = 0;
@@ -622,7 +626,6 @@ export class Adventure {
     this.items.forEach((i) => this.road.scene.remove(i.m));
     this.items = [];
     const step = lv.road.speed * lv.road.reaction;
-    let boostCount = 0;
     for (let x = 55; x < lv.road.goal - 45; x += step) {
       if (Math.abs(x - lv.road.event.at) < 38 || this.inZone(x, 38) || this.gates.some((g) => x > g.x - 34 && x < g.x + 22)) continue;
       const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
@@ -632,10 +635,17 @@ export class Adventure {
       const pickFruit = this.runFruits[Math.floor(Math.random() * this.runFruits.length)];
       this.drop(useFruit ? pickFruit : 'star', x, lanes[1]);
       if (Math.random() < 0.45) this.drop('star', x + 9, lanes[1]);
-      if (boostCount < 3 && x > lv.road.goal * 0.18 && x < lv.road.goal * 0.85 && Math.random() < 0.16) {
-        this.drop('boost', x, lanes[2]);
-        boostCount++;
-      }
+    }
+    // 加速带单独摆在两排障碍中间，不和星星、水果挤在同一处，孩子不用二选一；数量也更密一些
+    let boostCount = 0;
+    for (let x = 55 + step * 0.55; x < lv.road.goal - 45; x += step) {
+      if (boostCount >= 9) break;
+      if (x < lv.road.goal * 0.12 || x > lv.road.goal * 0.9) continue;
+      if (Math.abs(x - lv.road.event.at) < 34 || this.inZone(x, 34)) continue;
+      if (this.gates.some((g) => x > g.x - 30 && x < g.x + 18)) continue;
+      if (Math.random() > 0.42) continue;
+      this.drop('boost', x, Math.floor(Math.random() * 3));
+      boostCount++;
     }
 
     // 暴雪关中途大雪堆
@@ -799,18 +809,51 @@ export class Adventure {
     }
   }
 
-  /* ---------- 红绿灯和收费站：停下来想一想 ---------- */
+  /* ---------- 红绿灯、收费站、隧道、车祸：英语启蒙小课堂 ---------- */
+  // 闸口图标：让孩子一眼知道现在在哪儿
+  gatePic(gate) {
+    return { trafficLight: '🚦', tollIn: '🛣️', tollOut: '🚪', tunnel: '🚇', accident: '🚓', robot: '🤖' }[gate.kind] || '🚦';
+  }
+
   startAsk(gate) {
     if (gate.kind === 'robot') { this.startRobot(gate); return; }
     if (gate.kind === 'math') { this.startMath(gate); return; }
-    this.ask = { gate, step: 0, wait: 0 };
-    this.showAsk();
+    this.gateStep = 0;
+    this.startWordGate(gate);
   }
 
   startRobot(gate) {
     const q = pickRobotQuiz(gate.wordId);
-    this.ask = { gate, mode: 'robot', wait: 0 };
+    q.askLine = `en_robot_ask_${q.target.id}`;
+    this.startWordQuiz(q, {
+      gate, pic: '🤖', wait: 1.6,
+      onRight: () => { this.stars += 2; this.updateStarHud(); },
+    });
+  }
+
+  // 闸口英语题：念完问题，再把每个单词用英语念一遍，点喇叭可以反复听
+  startWordGate(gate) {
+    const step = GATE_Q[gate.kind][this.gateStep];
+    const q = pickWordQuiz(step.target, step.pool, step.ask);
+    q.askLine = step.askLine;
+    this.startWordQuiz(q, {
+      gate, step, pic: this.gatePic(gate), wait: step.wait,
+      onRight: () => {
+        this.stars++;
+        this.updateStarHud();
+        if (step.card !== undefined) $('#advPass').hidden = !step.card;
+        if (step.headlamp) this.headlamp = true;
+        if (step.tow) gate.tow = true;
+        if (step.light) gate.light = step.light;
+      },
+    });
+  }
+
+  /* ---------- 英语小考：点对了词，车车才能继续走 ---------- */
+  startWordQuiz(q, { gate = null, step = null, pic = '🤖', wait = 1.6, onRight = null } = {}) {
+    this.ask = { gate: gate || { open: false }, mode: 'word', step, wait: 0 };
     let wrong = 0;
+    $('#advRobotPic').textContent = pic;
     $('#advRobotText').textContent = q.ask;
     const cards = q.choices.map((w) => {
       const b = document.createElement('button');
@@ -822,14 +865,13 @@ export class Adventure {
       b.onclick = () => {
         if (this.paused || !this.ask || this.ask.wait) return;
         if (w.id === q.target.id) {
-          this.ask.wait = 1.6;
+          this.ask.wait = wait;
           $('#advRobot').hidden = true;
           sfx.ding();
           recordWord(w.word);
-          this.stars += 2;
-          this.updateStarHud();
-          this.bubble(`答对啦！${w.word} 就是${w.zh}！`);
+          this.bubble(w.okText);
           say(w.okLine);
+          onRight?.(w);
           return;
         }
         wrong++;
@@ -837,7 +879,7 @@ export class Adventure {
         b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
         opts.forEach((o) => o.classList.remove('reading'));
         say(w.soundLine);
-        this.bubble(`那是 ${w.word}（${w.zh}），我们要找${q.target.zh}哦！`);
+        this.bubble(`那是 ${w.word}（${w.zh}），我们要找的是${q.target.zh}哦！`);
         if (wrong >= 2) cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
       };
       return b;
@@ -860,12 +902,12 @@ export class Adventure {
       opts.forEach((o, k) => o.classList.toggle('reading', k === i));
       say(q.choices[i].soundLine, { then: () => {
         opts[i].classList.remove('reading');
-        if (goOn && i + 1 < opts.length && this.ask?.gate === gate && !this.ask.wait && !this.paused) read(i + 1, true);
+        if (goOn && i + 1 < opts.length && this.ask?.gate === (gate || this.ask.gate) && !this.ask.wait && !this.paused) read(i + 1, true);
       } });
     };
     const readAll = () => {
       opts.forEach((o) => o.classList.remove('reading'));
-      say(q.askLine, { then: () => { if (!isMuted() && this.ask?.gate === gate && !this.ask.wait && !this.paused) read(0, true); } });
+      say(q.askLine, { then: () => { if (!isMuted() && this.ask && this.ask.mode === 'word' && !this.ask.wait && !this.paused) read(0, true); } });
     };
     this.ask.readAll = readAll;
     $('#advRobotAgain').onclick = () => { if (!this.paused && this.ask && !this.ask.wait) readAll(); };
@@ -875,9 +917,10 @@ export class Adventure {
     readAll();
   }
 
-  startMath(gate) {
-    const q = makeMathQuiz(account.mathLevel);
-    this.ask = { gate, mode: 'math', wait: 0 };
+  startMath(gate, opts = {}) {
+    const bump = !!opts.bump;
+    const q = makeMathQuiz(account.mathLevel, { bump });
+    this.ask = { gate, mode: 'math', wait: 0, bump };
     let wrong = 0;
     $('#advMathPic').textContent = q.item.icon;
     $('#advMathText').textContent = q.prompt;
@@ -899,10 +942,16 @@ export class Adventure {
           $('#advMath').hidden = true;
           sfx.ding();
           recordMath(true);
-          this.stars += 5;
-          this.magnetUntil = (this.time || 0) + 8;
-          this.updateStarHud();
-          this.bubble('算对啦！送你超级磁铁和 5 颗星星！');
+          if (bump) {
+            this.stars++;
+            this.updateStarHud();
+            this.bubble('算对啦！奖励 1 颗星！');
+          } else {
+            this.stars += 5;
+            this.magnetUntil = (this.time || 0) + 8;
+            this.updateStarHud();
+            this.bubble('算对啦！送你超级磁铁和 5 颗星星！');
+          }
           say('adv_math_ok');
           return;
         }
@@ -919,57 +968,28 @@ export class Adventure {
     $('#advMathCards').replaceChildren(...cards);
     $('#advMath').hidden = false;
     $('#advBubble').hidden = true;
-    say('adv_math_tell');
+    say(bump ? 'adv_bump_math_tell' : 'adv_math_tell');
   }
 
-  showAsk() {
-    const { gate, step } = this.ask;
-    const q = QUIZ[gate.kind][step];
-    let wrong = 0;
-    const light = q.pic === 'red' || q.pic === 'green';
-    $('#advAskPic').innerHTML = light ? `<span class="askLight ${q.pic}"><i></i><i></i><i></i></span>` : q.pic;
-    $('#advAskText').textContent = q.ask;
-    const cards = q.choices.map(([icon, text, no], i) => {
-      const b = document.createElement('button');
-      b.className = 'askCard';
-      b.dataset.ok = i === 0 ? '1' : '';
-      const s = document.createElement('span');
-      s.textContent = icon;
-      b.append(s, text);
-      b.onclick = () => {
-        if (this.paused || !this.ask || this.ask.wait) return;
-        if (i === 0) { this.answered(q); return; }
-        wrong++;
-        sfx.nope();
-        b.classList.remove('shake');
-        void b.offsetWidth;
-        b.classList.add('shake');
-        this.bubble(QUIZ_NO[no]);
-        say(no);
-        if (wrong >= 2) cards[0].classList.add('glow');
-      };
-      return b;
+  // 撞到路上的障碍：这次来英语单词，下次来数学题，轮着学一点再出发
+  startBumpQuiz(type) {
+    const wordId = { log: 'wood', sand: 'sand', hay: 'hay', ice: 'ice', hail: 'ice', snowball: 'snow', snowpile: 'snow' }[type];
+    this.bumpQuizN = (this.bumpQuizN || 0) + 1;
+    if (!wordId || this.bumpQuizN % 2 === 0) {
+      this.startMath({ open: false }, { bump: true });
+      return;
+    }
+    const target = pickWordQuiz(wordId, HAZARD_WORDS);
+    const ask = `撞到${target.target.zh}啦！${target.target.zh}用英语怎么说？`;
+    const q = { ...target, ask, askLine: 'en_bump_tell' };
+    this.startWordQuiz(q, {
+      pic: target.target.icon, wait: 1.6,
+      onRight: () => {
+        this.stars++;
+        this.updateStarHud();
+        this.bubble(`${target.target.okText} 奖励 1 颗星！`);
+      },
     });
-    // 每次换位置，不能靠记位置蒙对
-    const shuffled = cards.slice();
-    for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
-    $('#advAskCards').replaceChildren(...shuffled);
-    $('#advAsk').hidden = false;
-    $('#advBubble').hidden = true;
-    say(q.line);
-  }
-
-  answered(q) {
-    this.ask.wait = q.wait;
-    $('#advAsk').hidden = true;
-    sfx.ding();
-    this.bubble(q.ok);
-    say(q.okLine);
-    this.stars++;
-    this.updateStarHud();
-    if (q.card !== undefined) $('#advPass').hidden = !q.card;
-    if (q.headlamp) this.headlamp = true;
-    if (q.tow) this.ask.gate.tow = true;
   }
 
   updateAsk(dt) {
@@ -977,13 +997,15 @@ export class Adventure {
     if (!a || !a.wait) return;
     a.wait -= dt;
     if (a.wait > 0) return;
-    if (a.mode === 'robot' || a.mode === 'math') { a.gate.open = true; this.ask = null; return; }
-    const q = QUIZ[a.gate.kind][a.step];
-    if (q.light) a.gate.light = q.light;
-    if (q.open) { a.gate.open = true; this.ask = null; return; }
-    a.wait = 0;
-    a.step++;
-    this.showAsk();
+    if (a.mode === 'word' && a.step) {
+      // 英语题一步步来：答完了看这一步要不要变灯 / 放行 / 接着问下一步
+      if (a.step.open) { a.gate.open = true; this.ask = null; return; }
+      this.gateStep++;
+      this.startWordGate(a.gate);
+      return;
+    }
+    if (a.mode === 'word') { a.gate.open = true; this.ask = null; return; }
+    if (a.mode === 'math') { a.gate.open = true; this.ask = null; return; }
   }
 
   /* ---------- 路上的小车：跟车礼让，不撞开也不说教 ---------- */
@@ -1190,7 +1212,7 @@ export class Adventure {
       }
       if (gate && !this.ask && this.x >= line - 0.4) this.startAsk(gate);
       this.updateAsk(dt);
-      const holding = this.eventState.active || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
+      const holding = this.eventState.active || !!this.ask || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
       const inTunnel = this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x >= g.x - 10 && this.x <= g.end + 4);
       if (this.beams) {
         this.beams.visible = this.headlamp;
@@ -1229,7 +1251,7 @@ export class Adventure {
       if (danger) this.safeStrip.position.set(this.x + 12, 0, laneZ(this.lane === 1 ? 2 : 1));
 
       // 中途事件触发
-      if (!this.eventDone && !this.eventState.active && this.x >= lv.road.event.at) {
+      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= lv.road.event.at) {
         this.triggerEvent();
       }
 
@@ -1281,11 +1303,12 @@ export class Adventure {
           }
           this.updateFruitHud();
         } else if (i.type === 'boost') {
-          this.boostUntil = this.time + 2.2;
+          // 加速持续 10 秒，捡到就一路轻快向前冲
+          this.boostUntil = this.time + 10;
           this.v = Math.max(this.v, lv.road.speed * 1.35);
           sfx.ding();
           this.puff(this.x - 1.2, 0.5, this.z, 14, 0x2ec4b6);
-          this.bubble('加速带冲鸭！咻——！');
+          this.bubble('加速带冲鸭！加速 10 秒，咻——！');
         } else if (i.type === 'puddle') {
           sfx.splash();
           this.puff(this.x - 1.5, 0.3, this.z, 10, 0x9bdcf7);
@@ -1304,6 +1327,11 @@ export class Adventure {
           this.recentHits = this.recentHits.filter((t) => this.time - t < 12);
           this.recentHits.push(this.time);
           if (this.recentHits.length >= 2) this.gentle = true;
+          // 撞到障碍就停下来学一点：英语单词和数学题轮着出
+          if (!this.ask && !this.eventState.active && this.time - (this.lastBumpQuiz || -9) > 1.5) {
+            this.lastBumpQuiz = this.time;
+            this.startBumpQuiz(i.type);
+          }
         }
       }
 

@@ -12,11 +12,32 @@ export const FRUITS = {
 export const LEVEL_FRUIT = ['apple', 'banana', 'orange', 'grape', 'pear', 'peach', 'apple', 'banana'];
 
 export const ROBOT_WORDS = {
-  rock: { id: 'rock', word: 'Rock', zh: '石头', icon: '🪨', soundLine: 'en_word_rock', okLine: 'en_robot_rock_ok' },
-  wood: { id: 'wood', word: 'Wood', zh: '木头', icon: '🪵', soundLine: 'en_word_wood', okLine: 'en_robot_wood_ok' },
-  snow: { id: 'snow', word: 'Snow', zh: '雪堆', icon: '❄️', soundLine: 'en_word_snow', okLine: 'en_robot_snow_ok' },
-  water: { id: 'water', word: 'Water', zh: '水坑', icon: '💧', soundLine: 'en_word_water', okLine: 'en_robot_water_ok' },
+  rock: { id: 'rock', word: 'Rock', zh: '石头', icon: '🪨', soundLine: 'en_word_rock', okLine: 'en_robot_rock_ok', okText: '答对啦！Rock 就是石头！' },
+  wood: { id: 'wood', word: 'Wood', zh: '木头', icon: '🪵', soundLine: 'en_word_wood', okLine: 'en_robot_wood_ok', okText: '答对啦！Wood 就是木头！' },
+  snow: { id: 'snow', word: 'Snow', zh: '雪堆', icon: '❄️', soundLine: 'en_word_snow', okLine: 'en_robot_snow_ok', okText: '答对啦！Snow 就是雪！' },
+  water: { id: 'water', word: 'Water', zh: '水坑', icon: '💧', soundLine: 'en_word_water', okLine: 'en_robot_water_ok', okText: '答对啦！Water 就是水！' },
 };
+
+// 马路上的英语启蒙词：红绿灯、高速路、出口、隧道、警察，还有路上的各种障碍物
+const word = (id, en, zh, icon, soundLine, okLine, okText) => ({ id, word: en, zh, icon, soundLine, okLine, okText });
+export const ROAD_WORDS = {
+  redlight: word('redlight', 'Red light', '红灯', '🔴', 'en_word_red_light', 'en_gate_redlight_ok', 'Red light! 红灯停一停！'),
+  greenlight: word('greenlight', 'Green light', '绿灯', '🟢', 'en_word_green_light', 'en_gate_greenlight_ok', 'Green light! 绿灯亮，出发！'),
+  stop: word('stop', 'Stop', '停下来', '🛑', 'en_word_stop', 'en_word_stop_ok', 'Stop! 停下来！'),
+  go: word('go', 'Go', '出发', '🚗', 'en_word_go', 'en_word_go_ok', 'Go! 出发！'),
+  highway: word('highway', 'Highway', '高速公路', '🛣️', 'en_word_highway', 'en_gate_highway_ok', 'Highway! 高速公路到啦！'),
+  exit: word('exit', 'Exit', '出口', '🚪', 'en_word_exit', 'en_gate_exit_ok', 'Exit! 到出口啦！'),
+  tunnel: word('tunnel', 'Tunnel', '隧道', '🚇', 'en_word_tunnel', 'en_gate_tunnel_ok', 'Tunnel! 隧道到啦！'),
+  pay: word('pay', 'Pay', '付钱', '💰', 'en_word_pay', 'en_gate_pay_ok', 'Pay! 付钱啦！'),
+  police: word('police', 'Police', '警察', '👮', 'en_word_police', 'en_gate_police_ok', 'Police! 警察来啦！'),
+  doctor: word('doctor', 'Doctor', '医生', '👩‍⚕️', 'en_word_doctor', 'en_word_doctor_ok', 'Doctor! 医生！'),
+  driver: word('driver', 'Driver', '司机', '🧑‍✈️', 'en_word_driver', 'en_word_driver_ok', 'Driver! 司机！'),
+  sand: word('sand', 'Sand', '沙子', '🏖️', 'en_word_sand', 'en_word_sand_ok', 'Sand! 沙子！'),
+  hay: word('hay', 'Hay', '干草堆', '🌾', 'en_word_hay', 'en_word_hay_ok', 'Hay! 干草堆！'),
+  ice: word('ice', 'Ice', '冰', '🧊', 'en_word_ice', 'en_word_ice_ok', 'Ice! 滑滑的冰！'),
+};
+export const WORD_BANK = { ...ROBOT_WORDS, ...ROAD_WORDS };
+export const HAZARD_WORDS = ['rock', 'wood', 'snow', 'water', 'sand', 'hay', 'ice'];
 
 export function pickRobotQuiz(targetId) {
   const target = ROBOT_WORDS[targetId] || ROBOT_WORDS.rock;
@@ -31,6 +52,15 @@ export function pickRobotQuiz(targetId) {
   };
 }
 
+// 任意单词小考：target 是要找的词，pool 是干扰词范围（不给就从整个词库抽）
+export function pickWordQuiz(targetId, pool = [], ask = '') {
+  const target = WORD_BANK[targetId] || WORD_BANK.rock;
+  const ids = (pool && pool.length ? pool : Object.keys(WORD_BANK)).filter((k) => k !== target.id && WORD_BANK[k]);
+  const others = ids.slice().sort(() => Math.random() - 0.5).slice(0, 2).map((k) => WORD_BANK[k]);
+  const choices = [target, ...others].sort(() => Math.random() - 0.5);
+  return { target, choices, ask };
+}
+
 // 20 以内可视化加减法：level 1 = 10以内加法，level 2 = 10以内加减，level 3 = 20以内加减
 const MATH_ITEMS = [
   { icon: '🍎', name: '苹果' },
@@ -38,7 +68,7 @@ const MATH_ITEMS = [
   { icon: '🪨', name: '小石头' },
 ];
 
-export function makeMathQuiz(level = 1) {
+export function makeMathQuiz(level = 1, opts = {}) {
   const item = MATH_ITEMS[Math.floor(Math.random() * MATH_ITEMS.length)];
   const useSub = level >= 2 && Math.random() < 0.45;
   let a, b, ans, op;
@@ -73,10 +103,10 @@ export function makeMathQuiz(level = 1) {
     if (cand > 0 && cand <= 20) set.add(cand);
   }
   const choices = [...set].sort(() => Math.random() - 0.5);
-  const prompt = op === '+'
-    ? `补给站装货啦！${a} 个${item.name}，再加 ${b} 个，一共几个？`
-    : `补给站卸货啦！${a} 个${item.name}，拿走 ${b} 个，还剩几个？`;
-  return { a, b, op, ans, choices, item, prompt };
+  const prompt = opts.bump
+    ? (op === '+' ? `碰到障碍啦！先算一算：${a} 个${item.name}，再加 ${b} 个，一共几个？` : `碰到障碍啦！先算一算：${a} 个${item.name}，拿走 ${b} 个，还剩几个？`)
+    : (op === '+' ? `补给站装货啦！${a} 个${item.name}，再加 ${b} 个，一共几个？` : `补给站卸货啦！${a} 个${item.name}，拿走 ${b} 个，还剩几个？`);
+  return { a, b, op, ans, choices, item, prompt, bump: !!opts.bump };
 }
 
 export const EDU_LINES = {
@@ -111,4 +141,42 @@ export const EDU_LINES = {
   adv_math_no: '差一点点，指着小图标再数一数哦！',
   adv_unlock_ok: '哇！解锁新车啦！快开出去玩吧！',
   adv_unlock_need: '星星还差一点点，再去大冒险或赛跑攒星星吧！',
+  // 路标英语单词：先听英文，再听中文解释
+  en_word_sand: { text: 'Sand!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_hay: { text: 'Hay!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_ice: { text: 'Ice!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_red_light: { text: 'Red light!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_green_light: { text: 'Green light!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_stop: { text: 'Stop!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_go: { text: 'Go!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_highway: { text: 'Highway!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_exit: { text: 'Exit!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_tunnel: { text: 'Tunnel!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_pay: { text: 'Pay!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_police: { text: 'Police!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_doctor: { text: 'Doctor!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_driver: { text: 'Driver!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_sand_ok: '答对啦！Sand 就是沙子，看见沙堆要绕开哦！',
+  en_word_hay_ok: '答对啦！Hay 就是干草堆，绕开它别撞上！',
+  en_word_ice_ok: '答对啦！Ice 就是冰，冰上滑滑的要慢一点！',
+  en_word_stop_ok: '答对啦！Stop 就是停下来！',
+  en_word_go_ok: '答对啦！Go 就是出发！',
+  en_word_doctor_ok: '答对啦！Doctor 就是医生！',
+  en_word_driver_ok: '答对啦！Driver 就是司机！',
+  en_gate_redlight_ok: '答对啦！Red light 就是红灯，红灯停一停，等一等！',
+  en_gate_greenlight_ok: '答对啦！Green light 就是绿灯，绿灯亮，出发喽！',
+  en_gate_highway_ok: '答对啦！Highway 就是高速公路，拿好卡出发！',
+  en_gate_exit_ok: '答对啦！Exit 就是出口，卡要交回去哦！',
+  en_gate_pay_ok: '答对啦！Pay 就是付钱，杆子抬起来啦！',
+  en_gate_tunnel_ok: '答对啦！Tunnel 就是隧道，打开车灯慢慢开！',
+  en_gate_police_ok: '答对啦！Police 就是警察，警察叔叔来帮忙啦！',
+  adv_en_redlight_q: '红灯亮啦！红灯用英语怎么说？听一听，选一选！',
+  adv_en_greenlight_q: '绿灯亮啦！绿灯用英语怎么说？听一听，选一选！',
+  adv_en_highway_q: '要上高速公路啦！高速公路用英语怎么说？听一听，选一选！',
+  adv_en_exit_q: '要下高速公路啦！出口用英语怎么说？听一听，选一选！',
+  adv_en_pay_q: '杆子还没抬起来呢，付钱用英语怎么说？听一听，选一选！',
+  adv_en_tunnel_q: '前面是黑黑的山洞隧道！隧道用英语怎么说？听一听，选一选！',
+  adv_en_police_q: '前面撞车啦！警察用英语怎么说？听一听，选一选！',
+  en_bump_tell: '碰到障碍啦！先停下来，学一个英语单词再出发！',
+  adv_bump_math_tell: '碰到障碍啦！先算一道小题，答对了奖励一颗星！',
 };

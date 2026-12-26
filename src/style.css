@@ -347,8 +347,10 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 #garageSlider::-webkit-slider-runnable-track { height: 16px; background: var(--paper); border: 3px solid var(--ink); border-radius: 99px; }
 #garageSlider::-webkit-slider-thumb { -webkit-appearance: none; width: 110px; height: 26px; margin-top: -8px; background: var(--sun); border: 3px solid var(--ink); border-radius: 99px; }
 
-/* 20 辆车放不下时，选车面板自己滚动，标题不会被顶出屏幕 */
-#advPick { max-height: calc(100vh - 100px); overflow-y: auto; }
+/* 20 辆车放不下时，选车面板自己滚动；#advUI 整层是穿透点击的，这里必须自己接住手势才能滑动 */
+#advPick { max-height: calc(100vh - 24px); max-height: calc(100% - 24px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; }
+#advPick button, #advPick input { touch-action: manipulation; }
+#advCarGrid { align-content: start; }
 #pick { max-height: calc(100vh - 90px); overflow-y: auto; }
 
 /* 机器人选项：上面喇叭，下面答案 */
@@ -593,15 +595,16 @@ body.rescuing #head, body.rescuing #chips, body.rescuing .tools, body.rescuing .
 .frRow { display: flex; justify-content: center; }
 #taskPick .frBox { max-width: 860px; padding: 24px 30px 30px; }
 #taskPick h2 { margin-bottom: 18px; font-size: 40px; letter-spacing: .08em; }
-.taskRow { display: flex; justify-content: center; gap: 20px; }
-.taskCard { position: relative; flex: 1 1 0; min-width: 0; max-width: 240px; aspect-ratio: 1 / 1.04; padding: 0; border: 5px solid var(--ink); border-radius: 28px; overflow: hidden; background: #fff; box-shadow: 0 7px 0 var(--ink); }
+/* 卡片高度写死不依赖 aspect-ratio：旧版安卓 WebView 不支持时也不会塌成一条黑线 */
+.taskRow { display: flex; justify-content: center; gap: 20px; align-items: stretch; }
+.taskCard { position: relative; flex: 1 1 0; min-width: 0; max-width: 250px; height: 250px; height: clamp(150px, 31vh, 250px); padding: 0; border: 5px solid var(--ink); border-radius: 28px; overflow: hidden; background: #fff; box-shadow: 0 7px 0 var(--ink); }
 .taskCard:active { transform: translateY(4px); box-shadow: 0 3px 0 var(--ink); }
 .taskArt { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 .taskName { position: absolute; left: 0; right: 0; bottom: 4%; text-align: center; font-size: clamp(24px, 3.2vw, 38px); font-weight: 900; line-height: 1.1; color: var(--ink); letter-spacing: .06em; pointer-events: none; }
 .taskNo { position: absolute; top: 2%; right: 3%; width: 24%; height: auto; pointer-events: none; }
 @media (max-width: 820px) {
   .taskRow { gap: 10px; }
-  .taskCard { border-width: 4px; border-radius: 22px; }
+  .taskCard { height: 190px; height: clamp(130px, 30vh, 200px); border-width: 4px; border-radius: 22px; }
   .taskName { font-size: clamp(19px, 3.6vw, 26px); }
 }
 #taskClose { position: absolute; top: 14px; right: 14px; width: 64px; height: 64px; padding: 0; border-radius: 50%; font-size: 34px; line-height: 1; }
@@ -677,7 +680,7 @@ body.fruiting { overscroll-behavior: none; -webkit-touch-callout: none; touch-ac
   #fruitCare button { min-height: 48px; font-size: 18px; }
 }
 @media (max-width: 560px) { #fruitGrid { grid-template-columns: repeat(3, 1fr); } }
-@media (max-height: 560px) { .frBox { max-width: 560px; } #taskPick .frBox { padding: 10px 16px 14px; } #taskPick h2 { margin-bottom: 8px; font-size: 26px; } .taskCard { border-width: 4px; border-radius: 20px; } .taskName { font-size: 21px; } #taskClose { top: 6px; right: 8px; width: 44px; height: 44px; font-size: 24px; } }
+@media (max-height: 560px) { .frBox { max-width: 560px; } #taskPick .frBox { padding: 10px 16px 14px; } #taskPick h2 { margin-bottom: 8px; font-size: 26px; } .taskCard { height: 140px; border-width: 4px; border-radius: 20px; } .taskName { font-size: 21px; } #taskClose { top: 6px; right: 8px; width: 44px; height: 44px; font-size: 24px; } }
 
 /* 车车工厂：支线任务样式（和天气大冒险一致：顶部条 + 右上角叉，操作收到底部一条） */
 #factoryUI { display: none; }

@@ -157,14 +157,21 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        // 息屏或切到后台：让网页把背景音乐、配音和音效都停下来，再暂停 WebView
+        if (webView != null) {
+            webView.evaluateJavascript("window.__appPause && window.__appPause()", null);
+            webView.onPause();
+        }
         super.onPause();
-        webView.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.evaluateJavascript("window.__appResume && window.__appResume()", null);
+        }
     }
 
     @Override

@@ -404,14 +404,42 @@ export function exportBackupCode() {
   return 'QIA1-' + btoa(bin);
 }
 
+// 备份码在设备/输入法之间复制时，常会带进换行、空格、零宽字符，有的还会把 "+" 变成空格。
+// 这里把常见的“脏粘贴”都试一遍再解码，别让好好的存档被误判成格式不对
+function readBackup(raw) {
+  let s = String(raw || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+  const i = s.indexOf('QIA1-');
+  if (i >= 0) s = s.slice(i + 5);
+  const j = s.indexOf('QIA1-');
+  if (j >= 0) s = s.slice(0, j); // 不小心粘贴了两遍，只取第一段
+  const flat = s.replace(/[\r\n\t]+/g, '');
+  const fix = (t) => {
+    t = t.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/=]/g, '');
+    t = t.replace(/=+$/, '');
+    while (t.length % 4) t += '=';
+    return t;
+  };
+  const tries = [
+    fix(flat.replace(/[\s\u00A0\u3000]/g, '')), // 普通换行、缩进或全角空格
+    fix(flat.replace(/[\s\u00A0\u3000]/g, '+')), // 空格其实是被改写掉的 +
+  ];
+  for (const clean of tries) {
+    if (!clean) continue;
+    try {
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      const d = JSON.parse(new TextDecoder().decode(bytes));
+      if (d && typeof d === 'object' && !Array.isArray(d)) return d;
+    } catch { /* 换下一种清洗方式再试 */ }
+  }
+  return null;
+}
+
 export function importBackupCode(code) {
   try {
-    const clean = String(code || '').trim().replace(/^QIA1-/, '');
-    const bin = atob(clean);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const d = JSON.parse(new TextDecoder().decode(bytes));
-    if (!d || typeof d !== 'object') return false;
+    const d = readBackup(code);
+    if (!d) return false;
     localStorage.setItem(SAVE_KEY, JSON.stringify(d));
     Object.assign(account, load());
     persistAccount();

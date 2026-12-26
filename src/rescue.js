@@ -27,11 +27,12 @@ const carNo = (id) => VEHICLES.findIndex((v) => v.id === id);
 const ownsCar = (id) => carPrice(id) > 0 && account.unlockedCars.includes(id);
 
 // 固定的界面骨架，没有任何外来内容
+const PHONE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>';
 const HTML = `
 <div id="rescueUI" hidden>
   <div class="rTop"><span class="rStars"></span><button class="rMute advMini" type="button" aria-label="静音">🔊</button><button class="rExit advMini" type="button" aria-label="退出">×</button></div>
   <div class="rText"></div>
-  <button class="rPhone" type="button" aria-label="接电话" hidden><i>📞</i></button>
+  <button class="rPhone" type="button" aria-label="接电话" hidden><i>${PHONE_ICON}</i></button>
   <div class="rCall" hidden><img class="rPic" alt=""><img class="rWho" alt=""></div>
   <div class="rPick" hidden></div>
   <div class="rCount" hidden></div>

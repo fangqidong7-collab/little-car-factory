@@ -7,7 +7,7 @@ import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountC
 import { brokenParts, canDrive, dropMissing, recordTrip } from './fleet.js';
 import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
-import { say, hush, talk, sfx } from './audio.js';
+import { say, hush, talk, sfx, pauseSound, resumeSound } from './audio.js';
 import { bindMute, applyMute } from './mute.js';
 import { BuildGame } from './games.js';
 import { Race } from './race.js';
@@ -811,11 +811,32 @@ syncSlider();
 if ($('#bankBackup')) {
   $('#bankBackup').onclick = () => { $('#backupCode').value = exportBackupCode(); $('#backupMsg').textContent = ''; $('#backupBox').hidden = false; };
   $('#backupClose').onclick = () => { $('#backupBox').hidden = true; };
-  $('#backupCopy').onclick = () => { $('#backupCode').select(); try { document.execCommand('copy'); } catch {} $('#backupMsg').textContent = '已复制备份码！'; };
+  $('#backupCopy').onclick = async () => {
+    const el = $('#backupCode');
+    const text = el.value;
+    let ok = false;
+    // 优先用系统剪贴板接口；旧内核不支持或被拒时，再退回选中 + 复制命令
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; }
+    } catch {}
+    if (!ok) {
+      try {
+        el.focus();
+        el.setSelectionRange(0, el.value.length);
+        ok = document.execCommand('copy');
+      } catch { ok = false; }
+    }
+    $('#backupMsg').textContent = ok
+      ? `已复制备份码（共 ${text.length} 个字符），到另一台设备整段粘贴就能恢复！`
+      : '没有复制上，请长按上面的框，全选后点“复制”。';
+  };
   $('#backupImport').onclick = () => {
     const ok = importBackupCode($('#backupCode').value);
-    $('#backupMsg').textContent = ok ? '恢复成功！星星和车辆都回来啦！' : '备份码格式不对，请检查是否复制完整。';
-    if (ok) syncBank();
+    if (ok) {
+      $('#backupCode').value = exportBackupCode(); // 清掉粘贴时带进来的换行/脏字符，之后再复制也是干净的备份码
+      syncBank();
+    }
+    $('#backupMsg').textContent = ok ? '恢复成功！星星和车辆都回来啦！' : '备份码格式不对或没复制完整，请回旧设备重新点“复制备份码”，整段粘贴后再试。';
   };
   // 试车模式要先答一道乘法题，孩子不会误开
   let answer = 0;
@@ -862,6 +883,13 @@ let photoNext = 0;
   ensurePhoto(photoNext++);
   setTimeout(photoStep, 0);
 })();
+
+// 息屏或切到后台时停掉声音（网页可见性变化和安卓壳的 onPause 都会走到这里）
+const onVisibility = () => { if (document.hidden) pauseSound(); else resumeSound(); };
+document.addEventListener('visibilitychange', onVisibility);
+window.addEventListener('pagehide', pauseSound);
+window.__appPause = pauseSound;
+window.__appResume = resumeSound;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {

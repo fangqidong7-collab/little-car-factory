@@ -332,7 +332,7 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 #unlockGrid button.owned { background: #d9f0e4; }
 #unlockGrid button.can { background: #ffe46b; }
 #unlockGrid img { width: 96px; height: auto; pointer-events: none; }
-#backupCode { width: 100%; font-size: 14px; padding: 10px; border: 3px solid var(--ink); border-radius: 14px; box-sizing: border-box; }
+#backupCode { width: 100%; font-size: 14px; padding: 10px; border: 3px solid var(--ink); border-radius: 14px; box-sizing: border-box; user-select: text; -webkit-user-select: text; }
 .no-flex-gap #bankBar > * + * { margin-left: 8px; }
 .no-flex-gap #advRobotCards > *, .no-flex-gap #advMathCards > *, .no-flex-gap #unlockGrid > * { margin: 6px; }
 .no-flex-gap #advMathDots > * + * { margin-left: 4px; }
@@ -532,7 +532,9 @@ body.fixing #head, body.fixing #chips, body.fixing .tools, body.fixing .garage, 
   #fixStars { margin-left: 0; }
 }
 /* 小镇地图上的电话：平时安静待着，有人来电就摇一摇 */
-#sitePhone { position: absolute; left: 22px; bottom: 20px; width: 104px; height: 104px; padding: 0; border-radius: 50%; border-width: 5px; font-size: 54px; line-height: 1; background: var(--paper); box-shadow: 0 7px 0 var(--ink); }
+/* 电话图标用内联 SVG，不依赖平板/手机系统字体里有没有 emoji */
+#sitePhone { position: absolute; left: 22px; bottom: 20px; width: 104px; height: 104px; padding: 0; border-radius: 50%; border-width: 5px; font-size: 54px; line-height: 1; background: var(--paper); box-shadow: 0 7px 0 var(--ink); display: flex; align-items: center; justify-content: center; }
+#sitePhone svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 #sitePhone[hidden] { display: none; }
 #sitePhone.ringing { background: #52d681; animation: rRing 1.9s infinite; }
 @media (max-width: 960px) { #sitePhone { bottom: 98px; width: 88px; height: 88px; font-size: 44px; } }
@@ -545,8 +547,9 @@ body.rescuing #head, body.rescuing #chips, body.rescuing .tools, body.rescuing .
 .rTop button { margin-left: 8px; }
 .rStars { padding: 8px 16px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; font-size: 22px; font-weight: 900; }
 .rText { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 46vw; padding: 9px 22px; background: var(--paper); border: 4px solid var(--ink); border-radius: 28px; box-shadow: 0 5px 0 var(--ink); font-size: 24px; font-weight: 900; text-align: center; }
-.rPhone { position: absolute; left: 50%; top: 54%; width: 220px; height: 220px; margin: -110px 0 0 -110px; border-radius: 50%; border-width: 7px; background: #52d681; box-shadow: 0 10px 0 var(--ink); animation: rRing 1.9s infinite; }
+.rPhone { position: absolute; left: 50%; top: 54%; width: 220px; height: 220px; margin: -110px 0 0 -110px; border-radius: 50%; border-width: 7px; background: #52d681; box-shadow: 0 10px 0 var(--ink); animation: rRing 1.9s infinite; display: flex; align-items: center; justify-content: center; }
 .rPhone i { display: block; font-style: normal; font-size: 116px; line-height: 1; }
+.rPhone svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 @keyframes rRing { 0%, 60%, 100% { transform: rotate(0); } 6%, 18%, 30%, 42% { transform: rotate(-9deg) scale(1.05); } 12%, 24%, 36%, 48% { transform: rotate(9deg) scale(1.05); } }
 .rCall { position: absolute; left: 50%; top: 88px; transform: translateX(-50%); width: 560px; max-width: 86vw; }
 .rCall.small { width: 400px; }

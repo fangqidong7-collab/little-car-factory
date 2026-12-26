@@ -1,7 +1,9 @@
 // 配音（提前录好的 mp3）+ 现场合成的小音效
 let voice = null;
+let voiceThen = null;
 let ctx = null;
 let muted = false;
+let hiddenPause = false; // 息屏/切到后台时暂不发声，亮屏回来再接上
 export const talk = { who: null, on: false };
 
 export function setMuted(v) {
@@ -12,12 +14,19 @@ export const isMuted = () => muted;
 
 export function say(id, { who = null, then = null } = {}) {
   if (voice) { voice.onended = null; voice.pause(); }
-  if (muted) { talk.on = false; then?.(); return; }
+  if (muted || hiddenPause) { talk.on = false; then?.(); return; }
   const a = new Audio(`audio/${id}.mp3`);
   voice = a;
-  const stop = () => { if (voice === a) talk.on = false; };
+  voiceThen = then;
+  const stop = () => { if (voice === a) { talk.on = false; voiceThen = null; } };
   a.onplaying = () => { if (voice === a) { talk.on = true; talk.who = who; } };
-  a.onended = () => { stop(); if (voice === a) then?.(); };
+  a.onended = () => {
+    if (voice === a) {
+      const fn = voiceThen;
+      stop();
+      fn?.();
+    }
+  };
   a.onerror = stop;
   talk.on = false;
   a.play().catch(stop); // 浏览器要求先点一下页面才允许出声
@@ -26,10 +35,11 @@ export function say(id, { who = null, then = null } = {}) {
 export function hush() {
   if (voice) { voice.onended = null; voice.pause(); }
   talk.on = false;
+  voiceThen = null;
 }
 
 function tone(freq, to, dur, { type = 'sine', vol = 0.2, delay = 0 } = {}) {
-  if (muted) return;
+  if (muted || hiddenPause) return;
   ctx ||= new AudioContext();
   if (ctx.state === 'suspended') ctx.resume();
   const t = ctx.currentTime + delay;
@@ -105,3 +115,27 @@ export const bgm = {
     if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
   },
 };
+
+// 息屏或切到后台：停掉背景音乐、正在说的配音和音效，记住背景音乐原来在不在放
+let bgmWasOn = false;
+export function pauseSound() {
+  if (hiddenPause) return;
+  hiddenPause = true;
+  bgmWasOn = !!bgmTimer;
+  bgm.stop();
+  // 正在说的那句被停下来时，把它“说完之后”的流程接着走，免得卡在半路
+  const fn = voiceThen;
+  voiceThen = null;
+  hush();
+  fn?.();
+  if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+}
+
+// 亮屏或切回前台：把刚才停掉的背景音乐接上
+export function resumeSound() {
+  if (!hiddenPause) return;
+  hiddenPause = false;
+  if (muted) return;
+  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (bgmWasOn) { bgmWasOn = false; bgm.start(); }
+}

@@ -1,4 +1,4 @@
-// 局部自检：只验「城市=任务类型 + 限车 + 记住上次城市 + 修车入口」，不跑整局游戏
+// 局部自检：只验「城市=任务类型 + 所有车都能出任意城市 + 拿手车推荐奖励 + 记住上次城市 + 修车入口」，不跑整局游戏
 import { chromium } from 'playwright-core';
 import path from 'node:path'; import os from 'node:os';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -16,7 +16,7 @@ const save = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{
 const click = (s) => page.evaluate((q) => { const e = document.querySelector(q); if (!e) return false; e.click(); return true; }, s);
 const gotoAdv = async () => { await click('#siteTask'); await wait(300); await click('#taskAdv'); await wait(900); };
 
-// 期望：8 个城市各一类任务，cars=null 的最后一关所有车都能去
+// 期望：8 个城市各一类任务；所有车都能去，数组是「拿手」推荐车，null 表示没有特别推荐
 const EXPECT = [
   ['typhoon', '接大家回家', ['校车', '双层巴士', '小轿车']],
   ['rainstorm', '送树苗', ['自卸车', '大件运输车', '超多轮平板车']],
@@ -49,20 +49,44 @@ for (let i = 0; i < 8; i++) {
   await wait(180);
   const got = await page.evaluate(() => ({
     cars: [...document.querySelectorAll('#advCarGrid button')].map((b) => b.querySelector('span').textContent),
+    fit: [...document.querySelectorAll('#advCarGrid button.fit')].map((b) => b.querySelector('span').textContent),
     bar: document.querySelector('#advRouteBar').textContent.trim(),
     hint: document.querySelector('#advCarHint').textContent.trim(),
     picked: document.querySelector('#advLevels .advLv.on')?.dataset.id,
   }));
-  const wantN = want === null ? total : want.length;
-  const good = got.picked === id && got.cars.length === wantN && got.bar.includes(name) &&
-    (want === null ? got.hint.includes('所有车车') : got.hint.includes('能出车')) &&
-    (want === null || want.every((w) => got.cars.some((c) => c.includes(w.slice(0, 2)))));
+  const wantFit = want === null ? [] : want;
+  const good = got.picked === id && got.cars.length === total && got.bar.includes(name) &&
+    got.hint.includes('所有车车') && got.fit.length === wantFit.length &&
+    wantFit.every((w) => got.fit.some((f) => f.includes(w.slice(0, 2))));
   if (!good) allOk = false;
-  console.log(`  ${id} ${name}: ${got.cars.length}/${wantN} 辆 ${good ? 'OK' : 'FAIL'} ${got.cars.join('、')}`);
+  console.log(`  ${id} ${name}: ${got.cars.length}/${total} 辆，拿手 ${got.fit.length}/${wantFit.length} ${good ? 'OK' : 'FAIL'}`);
 }
-ok('8 关限车与任务说明全部正确', allOk);
+ok('8 关所有车辆都能出 + 拿手推荐正确', allOk);
+
+// 拿手车完成 +1 星，非拿手车不加
+const pickCarAndFinish = async (selector) => {
+  await page.evaluate(() => [...document.querySelectorAll('#advLevels .advLv')].find((b) => b.dataset.id === 'typhoon').click());
+  await wait(200);
+  await page.evaluate((q) => { const b = [...document.querySelectorAll('#advCarGrid button')].find((x) => x.matches(q) || x.classList.contains(q)); if (b) b.click(); }, selector);
+  await wait(1000);
+  return page.evaluate(() => {
+    const a = window.__t.adventure, acc = window.__t.account;
+    const before = acc.totalStars;
+    a.stars = 6;
+    if (!a.traffic) a.traffic = { hide() {} }; // 还没开跑就结算，跳过路上的车流与路牌
+    a.landmarks ||= [];
+    a.finishRoad();
+    return { before, after: acc.totalStars, hidden: document.querySelector('#advDoneBonus').hidden, text: document.querySelector('#advDoneBonus').textContent };
+  });
+};
+const fitRun = await pickCarAndFinish('fit');
+ok('拿手车完成额外 +1 星', fitRun.after - fitRun.before === 7 && !fitRun.hidden && fitRun.text.includes('+1'), JSON.stringify(fitRun));
+await page.reload(); await wait(1200); await click('#start'); await wait(800); await gotoAdv();
+const plainRun = await pickCarAndFinish('button:not(.fit)');
+ok('非拿手车完成不加星且无奖励提示', plainRun.after - plainRun.before === 6 && plainRun.hidden, JSON.stringify(plainRun));
 
 // 记住上次城市：选南岭 → 退出 → 再进，不应回到广州
+await page.reload(); await wait(1200); await click('#start'); await wait(800); await gotoAdv();
 await page.evaluate(() => [...document.querySelectorAll('#advLevels .advLv')].find((b) => b.dataset.id === 'rainstorm').click());
 await wait(180);
 ok('lastCity 已存档', (await save()).lastCity === 1, String((await save()).lastCity));

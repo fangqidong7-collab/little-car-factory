@@ -17,6 +17,7 @@ import { Site } from './site.js';
 import { Rescue } from './rescue.js';
 import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
+import { snapshot } from './snap.js';
 
 const $ = (s) => document.querySelector(s);
 const now = () => performance.now() / 1000;
@@ -24,7 +25,7 @@ const ease = (x) => 1 - (1 - x) ** 3;
 
 /* ---------------- 场景 ---------------- */
 const canvas = $('#scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 200);
@@ -497,15 +498,7 @@ function partIcon(rig, id) {
   const cam = new THREE.PerspectiveCamera(30, 1.5, 0.05, 200);
   cam.position.copy(ball.center).addScaledVector(new THREE.Vector3(1, 0.5, 1).normalize(), ball.radius * 3.9);
   cam.lookAt(ball.center);
-  const size = renderer.getSize(new THREE.Vector2());
-  const ratio = renderer.getPixelRatio();
-  renderer.setPixelRatio(1);
-  renderer.setSize(240, 160, false);
-  renderer.render(sc, cam);
-  const url = canvas.toDataURL('image/png');
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(size.x, size.y, false);
-  return url;
+  return snapshot(renderer, sc, cam, 240, 160);
 }
 
 $('.tools').onclick = (e) => {
@@ -723,6 +716,13 @@ photoSun.position.set(5, 22, 9);
 photoScene.add(photoSun);
 function photo(i) {
   const rig = rigOf(i, false);
+  // 这辆车可能正被小镇车流开着跑（或在大冒险里），拍小照前先摆正，拍完把位置/朝向/大小原样还回去
+  const home = rig.root.position.clone(), quat = rig.root.quaternion.clone(), scale = rig.root.scale.clone();
+  const parent = rig.root.parent, vis = rig.root.visible;
+  rig.root.position.set(0, 0, 0);
+  rig.root.quaternion.identity();
+  rig.root.scale.setScalar(1);
+  rig.root.visible = true;
   photoScene.add(rig.root);
   rig.face?.update({ mood: 'cool' });
   const c = rig.boxClosed.getCenter(new THREE.Vector3());
@@ -730,9 +730,13 @@ function photo(i) {
   const cam = new THREE.PerspectiveCamera(30, 1.5, 0.5, 200);
   cam.position.copy(c).addScaledVector(new THREE.Vector3(1, 0.3, 0.95).normalize(), Math.max(s.x * 1.5, s.y * 2.4) + 3);
   cam.lookAt(c);
-  renderer.render(photoScene, cam);
-  const url = canvas.toDataURL('image/png');
+  const url = snapshot(renderer, photoScene, cam, 300, 200);
   photoScene.remove(rig.root);
+  if (parent) parent.add(rig.root);
+  rig.root.position.copy(home);
+  rig.root.quaternion.copy(quat);
+  rig.root.scale.copy(scale);
+  rig.root.visible = vis;
   return url;
 }
 function ensurePhoto(i) {
@@ -861,5 +865,5 @@ let photoNext = 0;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene };
+  window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene };
 }

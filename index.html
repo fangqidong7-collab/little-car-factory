@@ -132,6 +132,7 @@
       <div id="advDoneBadge"></div>
       <h2 id="advDoneTitle"></h2>
       <div id="advDoneStars"></div>
+      <div id="advDoneBonus" hidden></div>
       <p id="advDoneTip"></p>
       <p id="advDoneCare" hidden></p>
       <div class="row">
@@ -181,6 +182,11 @@
     <div id="siteZoomBar" hidden>
       <button id="siteZoomIn" type="button" aria-label="放大">＋</button>
       <button id="siteZoomOut" type="button" aria-label="缩小">－</button>
+      <div class="rotRow">
+        <button id="siteRotL" type="button" aria-label="向左转小镇">↶</button>
+        <button id="siteRotR" type="button" aria-label="向右转小镇">↷</button>
+        <button id="siteRot0" type="button" aria-label="回正视角">正</button>
+      </div>
     </div>
     <div id="siteRoadBox" hidden>
       <button id="siteRoadNo" type="button" class="advMini" aria-label="先不修">×</button>
@@ -197,13 +203,14 @@
     <div id="siteChoose" hidden>
       <div class="dressHead">
         <h2>盖什么房子？</h2>
-        <button id="siteChooseNo" class="advMini" type="button" aria-label="关闭">×</button>
+        <button id="siteChooseNo" class="advMini" type="button" aria-label="取消">×</button>
       </div>
       <div class="dressTabs">
         <button id="siteTabHome" type="button" class="on">🏠 住宅</button>
         <button id="siteTabCivic" type="button">🏢 小镇设施 <span id="siteCivicLock"></span></button>
       </div>
       <div id="siteChooseGrid" class="dressGrid"></div>
+      <button id="siteChooseCancel" class="dressCancel" type="button">先不盖，回小镇</button>
     </div>
     <div id="siteDress" hidden>
       <div class="dressHead">
@@ -213,7 +220,9 @@
       <div class="dressRow"><b>屋顶</b><div id="siteDressRoof" class="dressOpts"></div></div>
       <div class="dressRow"><b>外墙</b><div id="siteDressWall" class="dressOpts"></div></div>
       <div class="dressRow"><b>装饰</b><div id="siteDressDecor" class="dressOpts"></div></div>
+      <div class="dressRow"><b>朝向</b><div class="dressOpts"><button id="siteDressTurn" type="button">🔄 转个方向（免费）</button></div></div>
       <p id="siteDressTip">换一次颜色或加一件装饰，花 1 颗星 ⭐</p>
+      <button id="siteDressDone" class="dressCancel" type="button">好啦，回小镇</button>
     </div>
     <div id="siteLock" hidden>
       <img id="siteLockPic" alt="">

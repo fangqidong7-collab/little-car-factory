@@ -22,3 +22,6 @@ tools/ui-shots
 .workbuddy/
 tools/boot-shots
 tools/buildings-*.png
+tools/cancel-*.png
+tools/town-life-*.png
+*.miora

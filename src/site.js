@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { setStorybookStyle, canvasTex } from './kit.js';
-import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, NEW_HOUSE_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround } from './account.js';
+import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround } from './account.js';
 import { canDrive, brokenParts } from './fleet.js';
 import { say, hush, sfx, bgm, talk, isMuted } from './audio.js';
 import { storyCard, faceCamera } from './road.js';
-import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
+import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, yardPath, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
+import { snapshot } from './snap.js';
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -79,6 +80,9 @@ export class Site {
     this.pz = this.pzTo = 0;
     this.zoom = 1;
     this.zoomTo = 1;
+    this.yaw = this.yawTo = 0; // 小镇视角绕注视点旋转的角度
+    this.pointers = new Map(); // 双指扭转旋转 / 捏合缩放
+    this.pinch = null;
     this.moving = false;
     this.turn = Math.floor(Math.random() * VEHICLES.length); // 轮到哪辆车上路
     this.traffic = [];
@@ -99,20 +103,32 @@ export class Site {
   bind() {
     const at = (e) => [e.clientX, e.clientY];
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (this.active && this.phase === 'map') { this.mapDown(e.pointerId, ...at(e)); return; }
+      if (this.active && this.phase === 'map') {
+        this.pointers.set(e.pointerId, at(e));
+        if (this.pointers.size >= 2) { this.finger = null; this.pinch = this.pinchStart(); }
+        else this.mapDown(e.pointerId, ...at(e));
+        return;
+      }
       if (!this.active || this.phase !== 'play') return;
       this.finger = e.pointerId;
       this.touch();
       this.step.down?.(...at(e));
     });
     window.addEventListener('pointermove', (e) => {
-      if (this.active && this.phase === 'map' && this.finger === e.pointerId) { this.mapMove(...at(e)); return; }
+      if (this.active && this.phase === 'map') {
+        if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, at(e));
+        if (this.pointers.size >= 2 && this.pinch) { this.mapPinch(); return; }
+        if (this.finger === e.pointerId) this.mapMove(...at(e));
+        return;
+      }
       if (!this.active || this.finger !== e.pointerId || this.phase !== 'play') return;
       this.touch();
       this.step.move?.(...at(e));
     });
     const up = (e) => {
       if (!this.active) return;
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
       this.holding = false;
       $('#siteHold').classList.remove('on');
       if (this.finger !== e.pointerId) return;
@@ -140,6 +156,9 @@ export class Site {
     $('#siteRoad').onclick = () => { sfx.pop(); this.beginAdd('road'); };
     $('#siteZoomIn').onclick = () => { this.zoomTo = clamp(this.zoomTo * 0.8, ZOOM_MIN, ZOOM_MAX); this.touch(); sfx.click(); };
     $('#siteZoomOut').onclick = () => { this.zoomTo = clamp(this.zoomTo * 1.25, ZOOM_MIN, ZOOM_MAX); this.touch(); sfx.click(); };
+    $('#siteRotL').onclick = () => { this.yawTo += Math.PI / 4; this.touch(); sfx.click(); };
+    $('#siteRotR').onclick = () => { this.yawTo -= Math.PI / 4; this.touch(); sfx.click(); };
+    $('#siteRot0').onclick = () => { this.yawTo = 0; this.touch(); sfx.click(); };
     $('#siteMove').onclick = () => {
       const on = !this.moving;
       if (on) this.setMode(null);
@@ -148,11 +167,24 @@ export class Site {
       if (on) this.say('site_move', '按住房子，拖到你喜欢的地方！', null);
       else this.say('site_map2', '点一块空地，盖一座房子！', null);
     };
-    // 选房分组与装扮面板
-    $('#siteChooseNo').onclick = () => { $('#siteChoose').hidden = true; sfx.pop(); this.touch(); };
+    // 选房分组与装扮面板：随时可取消，不必非得盖/装扮
+    $('#siteChooseNo').onclick = () => this.closeChoose();
+    $('#siteChooseCancel').onclick = () => this.closeChoose();
     $('#siteTabHome').onclick = () => { this.chooseTab = 'home'; sfx.click(); this.renderChoose(); };
     $('#siteTabCivic').onclick = () => { this.chooseTab = 'civic'; sfx.click(); this.renderChoose(); };
-    $('#siteDressNo').onclick = () => { $('#siteDress').hidden = true; this.dressCell = null; sfx.pop(); this.touch(); };
+    $('#siteDressNo').onclick = () => this.closeDress();
+    $('#siteDressDone').onclick = () => this.closeDress();
+    $('#siteDressTurn').onclick = () => {
+      const h = this.dressCell && houseAt(this.dressCell.gx, this.dressCell.gz);
+      if (h) this.dress({ r: (houseFacing(h) + 1) % 4 });
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !this.active) return;
+      if (!$('#siteChoose').hidden) this.closeChoose();
+      else if (!$('#siteDress').hidden) this.closeDress();
+      else if (!$('#siteRoadBox').hidden) { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); }
+      else if (this.mode) { this.setMode(null); sfx.pop(); }
+    });
     // 修路确认：工程车接力 / 直接修好，星星一样按 1 颗星 = 5 米扣
     $('#siteRoadNo').onclick = () => { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); this.touch(); };
     $('#siteRoadWork').onclick = () => this.confirmRoad(false);
@@ -473,23 +505,30 @@ export class Site {
       const h = houseAt(gx, gz);
       if (h) {
         rec.h = h;
+        const yaw = houseFacing(h) * Math.PI / 2;
+        const yard = new THREE.Group(); // 房子和门前小径一起朝马路
+        yard.rotation.y = yaw;
         const m = fullHouse(h.t, h.c, h.w, h.d);
         m.position.set(-0.9, 0, -0.7);
         m.userData.home = m.position.clone();
         rec.house = m;
-        g.add(m);
+        rec.yard = yard;
+        rec.yaw = yaw;
+        yard.add(yardPath(), m);
+        g.add(yard);
         rec.pets = residents(h.t).slice(0, 2);
         rec.pets.forEach((pet, k) => {
           pet.scale.setScalar(0.78);
-          const homeX = x + 2.7 + k * 1.15, homeZ = z + 2.5 + k * 0.5;
-          pet.position.set(homeX, 0, homeZ);
+          const homeLx = -1.85 + k * 1.4, homeLz = 2.8 + k * 0.35;
+          const home = this.yardWorld(gx, gz, yaw, homeLx, homeLz);
+          pet.position.set(home.x, 0, home.z);
           pet.userData.walk = {
-            st: 'home', wait: 1.5 + (hash2(gx + k, gz) % 6),
-            homeX, homeZ, x: homeX, z: homeZ, tx: homeX, tz: homeZ,
-            gx, gz, dx: 0, dz: 0, steps: 0, speed: 1.5 + (k % 2) * 0.35,
-            off: k ? 1.5 : -1.5, stride: (hash2(gx, gz + k) % 100) / 16, hop: 0,
+            st: 'home', wait: 2 + (hash2(gx + k, gz) % 6),
+            gx, gz, yaw, homeLx, homeLz, lx: homeLx, lz: homeLz,
+            tx: homeLx, tz: homeLz, steps: 0, speed: 0.75 + (k % 2) * 0.25,
+            face: 1, stride: (hash2(gx, gz + k) % 100) / 16, hop: 0,
           };
-          this.map.add(pet); // 居民要走出房子格子，直接挂在地图上
+          this.map.add(pet); // 居民在自家院子里活动，挂在地图上按小径坐标定位
         });
         rec.cards = rec.pets;
         this.billboards.push(...rec.pets);
@@ -600,25 +639,20 @@ export class Site {
     }
   }
 
-  /* 居民：先从家门口走到马路上遛一圈，再慢悠悠走回家 */
+  /* 居民：只在自家门前的石子小径散步，横着溜达再回家，绝不踏上机动车道 */
+  yardWorld(gx, gz, yaw, lx, lz) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    return { x: gx * CELL + lx * c + lz * s, z: gz * CELL - lx * s + lz * c };
+  }
   toward(w, tx, tz, dt) {
-    const dx = tx - w.x, dz = tz - w.z, d = Math.hypot(dx, dz);
-    if (d < 0.25) { w.x = tx; w.z = tz; return true; }
+    const dx = tx - w.lx, dz = tz - w.lz, d = Math.hypot(dx, dz);
+    if (d < 0.12) { w.lx = tx; w.lz = tz; return true; }
     const s = Math.min(d, w.speed * dt);
-    w.x += dx / d * s; w.z += dz / d * s;
+    w.lx += dx / d * s; w.lz += dz / d * s;
     return false;
   }
-  nearRoad(gx, gz, maxR = 3) {
-    for (let r = 1; r <= maxR; r++) {
-      const found = [];
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) === r && isRoad(gx + dx, gz + dz)) found.push({ gx: gx + dx, gz: gz + dz });
-      }
-      if (found.length) return mix(found)[0];
-    }
-    return null;
-  }
   walkResidents(dt) {
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
     for (const b of this.blocks.values()) {
       if (!b.pets) continue;
       for (const m of b.pets) {
@@ -626,36 +660,37 @@ export class Site {
         if (!w) continue;
         w.hop = Math.max(0, (w.hop || 0) - dt * 0.7);
         if (this.thanks > 0) w.hop = Math.max(w.hop, 0.3);
+        let movedX = 0, movedZ = 0;
         if (w.st === 'home') {
           w.wait -= dt;
           if (w.wait <= 0) {
-            const road = this.nearRoad(b.gx, b.gz);
-            if (road) {
-              w.st = 'toRoad';
-              w.gx = road.gx; w.gz = road.gz;
-              w.tx = road.gx * CELL + w.off; w.tz = road.gz * CELL + w.off * 0.6;
-            } else w.wait = 3 + Math.random() * 4;
+            w.st = 'stroll';
+            w.steps = 1 + Math.floor(Math.random() * 3);
+            // 以门前横向溜达为主，纵向只小幅挪动，避免画片看起来倒着走
+            w.tx = -2.3 + Math.random() * 2.8;
+            w.tz = 2.4 + Math.random() * 1.2;
           }
-        } else if (w.st === 'toRoad') {
+        } else if (w.st === 'stroll') {
+          const ox = w.lx, oz = w.lz;
           if (this.toward(w, w.tx, w.tz, dt)) {
-            w.st = 'walk'; w.steps = 2 + Math.floor(Math.random() * 4); w.dx = 0; w.dz = 0;
+            if (--w.steps <= 0) { w.st = 'back'; w.tx = w.homeLx; w.tz = w.homeLz; }
+            else { w.tx = -2.3 + Math.random() * 2.8; w.tz = 2.4 + Math.random() * 1.2; }
           }
-        } else if (w.st === 'walk') {
-          if (this.toward(w, w.tx, w.tz, dt)) {
-            if (--w.steps <= 0) { w.st = 'back'; w.tx = w.homeX; w.tz = w.homeZ; }
-            else {
-              const dirs = this.roadDirs(w.gx, w.gz).filter(([dx, dz]) => dx !== -w.dx || dz !== -w.dz);
-              const pick = dirs.length ? mix(dirs)[0] : this.roadDirs(w.gx, w.gz)[0];
-              w.dx = pick[0]; w.dz = pick[1];
-              w.gx += w.dx; w.gz += w.dz;
-              w.tx = w.gx * CELL + w.off; w.tz = w.gz * CELL + w.off * 0.6;
-            }
-          }
+          movedX = w.lx - ox; movedZ = w.lz - oz;
         } else if (w.st === 'back') {
-          if (this.toward(w, w.homeX, w.homeZ, dt)) { w.st = 'home'; w.wait = 3 + Math.random() * 7; }
+          const ox = w.lx, oz = w.lz;
+          if (this.toward(w, w.homeLx, w.homeLz, dt)) { w.st = 'home'; w.wait = 3 + Math.random() * 7; }
+          movedX = w.lx - ox; movedZ = w.lz - oz;
         }
-        const moving = w.st !== 'home';
-        m.position.set(w.x, Math.abs(Math.sin(this.time * (w.hop ? 9 : moving ? 8 : 2) + w.stride)) * (w.hop ? 0.9 : moving ? 0.18 : 0.06), w.z);
+        const p = this.yardWorld(w.gx, w.gz, w.yaw, w.lx, w.lz);
+        if (movedX || movedZ) {
+          const c = Math.cos(w.yaw), s = Math.sin(w.yaw);
+          const side = (movedX * c + movedZ * s) * right.x + (-movedX * s + movedZ * c) * right.z;
+          if (Math.abs(side) > 0.004) w.face = side > 0 ? 1 : -1;
+        }
+        m.scale.x = 0.78 * w.face; // 按屏幕行进方向翻面，不倒着走
+        const moving = !!(movedX || movedZ);
+        m.position.set(p.x, Math.abs(Math.sin(this.time * (w.hop ? 9 : moving ? 8 : 2) + w.stride)) * (w.hop ? 0.9 : moving ? 0.18 : 0.06), p.z);
       }
     }
   }
@@ -672,7 +707,28 @@ export class Site {
     if (!cell || !isLot(cell.gx, cell.gz)) return null;
     return this.blocks.get(cellKey(cell.gx, cell.gz)) || null;
   }
+  // 双指扭转转视角、捏合缩放
+  pinchStart() {
+    const [[x1, y1], [x2, y2]] = [...this.pointers.values()];
+    return { angle: Math.atan2(y2 - y1, x2 - x1), dist: Math.hypot(x2 - x1, y2 - y1), yaw: this.yawTo, zoom: this.zoomTo };
+  }
+  mapPinch() {
+    const pts = [...this.pointers.values()];
+    if (pts.length < 2 || !this.pinch) return;
+    const [[x1, y1], [x2, y2]] = pts;
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    let da = angle - this.pinch.angle;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    this.yawTo = this.pinch.yaw - da;
+    this.zoomTo = clamp(this.pinch.zoom * (this.pinch.dist / Math.max(10, dist)), ZOOM_MIN, ZOOM_MAX);
+    this.touch();
+  }
   mapDown(id, x, y) {
+    // 选房/装扮弹窗打开时，点面板外面就取消，不穿透到地图
+    if (!$('#siteChoose').hidden) { this.closeChoose(); return; }
+    if (!$('#siteDress').hidden) { this.closeDress(); return; }
     if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden) return;
     this.finger = id;
     this.touch();
@@ -862,8 +918,6 @@ export class Site {
   houseIcon(t) {
     if (this.icons[t]) return this.icons[t];
     const r = this.renderer;
-    const size = r.getSize(new THREE.Vector2());
-    const ratio = r.getPixelRatio();
     const sc = new THREE.Scene();
     sc.background = new THREE.Color(0xd9efe6);
     sc.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 2.4), new THREE.DirectionalLight(0xfff4e0, 2));
@@ -872,12 +926,7 @@ export class Site {
     const cam = new THREE.PerspectiveCamera(30, 1.2, 0.5, 100);
     cam.position.set(6, 7, 17);
     cam.lookAt(0, 3.5, 0);
-    r.setPixelRatio(1);
-    r.setSize(240, 200, false);
-    r.render(sc, cam);
-    this.icons[t] = this.canvas.toDataURL('image/png');
-    r.setPixelRatio(ratio);
-    r.setSize(size.x, size.y, false);
+    this.icons[t] = snapshot(r, sc, cam, 240, 200);
     this.drop(m);
     return this.icons[t];
   }
@@ -909,6 +958,20 @@ export class Site {
     $('#siteChoose').hidden = false;
     this.renderChoose();
     this.say('site_shape', '你想盖哪一种房子？', null);
+  }
+  // 取消选房：不扣星、不留选中的地块，随时可以再点空地重新选
+  closeChoose() {
+    $('#siteChoose').hidden = true;
+    this.lot = null;
+    sfx.pop();
+    this.touch();
+    if (this.phase === 'map') $('#siteText').textContent = '点一块空地，盖一座房子！';
+  }
+  closeDress() {
+    $('#siteDress').hidden = true;
+    this.dressCell = null;
+    sfx.pop();
+    this.touch();
   }
   // 住宅 5 种 + 50 星解锁的 8 栋小镇设施
   renderChoose() {
@@ -983,8 +1046,10 @@ export class Site {
     const cell = this.dressCell;
     if (!cell) return;
     if (!paintHouse(cell.gx, cell.gz, patch)) {
-      sfx.nope();
-      $('#siteDressTip').textContent = `星星不够啦！换一次颜色或加一件装饰要 ${DRESS_STAR} 颗星 ⭐`;
+      if (patch.r === undefined) {
+        sfx.nope();
+        $('#siteDressTip').textContent = `星星不够啦！换一次颜色或加一件装饰要 ${DRESS_STAR} 颗星 ⭐`;
+      }
       return;
     }
     sfx.ding();
@@ -993,7 +1058,7 @@ export class Site {
     this.openDress(cell, true);
     const x = cell.gx * CELL, z = cell.gz * CELL;
     this.puff(x + 2, 2.4, z + 3, 12, 0xffe08a, 0.7);
-    $('#siteText').textContent = '打扮好啦！小镇更漂亮了！';
+    $('#siteText').textContent = patch.r !== undefined ? '房子转好啦，门正对着你想看的方向！' : '打扮好啦！小镇更漂亮了！';
   }
 
   start(kind) {
@@ -1803,11 +1868,13 @@ export class Site {
     this.px += (this.pxTo - this.px) * k;
     this.pz += (this.pzTo - this.pz) * k;
     this.zoom += (this.zoomTo - this.zoom) * (1 - Math.exp(-dt * 5));
+    this.yaw += (this.yawTo - this.yaw) * (1 - Math.exp(-dt * 7));
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     if (cam.aspect !== aspect) { cam.aspect = aspect; cam.updateProjectionMatrix(); }
     const far = Math.max(1, 1.6 / aspect) * this.zoom;
-    cam.position.set(this.px, 31 * far, this.pz + 39 * far);
-    cam.lookAt(this.px, 0, this.pz - 2);
+    const fx = this.px, fz = this.pz - 2, d = 39 * far;
+    cam.position.set(fx + Math.sin(this.yaw) * d, 31 * far, fz + Math.cos(this.yaw) * d);
+    cam.lookAt(fx, 0, fz);
     cam.updateMatrixWorld();
     const range = this.viewRange();
     this.syncBlocks(range);
@@ -1821,7 +1888,7 @@ export class Site {
     this.walkResidents(dt);
     if (this.thanks > 0) { // 救援回来，居民一起跳起来谢谢镇长
       this.thanks -= dt;
-      for (const b of this.blocks.values()) if (b.pets && Math.random() < dt * 1.5) this.puff(b.x + 3.2, 2.4, b.z + 2.6, 2, 0xf28b82, 0.6);
+      for (const b of this.blocks.values()) if (b.pets) for (const p of b.pets) if (Math.random() < dt * 1.5) this.puff(p.position.x, 2.4, p.position.z, 2, 0xf28b82, 0.6);
     }
     if (this.billboards.length) faceCamera(this.billboards, cam);
     if (this.phase === 'map') { this.phone(dt); this.hintPulse(); }

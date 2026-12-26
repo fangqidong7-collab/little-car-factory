@@ -11,6 +11,7 @@ import { CALLS, MISSIONS, SELF } from './rescueData.js';
 import { place, station, animal, tree, road } from './rescueProps.js';
 import { faceScene } from './road.js';
 import { GAMES } from './rescueGames.js';
+import { snapshot } from './snap.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const PICK_STARS = 1; // 选对车
@@ -433,19 +434,11 @@ export class Rescue {
   // 拍一张小照片（用现场真正的场景，图片和等会儿看到的一样）
   shoot(scene, { eye, look, fov = 34 }, w, h) {
     const r = this.renderer;
-    const size = r.getSize(new THREE.Vector2());
-    const ratio = r.getPixelRatio();
     const cam = new THREE.PerspectiveCamera(fov, w / h, 0.5, 400);
     cam.position.set(...eye);
     cam.lookAt(...look);
     faceScene(scene, cam); // 照片里的路边画片也要正对镜头
-    r.setPixelRatio(1);
-    r.setSize(w, h, false);
-    r.render(scene, cam);
-    const url = this.canvas.toDataURL('image/png');
-    r.setPixelRatio(ratio);
-    r.setSize(size.x, size.y, false);
-    return url;
+    return snapshot(r, scene, cam, w, h);
   }
   portrait(kind) {
     const s = new THREE.Scene();

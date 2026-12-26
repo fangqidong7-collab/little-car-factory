@@ -43,35 +43,6 @@ function loadSave() {
   }
 }
 
-// 一眼能看懂的正负反馈标识（不识字也能分辨）：
-// 红色感叹号 = 路上有东西，要躲开；绿色闪电 = 加速带，冲！
-// 标识永远浮在最上面（depthTest 关掉），上下轻轻跳动，和地上的东西区分开
-function makeBadgeTex(kind) {
-  return canvasTex(128, 128, (c) => {
-    c.beginPath();
-    c.arc(64, 64, 56, 0, Math.PI * 2);
-    c.fillStyle = kind === 'danger' ? '#e5484d' : '#27b36a';
-    c.fill();
-    c.lineWidth = 10;
-    c.strokeStyle = '#ffffff';
-    c.stroke();
-    c.fillStyle = '#ffffff';
-    c.font = '900 84px "PingFang SC", "Noto Sans CJK SC", sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(kind === 'danger' ? '!' : '⚡', 64, 70);
-  });
-}
-
-function makeBadge(tex) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-  s.scale.set(1.9, 1.9, 1);
-  s.position.y = 2.6;
-  s.renderOrder = 10;
-  s.userData.bob = true;
-  return s;
-}
-
 // 加速带：绿色路面 + 白色大箭头一直往前冲（贴图每帧滚动，见 update）
 function makeBoostTex() {
   const tex = canvasTex(512, 256, (c) => {
@@ -95,7 +66,6 @@ function makeBoostTex() {
 
 function makeAdvProps() {
   const base = makeBaseProps();
-  const badgeTex = { danger: makeBadgeTex('danger'), boost: makeBadgeTex('boost') };
   const boostTex = makeBoostTex();
   // 立体水果：正面转向车后面的镜头，高度和以前一样
   const fruits = Object.fromEntries(Object.keys(FRUITS).map((k) => {
@@ -111,12 +81,10 @@ function makeAdvProps() {
   pad.rotation.x = -Math.PI / 2;
   pad.position.y = 0.05;
   boost.add(pad);
-  boost.add(makeBadge(badgeTex.boost));
   return {
     ...base,
     ...fruits,
     boostTex,
-    badgeTex,
     puddle: model((b) => {
       b.cyl('y', 1.45, 0.06, 0x4ba3e3, 0, 0.03, 0, { ink: 0.02, shade: 0 });
       b.cyl('y', 0.9, 0.07, 0x87d4ff, 0.2, 0.04, -0.1, { ink: 0, shade: 0 });
@@ -165,13 +133,10 @@ function makeAdvProps() {
   };
 }
 
-// 任务限定能出车的车：没写 cars 的地方（大兴安岭）所有车都能去
+// 所有车都能出任意城市的任务；task.cars 只作为「拿手」推荐（完成额外 +1 星），不再限制选车
 const ALL_CARS = VEHICLES.map((_, i) => i);
-const taskCars = (lv) => {
-  const ids = lv?.task?.cars;
-  if (!ids) return ALL_CARS;
-  return VEHICLES.map((v, i) => (ids.includes(v.id) ? i : -1)).filter((i) => i >= 0);
-};
+const taskCars = () => ALL_CARS;
+const taskFit = (lv, carId) => (lv?.task?.cars || []).includes(carId);
 
 export class Adventure {
   constructor({ renderer, rigOf, photos, gearIcons, onExit, onRepair }) {
@@ -333,11 +298,9 @@ export class Adventure {
   }
 
   /* ---------- 1. 选任务（城市）& 选车 ---------- */
-  // 当前这辆车不能跑这单任务时，换成这单任务能用的第一辆（优先已解锁的）
+  // 任意城市都能开任意车，不再强制换车
   fitCar() {
-    const ok = taskCars(LEVELS[this.levelIdx]);
-    if (ok.includes(this.carIdx)) return;
-    this.carIdx = ok.find((i) => isCarUnlocked(VEHICLES[i].id)) ?? ok[0];
+    if (!Number.isInteger(this.carIdx) || this.carIdx < 0 || this.carIdx >= VEHICLES.length) this.carIdx = 0;
   }
 
   showPick() {
@@ -354,20 +317,22 @@ export class Adventure {
     $('#advName').value = this.save.driverName;
     this.updateTitle();
 
-    // 车辆网格：只摆这单任务能去的车
+    // 车辆网格：所有车都能出这单任务，拿手车车标出来并给完成奖励
     const renderCars = () => {
-      const ok = taskCars(LEVELS[this.levelIdx]);
-      $('#advCarGrid').replaceChildren(...ok.map((i) => {
+      const rec = LEVELS[this.levelIdx].task?.cars || [];
+      $('#advCarGrid').replaceChildren(...taskCars().map((i) => {
         const v = VEHICLES[i];
         const b = document.createElement('button');
         const skill = VEHICLE_SKILLS[v.id];
+        const fit = rec.includes(v.id);
         const img = document.createElement('img');
         img.src = this.photos[i];
         img.alt = '';
         const s = document.createElement('span');
         s.textContent = v.name;
         const tag = document.createElement('small');
-        tag.textContent = skill.label;
+        tag.textContent = fit ? `${skill.label} · 拿手` : skill.label;
+        if (fit) b.classList.add('fit');
         b.append(img, s, tag);
         if (i === this.carIdx) b.classList.add('on');
         const syncBtn = () => {
@@ -397,7 +362,7 @@ export class Adventure {
       const cur = LEVELS[this.levelIdx];
       const t = cur.task || {};
       $('#advRouteBar').innerHTML = `<b>${cur.weatherIcon} ${cur.place} · ${t.name || cur.title}</b><span>${t.who || ''}</span>`;
-      $('#advCarHint').textContent = t.cars ? '这单任务能出车的车车：' : '所有车车都能去，想开哪辆点哪辆：';
+      $('#advCarHint').textContent = t.cars ? '所有车车都能出这单任务！带「拿手」的更合适：' : '所有车车都能出这单任务，想开哪辆点哪辆：';
       $('#advLevels').replaceChildren(...LEVELS.map((lv, idx) => {
         const b = document.createElement('button');
         const st = this.save.stars[lv.id] || 0;
@@ -1036,9 +1001,6 @@ export class Adventure {
   drop(type, x, lane) {
     const m = this.props[type].clone();
     m.position.set(x, 0, laneZ(lane));
-    // 路上的障碍（星星、水果、加速带以外的都算）头顶挂红色感叹号
-    const isHazard = type !== 'star' && type !== 'boost' && !FRUITS[type];
-    if (isHazard) m.add(makeBadge(this.props.badgeTex.danger));
     this.road.scene.add(m);
     this.items.push({ type, x, lane, m, hit: false });
   }
@@ -1137,7 +1099,8 @@ export class Adventure {
     if (this.levelIdx + 1 < LEVELS.length && this.save.unlocked < this.levelIdx + 2) {
       this.save.unlocked = this.levelIdx + 2;
     }
-    addStars(this.stars);
+    const bonus = taskFit(lv, this.carMeta.id) ? 1 : 0;
+    addStars(this.stars + bonus);
     this.persist();
     this.traffic.hide();
 
@@ -1154,6 +1117,8 @@ export class Adventure {
     $('#advDoneBadge').textContent = `🏅 ${lv.badge}`;
     $('#advDoneTitle').textContent = `${this.driverLabel()}到达${lv.place}啦！`;
     $('#advDoneStars').textContent = '★'.repeat(starRank) + '☆'.repeat(3 - starRank);
+    $('#advDoneBonus').hidden = !bonus;
+    $('#advDoneBonus').textContent = bonus ? `拿手车车奖励 +${bonus} ★` : '';
     $('#advDoneTip').textContent = `安全小贴士：${lv.tip}`;
     const hasNext = this.routePos + 1 < this.route.length || this.levelIdx < LEVELS.length - 1;
     $('#advNext').hidden = !hasNext;

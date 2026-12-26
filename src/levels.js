@@ -1,6 +1,7 @@
 // 天气大冒险配置：配件图鉴、3 关主线、11 种车的小本领，以及 3D 配件装车
 import * as THREE from 'three';
 import { makeBelt, Builder, PAL, CHROME, cyl, rbox, wheelGeo } from './kit.js';
+import { snapshot } from './snap.js';
 
 export const GEARS = {
   rain_tire: {
@@ -702,16 +703,13 @@ export function renderGearIcons(renderer) {
   sun.position.set(4, 10, 6);
   scene.add(sun);
   const cam = new THREE.PerspectiveCamera(32, 1, 0.2, 50);
-  renderer.setPixelRatio(1);
-  renderer.setSize(220, 220, false);
   for (const id of GEAR_ORDER) {
     const g = ICONS[id]();
     scene.add(g);
     const ball = new THREE.Box3().setFromObject(g).getBoundingSphere(new THREE.Sphere());
     cam.position.copy(ball.center).add(new THREE.Vector3(1, 0.5, 0.9).normalize().multiplyScalar(ball.radius * 3.5));
     cam.lookAt(ball.center);
-    renderer.render(scene, cam);
-    icons[id] = renderer.domElement.toDataURL('image/png');
+    icons[id] = snapshot(renderer, scene, cam, 220, 220);
     scene.remove(g);
   }
   return icons;

@@ -16,9 +16,21 @@ const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art
 const files = ['src/style.css', 'dist/app.js', ...art, ...voices.map((f) => `audio/${f}`)];
 for (const f of files) fs.copyFileSync(from(f), to(f));
 
+// 出任务三张封面直接内嵌进 app.js，部署到子路径或静态缓存不全时也不会变成空白卡
+const covers = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg'];
+let appJs = fs.readFileSync(to('dist/app.js'), 'utf8');
+for (const f of covers) {
+  if (!appJs.includes(f)) throw new Error(`dist/app.js 里找不到 ${f}`);
+  appJs = appJs.replaceAll(f, `data:image/jpeg;base64,${fs.readFileSync(from(f)).toString('base64')}`);
+}
+fs.writeFileSync(to('dist/app.js'), appJs);
+
 // 每次内容变化，文件地址跟着变，学习机不会一直用旧缓存
 const digest = createHash('sha256');
-for (const f of ['index.html', ...files]) digest.update(path.basename(f)).update(fs.readFileSync(from(f)));
+for (const f of ['index.html', ...files]) {
+  // app.js 用已经内嵌封面的 web 版本参与指纹，避免改了打包方式但版本号没变
+  digest.update(path.basename(f)).update(fs.readFileSync(f === 'dist/app.js' ? to(f) : from(f)));
+}
 const version = digest.digest('hex').slice(0, 10);
 
 let html = fs.readFileSync(from('index.html'), 'utf8');

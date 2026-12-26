@@ -572,3 +572,24 @@ export function fillTower(tower, cars) {
     if (stuck) plane(1.25, 1.25, wrenchTex, x + 0.5, y + 0.5, 2.8, i);
   });
 }
+
+// 房前石子小径：只铺在自家格子里，从门口延到地边，居民沿它散步，不占马路
+export function yardPath() {
+  const g = new THREE.Group();
+  const slab = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 3.0),
+    new THREE.MeshBasicMaterial({ color: 0xe9d8b4, depthWrite: false })
+  );
+  slab.rotation.x = -Math.PI / 2;
+  slab.position.set(-0.9, 0.016, 3.1);
+  g.add(slab);
+  const stones = model((b) => {
+    for (let i = 0; i < 6; i++) {
+      const x = -1.9 + (i % 2) * 2.0 + (i % 3) * 0.12;
+      const z = 1.9 + Math.floor(i / 2) * 0.95;
+      b.add(new THREE.SphereGeometry(0.18 + (i % 2) * 0.06, 8, 6).scale(1.2, 0.25, 1), 0xd7c298, { at: [x, 0.02, z], ink: 0.02, shade: 0 });
+    }
+  });
+  g.add(stones);
+  return g;
+}

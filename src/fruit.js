@@ -10,6 +10,7 @@ import { FRUIT_COLOR, FRUIT_IDS } from './fruit3d.js';
 import { buildField, placeFruit, truckSpot, makeTrailer, makeMiniTruck } from './fruitProps.js';
 import { say, hush, sfx, bgm } from './audio.js';
 import { bindMute } from './mute.js';
+import { snapshot } from './snap.js';
 
 /* ---------- 手感和规则：想调就改这里 ---------- */
 export const TUNE = {
@@ -824,15 +825,7 @@ function truckPhoto(renderer) {
   const cam = new THREE.PerspectiveCamera(28, 1.5, 0.5, 60);
   cam.position.set(0, 6.4, 8.4);
   cam.lookAt(-0.1, 1.15, 0);
-  const size = renderer.getSize(new THREE.Vector2());
-  const ratio = renderer.getPixelRatio();
-  renderer.setPixelRatio(1);
-  renderer.setSize(360, 240, false);
-  renderer.render(sc, cam);
-  const url = renderer.domElement.toDataURL('image/png');
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(size.x, size.y, false);
-  return url;
+  return snapshot(renderer, sc, cam, 360, 240);
 }
 
 const starTag = (n) => `<svg class="taskNo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5l8.5 17.2 19 2.8-13.7 13.4 3.2 18.9L32 48.4 15 57.3l3.2-18.9L4.5 25l19-2.8z" fill="#ffd84d" stroke="#17161d" stroke-width="4.5" stroke-linejoin="round"/><text x="32" y="43" text-anchor="middle" font-size="25" font-weight="900" fill="#17161d" font-family="Arial Black, Arial, sans-serif">${n}</text></svg>`;

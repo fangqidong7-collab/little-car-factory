@@ -141,6 +141,7 @@ function readHouses(list, legacy) {
     if (used.has(k)) continue;
     used.add(k);
     const rec = { t: h.t, c: h.c, gx, gz };
+    if (Number.isInteger(h.r)) rec.r = ((h.r % 4) + 4) % 4; // 玩家手动调过的朝向（0/1/2/3 = 每档 90°）
     if (WALL_COLORS.includes(h.w)) rec.w = h.w;
     if (Array.isArray(h.d)) {
       const d = [...new Set(h.d.filter((x) => DECOR_IDS.includes(x)))];
@@ -255,6 +256,25 @@ export const isBumpy = (gx, gz) => gridCode(gx, gz) === 'b';
 export const isFactoryGround = (gx, gz) => isFactoryCell(gx, gz);
 export const houseAt = (gx, gz) => account.builtHouses.find((h) => h.gx === gx && h.gz === gz) || null;
 
+// 房子默认朝向最近的马路：r=0 门朝南(+z)、1 朝东、2 朝北、3 朝西；等距时优先朝南，默认视角能看到门面
+export function autoHouseFacing(gx, gz) {
+  for (let r = 1; r <= 4; r++) {
+    const found = [];
+    for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) === r && isRoad(gx + dx, gz + dz)) found.push([dx, dz]);
+    }
+    if (found.length) {
+      const yaw = ([dx, dz]) => ((Math.round(Math.atan2(dx, dz) / (Math.PI / 2)) % 4) + 4) % 4;
+      const order = [0, 2, 1, 3];
+      found.sort((a, b) => order.indexOf(yaw(a)) - order.indexOf(yaw(b)));
+      return yaw(found[0]);
+    }
+  }
+  return 0;
+}
+// 最终朝向：玩家调过就用玩家的，否则按马路自动摆正
+export const houseFacing = (h) => Number.isInteger(h?.r) ? ((h.r % 4) + 4) % 4 : autoHouseFacing(h.gx, h.gz);
+
 // 开一块新地（空白格）
 export function addLot(gx, gz) {
   if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || gridCode(gx, gz)) return false;
@@ -305,6 +325,11 @@ export function paintHouse(gx, gz, patch) {
     if (i >= 0) list.splice(i, 1);
     else { list.push(patch.decor); cost = DRESS_STAR; }
     h.d = list.length ? list : undefined;
+  } else if (patch.r !== undefined) {
+    if (!Number.isInteger(patch.r)) return false;
+    const r = ((patch.r % 4) + 4) % 4;
+    if (r === houseFacing(h)) return false; // 转向免费，和搬房子一样属于摆放调整
+    h.r = r;
   } else return false;
   if (cost && !spendStars(cost)) return false;
   if (patch.c !== undefined) h.c = patch.c;

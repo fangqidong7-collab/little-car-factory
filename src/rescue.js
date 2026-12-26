@@ -20,7 +20,7 @@ const OWN_STARS = 1; // 开的是自己买的车，多送一颗
 const HINT_AFTER = 5; // 几秒没动，小手演示一次
 const REPEAT_AFTER = 13; // 再久一点，把要做的事重说一遍
 // 猜错用的车；清障车的活起重机也像能干，所以起重机不放进来
-const OTHERS = ['fire', 'police', 'ambulance', 'tow', 'excavator', 'dump', 'mixer', 'car'];
+const OTHERS = ['fire', 'police', 'ambulance', 'tow', 'excavator', 'dump', 'mixer', 'dozer', 'car'];
 const mix = (a) => a.map((v) => [Math.random(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
 const carNo = (id) => VEHICLES.findIndex((v) => v.id === id);
 // 真的用星星买下来的才算“自己的车”；家长试车模式和免费车都不算
@@ -158,8 +158,14 @@ export class Rescue {
       const kind = mix(MISSIONS.filter((m) => m !== before))[0];
       list = CALLS.filter((c) => c.game === kind);
     }
-    if (h && list[0].game === 'fire') return { ...list.find((c) => c.house === h.t), roof: h.c, who: HOUSES[h.t].animal, home: h }; // 自己盖的房子，样子和屋顶颜色都一样
-    if (h && list[0].game === 'ambulance') return { ...list.find((c) => c.hurt === HOUSES[h.t].animal), home: h }; // 受伤的就是这家的居民
+    if (h && list[0].game === 'fire') {
+      const own = list.find((c) => c.house === h.t);
+      if (own) return { ...own, roof: h.c, who: HOUSES[h.t].animal, home: h }; // 自己盖的房子，样子和屋顶颜色都一样
+    }
+    if (h && list[0].game === 'ambulance') {
+      const own = list.find((c) => c.hurt === HOUSES[h.t].animal);
+      if (own) return { ...own, home: h }; // 受伤的就是这家的居民
+    }
     const fresh = list.filter((c) => c.id !== this.last);
     return { ...mix(fresh.length ? fresh : list)[0] };
   }

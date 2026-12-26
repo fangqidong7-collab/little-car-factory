@@ -18,11 +18,13 @@ export const ROBOT_WORDS = {
   water: { id: 'water', word: 'Water', zh: '水坑', icon: '💧', soundLine: 'en_word_water', okLine: 'en_robot_water_ok' },
 };
 
+// 公平打乱（Fisher–Yates）：sort(random) 有偏差，正确答案会老排在前面
+const shuffle = (a) => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
+
 export function pickRobotQuiz(targetId) {
   const target = ROBOT_WORDS[targetId] || ROBOT_WORDS.rock;
-  const others = Object.values(ROBOT_WORDS).filter((w) => w.id !== target.id)
-    .sort(() => Math.random() - 0.5).slice(0, 2);
-  const choices = [target, ...others].sort(() => Math.random() - 0.5);
+  const others = shuffle(Object.values(ROBOT_WORDS).filter((w) => w.id !== target.id)).slice(0, 2);
+  const choices = shuffle([target, ...others]);
   return {
     target,
     askLine: `en_robot_ask_${target.id}`,
@@ -72,7 +74,7 @@ export function makeMathQuiz(level = 1) {
     const cand = ans + delta;
     if (cand > 0 && cand <= 20) set.add(cand);
   }
-  const choices = [...set].sort(() => Math.random() - 0.5);
+  const choices = shuffle([...set]);
   const prompt = op === '+'
     ? `补给站装货啦！${a} 个${item.name}，再加 ${b} 个，一共几个？`
     : `补给站卸货啦！${a} 个${item.name}，拿走 ${b} 个，还剩几个？`;
@@ -91,6 +93,13 @@ export const EDU_LINES = {
   en_word_snow: { text: 'Snow!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
   en_word_water: { text: 'Water!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
   en_red: { text: 'Red!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_green: { text: 'Green!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_stop: { text: 'Stop!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_go: { text: 'Go!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_card: { text: 'Card!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_tunnel: { text: 'Tunnel!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_light: { text: 'Light!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_police: { text: 'Police!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
   en_roof_red: { text: 'Wow! A red roof!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
   en_blue: { text: 'Blue!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
   en_roof_blue: { text: 'Wow! A blue roof!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },

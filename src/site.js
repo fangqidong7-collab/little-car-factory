@@ -14,6 +14,7 @@ const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const TASK_STARS = 2; // 每完成一个任务马上得到
 const HOUSE_STARS = 6; // 房子盖好再送
+const HOUSE_SKIP_STARS = 5; // 不想等工程车，花 5 颗星直接盖好
 const HINT_AFTER = 5; // 几秒没动就用小手演示一次
 const MAX_CRUISE = 5; // 小镇里同时逛街的车最多几辆
 const CAR_GAP = 14; // 上路时和已有车至少隔这么远
@@ -142,7 +143,7 @@ export class Site {
     hold.addEventListener('pointerdown', () => { if (this.phase === 'play' || this.phase === 'road') { this.holding = true; this.touch(); hold.classList.add('on'); } });
     hold.addEventListener('contextmenu', (e) => e.preventDefault()); // 长按不弹系统菜单
     this.canvas.addEventListener('wheel', (e) => {
-      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden) return;
+      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
       e.preventDefault();
       this.zoomTo = clamp(this.zoomTo * (e.deltaY > 0 ? 1.1 : 0.9), ZOOM_MIN, ZOOM_MAX);
     }, { passive: false });
@@ -183,12 +184,17 @@ export class Site {
       if (!$('#siteChoose').hidden) this.closeChoose();
       else if (!$('#siteDress').hidden) this.closeDress();
       else if (!$('#siteRoadBox').hidden) { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); }
+      else if (!$('#siteHouseBox').hidden) this.closeHouseBox();
       else if (this.mode) { this.setMode(null); sfx.pop(); }
     });
     // 修路确认：工程车接力 / 直接修好，星星一样按 1 颗星 = 5 米扣
     $('#siteRoadNo').onclick = () => { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); this.touch(); };
     $('#siteRoadWork').onclick = () => this.confirmRoad(false);
     $('#siteRoadSkip').onclick = () => this.confirmRoad(true);
+    // 盖房确认：工程车接力（免费） / 花星星直接盖好
+    $('#siteHouseNo').onclick = () => this.closeHouseBox();
+    $('#siteHouseWork').onclick = () => this.confirmHouse(false);
+    $('#siteHouseSkip').onclick = () => this.confirmHouse(true);
     $('#siteLockNo').onclick = () => { $('#siteLock').hidden = true; };
     $('#siteLockYes').onclick = () => { $('#siteLock').hidden = true; this.lockYes(); };
     $('#siteColors').replaceChildren(...Object.entries(ROOFS).map(([id, r]) => {
@@ -237,8 +243,9 @@ export class Site {
   openMap(first, built) {
     hush();
     this.clear();
-    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
+    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteHouseBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
     this.dressCell = null;
+    this.pendingHouse = null;
     $('#siteSteps').hidden = true;
     this.phase = 'map';
     this.at = -1;
@@ -299,7 +306,7 @@ export class Site {
   quietPhone(sec) { this.ringIn = sec; this.ringing = false; this.rings = 0; $('#sitePhone').classList.remove('ringing'); }
   phone(dt) {
     const can = account.builtHouses.length > 0 && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob
-      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden;
+      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteHouseBox').hidden;
     $('#sitePhone').hidden = !can;
     if (!can || this.finger != null) return;
     this.ringIn -= dt;
@@ -357,7 +364,7 @@ export class Site {
   }
   beginAdd(mode) {
     if (this.phase !== 'map') return;
-    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden) return;
+    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
     if (this.mode === mode) { this.setMode(null); this.say('site_map', '点空地盖房子，点停车楼看车车！', null); return; }
     this.setMode(mode);
     this.touch();
@@ -729,7 +736,7 @@ export class Site {
     // 选房/装扮弹窗打开时，点面板外面就取消，不穿透到地图
     if (!$('#siteChoose').hidden) { this.closeChoose(); return; }
     if (!$('#siteDress').hidden) { this.closeDress(); return; }
-    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden) return;
+    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
     this.finger = id;
     this.touch();
     this.from = [x, y];
@@ -899,19 +906,104 @@ export class Site {
     b.hidden = false;
   }
 
-  // 开工前先点名：要用的工程车有趴窝的，就先去修，不会盖到一半卡住
   build(lot) {
+    this.chooseShape(lot);
+  }
+
+  // 选好房子后先问：工程车来盖（免费），还是花星星直接盖好
+  askHouse(kind) {
+    this.pendingHouse = kind;
+    $('#siteHouseInfo').textContent = `盖「${HOUSES[kind].name}」：工程车来盖免费，还能拿星星；花 ${HOUSE_SKIP_STARS} 颗星，直接盖好。现在有 ⭐ ${account.totalStars} 颗。`;
+    $('#siteHouseSkip').textContent = `✨ 花 ${HOUSE_SKIP_STARS} 颗星直接盖好`;
+    $('#siteHouseBox').hidden = false;
+    this.touch();
+    this.say('site_house_box', `盖「${HOUSES[kind].name}」：让工程车来盖，还是花 ${HOUSE_SKIP_STARS} 颗星直接盖好呀？`, null);
+  }
+  closeHouseBox() {
+    $('#siteHouseBox').hidden = true;
+    this.pendingHouse = null;
+    sfx.pop();
+    this.touch();
+    if (this.lot) this.chooseShape(this.lot); // 回去重新挑房子，不扣星
+  }
+  confirmHouse(skip) {
+    const kind = this.pendingHouse;
+    if (!kind) return;
+    if (skip && account.totalStars < HOUSE_SKIP_STARS) {
+      sfx.nope();
+      $('#siteHouseInfo').textContent = `星星不够啦！直接盖好要 ${HOUSE_SKIP_STARS} 颗星（现在有 ${account.totalStars} 颗），让工程车来盖免费哦！`;
+      this.say('site_house_no_star', `星星不够啦！直接盖好要 ${HOUSE_SKIP_STARS} 颗星，先让工程车来盖吧！`, null);
+      return;
+    }
+    $('#siteHouseBox').hidden = true;
+    if (skip) {
+      if (!spendStars(HOUSE_SKIP_STARS)) { sfx.nope(); return; }
+      this.showStars();
+      sfx.ding();
+      this.skipBuild(kind);
+      return;
+    }
+    // 工程车来盖：先点名，要用的车有趴窝的，就先去修，不会盖到一半卡住
+    const lot = this.lot;
     const crew = [...(isBumpy(lot.gx, lot.gz) ? ['roll'] : []), 'dig', 'load', 'dump', 'doze', 'pour', 'lift'].map((k) => this.all[k].car);
     const id = crew.find((c) => !canDrive(c));
-    if (!id) { this.chooseShape(lot); return; }
-    const i = VEHICLES.findIndex((v) => v.id === id);
-    $('#siteLockPic').src = this.photos[i];
-    $('#siteLockTip').textContent = `${VEHICLES[i].name}坏啦！先修好它，再来盖房子！`;
-    $('#siteLockYes').textContent = '去修车';
-    $('#siteLockYes').hidden = false;
-    $('#siteLock').hidden = false;
-    this.lockYes = () => this.repair(id, lot);
-    this.say('town_need_fix', '盖房子要用的车坏啦，先去修好它！', null);
+    this.pendingHouse = null;
+    if (id) {
+      const i = VEHICLES.findIndex((v) => v.id === id);
+      $('#siteLockPic').src = this.photos[i];
+      $('#siteLockTip').textContent = `${VEHICLES[i].name}坏啦！先修好它，再来盖房子！`;
+      $('#siteLockYes').textContent = '去修车';
+      $('#siteLockYes').hidden = false;
+      $('#siteLock').hidden = false;
+      this.lockYes = () => this.repair(id, lot);
+      this.say('town_need_fix', '盖房子要用的车坏啦，先去修好它！', null);
+      return;
+    }
+    this.start(kind);
+  }
+  // 花星星直接盖好：不经过工程车接力，房子直接落成（不再发盖房星星）
+  skipBuild(kind) {
+    this.clear();
+    this.parkCruise();
+    this.kind = kind;
+    this.color = defaultRoof(kind);
+    this.time = 0;
+    this.wait = 0;
+    this.got = 0;
+    this.paid = true;
+    this.doneAt = 1.6;
+    this.steps = [];
+    this.pendingHouse = null;
+    this.round = new THREE.Group();
+    this.scene.add(this.round);
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(PIT.w, PIT.d), new THREE.MeshBasicMaterial({ color: 0xc7ccd0 }));
+    this.fill.rotation.x = -Math.PI / 2;
+    this.fill.position.y = SLAB;
+    this.level = SLAB;
+    this.round.add(this.fill);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd23c, transparent: true, depthTest: false }));
+    this.ring.visible = false;
+    this.round.add(this.ring);
+    this.showTown();
+    const house = fullHouse(kind, this.color);
+    this.deco = house;
+    this.round.add(house);
+    addHouse(kind, this.color, this.lot.gx, this.lot.gz);
+    this.bumpCell(this.lot.gx, this.lot.gz);
+    this.family = residents(kind);
+    this.family.forEach((m, i) => { m.position.set(6.4 + i * 2.2, 0, 4.7); this.round.add(m); });
+    this.phase = 'done';
+    this.hideSteps();
+    ['#siteStreet', '#siteZoomBar', '#siteTask', '#townName'].forEach((s) => { $(s).hidden = true; });
+    $('#siteExit').hidden = false;
+    $('#siteDone').hidden = true;
+    $('#siteText').textContent = `${HOUSES[kind].name}盖好啦！`;
+    $('#siteDoneTitle').textContent = `${HOUSES[kind].name}盖好啦！`;
+    $('#siteDoneStars').textContent = `花 ${HOUSE_SKIP_STARS} 颗星星，直接盖好啦！`;
+    $('#siteDoneTip').textContent = '房子会一直留在小镇里！';
+    sfx.badge();
+    this.confetti(60);
+    this.say('site_house_skip', `好的，花 ${HOUSE_SKIP_STARS} 颗星，${HOUSES[kind].name}直接盖好了！`, null);
   }
 
   // 房子的小照片，只拍一次
@@ -1010,7 +1102,7 @@ export class Site {
         }
         $('#siteChoose').hidden = true;
         sfx.ding();
-        this.start(t);
+        this.askHouse(t);
       };
       return b;
     }));
@@ -1069,6 +1161,7 @@ export class Site {
     this.time = 0;
     this.paid = false;
     this.got = 0;
+    this.doneAt = 0;
     this.round = new THREE.Group();
     this.scene.add(this.round);
     this.level = 0.004;
@@ -1168,7 +1261,7 @@ export class Site {
     this.finger = null;
     this.held = null;
     this.reading = null;
-    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox'].forEach((s) => { $(s).hidden = true; });
+    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox', '#siteHouseBox'].forEach((s) => { $(s).hidden = true; });
   }
 
   close() {
@@ -1818,10 +1911,10 @@ export class Site {
         m.position.x = Math.max(goal, m.position.x - dt * 4.2);
         m.position.y = Math.abs(Math.sin(this.time * (go ? 8 : 3) + i)) * (go ? 0.4 : 0.12);
       });
-      if (this.wait > 4.2 && $('#siteDone').hidden) $('#siteDone').hidden = false;
+      if (this.wait > (this.doneAt || 4.2) && $('#siteDone').hidden) $('#siteDone').hidden = false;
     }
 
-    if (this.ring.visible) {
+    if (this.ring?.visible) {
       const s = (this.ring.userData.k || 1) * (1 + Math.sin(this.time * 5) * 0.12);
       this.ring.scale.setScalar(s);
       this.ring.material.opacity = 0.75 + Math.sin(this.time * 5) * 0.25;
@@ -1896,7 +1989,7 @@ export class Site {
     if (this.roadJob) { this.roadJob.frame(dt); this.drive(dt); }
     this.fly(dt);
     // 地图工具栏：选地块 / 修路时都在，弹卡片、修路接力时让开
-    const busy = this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden;
+    const busy = this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden;
     $('#siteStreet').hidden = busy;
     $('#siteZoomBar').hidden = busy;
     $('#siteTask').hidden = busy;

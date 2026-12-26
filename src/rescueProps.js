@@ -116,6 +116,7 @@ const LOOKS = {
   pig: { fur: 0xf6b5bd, belly: 0xfbd3d6, ear: 'point', in: 0xe88f9c },
   duck: { fur: 0xfffdf2, belly: 0xffffff, ear: null, beak: true },
   duckling: { fur: 0xffd95e, belly: 0xffe58c, ear: null, beak: true },
+  sheep: { fur: 0xfff6e8, belly: 0xffffff, ear: 'side', in: 0xf6b3bf }, // 救援里的小羊
 };
 export function animal(kind, wear = null) {
   const L = LOOKS[kind];
@@ -136,6 +137,7 @@ export function animal(kind, wear = null) {
       b.ball(0.1, 0xf7a7a7, s * 0.4, 1.52, 0.44, { ink: 0, shade: 0 });
     });
     b.add(new THREE.SphereGeometry(0.56, 20, 14).scale(1, 1.12, 0.9), L.fur, { at: [0, 0.72, 0], ink: 0.04 });
+    if (kind === 'sheep') [[0, 1.12, 0.08, 0.4], [-0.36, 0.86, 0.26, 0.3], [0.36, 0.86, 0.26, 0.3], [0, 0.62, 0.38, 0.32], [-0.36, 0.5, 0, 0.28], [0.36, 0.5, 0, 0.28], [0, 1.16, -0.22, 0.36]].forEach(([x, y, z, r]) => b.ball(r, 0xffffff, x, y, z, { ink: 0.022 })); // 蓬蓬的羊毛
     b.add(new THREE.SphereGeometry(0.4, 18, 12).scale(1, 1.1, 0.5), L.belly, { at: [0, 0.68, 0.34], ink: 0 });
     b.ball(0.62, L.fur, 0, 1.66, 0, { ink: 0.04 });
     if (L.top === 'mane') [[2.26, 0.12, 0.2], [2.2, -0.2, 0.24], [1.95, -0.46, 0.25], [2.1, 0.36, 0.15]].forEach(([y, z, r]) => b.ball(r, 0x7a4f30, 0, y, z, { ink: 0.025 }));
@@ -290,6 +292,29 @@ export function station() {
 }
 
 /* ---------- 事发地点的小道具 ---------- */
+// 小池塘：荷叶、芦苇，鸭子救护用
+export function pond() {
+  const g = new THREE.Group();
+  g.add(flat(9.2, 6.2, 0x9fd1a6, 0, 0.005, 0));
+  const water = new THREE.Mesh(new THREE.CircleGeometry(1, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fc3e6 }));
+  water.scale.set(4.2, 1, 2.6);
+  water.position.y = 0.012;
+  g.add(water);
+  const shine = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xc4ecf8, transparent: true, opacity: 0.75 }));
+  shine.scale.set(2.3, 1, 1.0);
+  shine.position.set(-0.9, 0.022, -0.5);
+  g.add(shine);
+  [[2.2, 0.6, 0.55], [-2.6, -0.7, 0.45], [0.6, -1.2, 0.4]].forEach(([x, z, r]) => {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(r, 18, 0.4, 5.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5fb35f }));
+    p.position.set(x, 0.032, z);
+    g.add(p);
+  });
+  [[-4.1, -1.5], [-3.7, 1.4], [3.9, -1.2]].forEach(([x, z]) => g.add(model((b) => {
+    b.cyl('y', 0.07, 1.9, 0x6d9c52, x, 0.95, z, { ink: 0.03 });
+    b.cyl('y', 0.1, 0.5, 0x8d6240, x, 1.95, z, { r1: 0.05, ink: 0.03 });
+  })));
+  return g;
+}
 export const slide = () => model((b) => {
   b.prof([[0, 3, 0.1], [0.4, 3.2, 0.1], [4.6, 0.35, 0.2], [5.4, 0.35, 0.05], [5.4, 0.15, 0.05], [4.5, 0.15, 0.2]], 1.3, 0xf9b52b, 0, { ink: 0.05 });
   [-1, 1].forEach((s) => { b.cyl('y', 0.09, 3.9, PAL.red, -0.1, 1.95, s * 0.6, { ink: 0.03 }); b.cyl('y', 0.09, 3.2, PAL.red, -1.1, 1.6, s * 0.6, { rot: [0, 0, -0.28], ink: 0.03 }); });

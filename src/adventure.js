@@ -5,7 +5,7 @@ import { buildRoadScene, makeBaseProps, model, laneAt, makeTapRing, faceCamera }
 import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from './levels.js';
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
-import { QUIZ, QUIZ_TELL, QUIZ_NO } from './quiz.js';
+import { QUIZ_SETS, pickQuizSet, QUIZ_TELL, QUIZ_NO } from './quiz.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
@@ -19,6 +19,8 @@ const LANE = 4.6;
 const laneZ = (l) => (l - 1) * LANE; // 三车道：0, 1, 2
 const SAVE_KEY = 'qiaqia_adventure_v1';
 const $ = (s) => document.querySelector(s);
+// 公平打乱（Fisher–Yates）：sort(random) 会把正确答案挤到第一个
+const shuffle = (a) => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
 function defaultSave() {
   return { driverName: '恰恰', unlocked: 1, stars: {}, badges: [], gears: [], muted: false };
@@ -518,7 +520,7 @@ export class Adventure {
       b.onclick = () => this.pickGear(gid, b);
       return b;
     });
-    $('#advCards').replaceChildren(...cards);
+    $('#advCards').replaceChildren(...shuffle(cards));
   }
 
   pickGear(gid, btn) {
@@ -598,6 +600,7 @@ export class Adventure {
     this.busy = false;
     this.eventState = { active: false, taps: 0, need: lv.road.event.taps };
     this.ask = null;
+    this.quizSeen = {};
     this.headlamp = false;
     this.magnetUntil = 0;
     this.boostUntil = 0;
@@ -803,7 +806,11 @@ export class Adventure {
   startAsk(gate) {
     if (gate.kind === 'robot') { this.startRobot(gate); return; }
     if (gate.kind === 'math') { this.startMath(gate); return; }
-    this.ask = { gate, step: 0, wait: 0 };
+    // 每种关卡有好几套题，每次换一套，同一局里不连着重复
+    this.quizSeen ||= {};
+    const set = pickQuizSet(gate.kind, this.quizSeen[gate.kind]);
+    if (QUIZ_SETS[gate.kind]) this.quizSeen[gate.kind] = set.id;
+    this.ask = { gate, step: 0, wait: 0, set };
     this.showAsk();
   }
 
@@ -923,8 +930,8 @@ export class Adventure {
   }
 
   showAsk() {
-    const { gate, step } = this.ask;
-    const q = QUIZ[gate.kind][step];
+    const { gate, step, set } = this.ask;
+    const q = set.steps[step];
     let wrong = 0;
     const light = q.pic === 'red' || q.pic === 'green';
     $('#advAskPic').innerHTML = light ? `<span class="askLight ${q.pic}"><i></i><i></i><i></i></span>` : q.pic;
@@ -951,9 +958,7 @@ export class Adventure {
       return b;
     });
     // 每次换位置，不能靠记位置蒙对
-    const shuffled = cards.slice();
-    for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
-    $('#advAskCards').replaceChildren(...shuffled);
+    $('#advAskCards').replaceChildren(...shuffle(cards));
     $('#advAsk').hidden = false;
     $('#advBubble').hidden = true;
     say(q.line);
@@ -964,7 +969,9 @@ export class Adventure {
     $('#advAsk').hidden = true;
     sfx.ding();
     this.bubble(q.ok);
-    say(q.okLine);
+    if (q.word) recordWord(q.word);
+    if (q.wordLine) say(q.wordLine, { then: () => { if (!isMuted()) say(q.okLine); } });
+    else say(q.okLine);
     this.stars++;
     this.updateStarHud();
     if (q.card !== undefined) $('#advPass').hidden = !q.card;
@@ -978,7 +985,7 @@ export class Adventure {
     a.wait -= dt;
     if (a.wait > 0) return;
     if (a.mode === 'robot' || a.mode === 'math') { a.gate.open = true; this.ask = null; return; }
-    const q = QUIZ[a.gate.kind][a.step];
+    const q = a.set.steps[a.step];
     if (q.light) a.gate.light = q.light;
     if (q.open) { a.gate.open = true; this.ask = null; return; }
     a.wait = 0;

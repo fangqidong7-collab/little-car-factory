@@ -8,8 +8,9 @@ import { makeTrafficCar } from './traffic.js';
 import { talk, sfx } from './audio.js';
 import {
   place, flat, tree, road, zebra, curveRoad, curveDashes, animal, flame, bandageRoll, bandageWrap, stretcher, rearDoors,
-  roadSign, hospital, garage, slide, bike, paddle,
+  roadSign, hospital, garage, slide, bike, paddle, pond,
 } from './rescueProps.js';
+import { EXTRA } from './rescueExtra.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -156,8 +157,8 @@ class Ambulance {
     const s = (this.scene = place());
     s.add(road(-70, 34, 0, 6.6));
     s.add(tree('tree', 8, -14, -12), tree('willow', 8, 8, -12), tree('pine', 8, -20, -9), tree('poplar', 9, 1, -14));
-    const prop = { slide, bike, tree: () => tree('tree', 7, 0, 0) }[call.place]();
-    prop.position.set(...{ slide: [-12, 0, 0.5], bike: [-9.2, 0, 1.6], tree: [-10.4, 0, -1] }[call.place]);
+    const prop = { slide, bike, tree: () => tree('tree', 7, 0, 0), pond }[call.place]();
+    prop.position.set(...{ slide: [-12, 0, 0.5], bike: [-9.2, 0, 1.6], tree: [-10.4, 0, -1], pond: [-11.4, 0, -0.6] }[call.place]);
     if (call.place === 'bike') prop.rotation.x = -1.15;
     s.add(prop, flat(12, 7.6, 0xe6d9ae, -8, -0.012, 0));
     // 受伤的小动物坐在担架旁边，等着包脚
@@ -812,4 +813,17 @@ class Tow {
   }
 }
 
-export const GAMES = { fire: Fire, ambulance: Ambulance, 'police-traffic': Traffic, 'police-chase': Chase, tow: Tow };
+// 池塘边的小鸭抽筋：和救护车一样的流程，换了事发地点
+class AmbPond extends Ambulance {
+  constructor(r, call) {
+    super(r, call);
+    this.photo = { eye: [-5.6, 4.2, 13], look: [-6.6, 1.6, 0.3] };
+    this.view = { look: [-4.6, 1.9, 0.4], off: [-4.2, 6.8, 20] };
+  }
+}
+
+export const GAMES = {
+  fire: Fire, ambulance: Ambulance, 'police-traffic': Traffic, 'police-chase': Chase, tow: Tow,
+  'amb-pond': AmbPond,
+  ...EXTRA,
+};

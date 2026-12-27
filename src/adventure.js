@@ -6,7 +6,7 @@ import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from 
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
 import { GATE_SETS, pickGateSet, QUIZ_TELL } from './quiz.js';
-import { pickCityEvent } from './weatherEvents.js';
+import { pickCityEvent, pickEventGear } from './weatherEvents.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
@@ -17,6 +17,13 @@ import { say, hush, sfx, bgm, isMuted } from './audio.js';
 import { bindMute, applyMute, toggleMute as toggleMuteAll, syncMuteUI as syncMuteAll } from './mute.js';
 
 const LANE = 4.6;
+
+// 装备的英文词：突发换装备时和中文名一起出现，顺手多认一个词
+const GEAR_EN = {
+  rain_tire: 'Rain Tire', wing: 'Wing', fog_lamp: 'Fog Lamp', canopy: 'Canopy', strap: 'Strap',
+  snorkel: 'Snorkel', ballast: 'Ballast', chain: 'Chain', defrost: 'Defrost', tarp: 'Tarp', plow: 'Plow',
+};
+const WARN_LINE = { rain: 'wx_warn_rain', wind: 'wx_warn_wind', snow: 'wx_warn_snow', sand: 'wx_warn_sand', hail: 'wx_warn_hail' };
 const laneZ = (l) => (l - 1) * LANE; // 三车道：0, 1, 2
 const SAVE_KEY = 'qiaqia_adventure_v1';
 const $ = (s) => document.querySelector(s);
@@ -196,6 +203,7 @@ export class Adventure {
     $('#advDexClose').onclick = () => { $('#advDex').hidden = true; if (this.autoPaused) { this.autoPaused = false; this.setPaused(false); } };
     $('#advGo').onclick = () => this.startRoad();
     $('#advEvBtn').onclick = () => this.tapEvent();
+    $('#advTowBtn').onclick = () => this.startTow();
     $('#advAgain').onclick = () => { const lv = this.levelIdx; this.ready(() => this.enterGarage(lv)); };
     $('#advNext').onclick = () => {
       const more = this.routePos + 1 < this.route.length;
@@ -494,78 +502,33 @@ export class Adventure {
     this.x = 0;
     this.z = 0;
     this.installed = [];
-    this.roundIdx = 0;
-    this.wrongCount = 0;
     this.buildPreviewRoad(lv);
     this.attachCar(this.carIdx, []);
     this.ui('garage');
     this.renderNodes(false);
     $('#advGo').hidden = true;
     $('#advWeatherTag').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.task?.name || lv.title}`;
-    this.renderRound();
-    say(lv.introLine, { then: () => { if (this.phase === 'garage') say(lv.rounds[0].line); } });
+    this.renderCheck();
+    say(lv.introLine, { then: () => { if (this.phase === 'garage') say('adv_check_go'); } });
   }
 
-  renderRound() {
-    const lv = LEVELS[this.levelIdx];
-    const round = lv.rounds[this.roundIdx];
-    this.wrongCount = 0;
+  // 出发前只做轻量车况检查：装备判断全部留到路上突发天气时临时换，天气不再提前剧透
+  renderCheck() {
     $('#advGo').hidden = true;
     $('#advCards').hidden = false;
-    this.bubble(round.prompt);
-    const cards = round.choices.map((gid) => {
-      const g = GEARS[gid];
-      const b = document.createElement('button');
-      b.className = 'advCard';
-      b.dataset.id = gid;
-      b.innerHTML = `<img src="${this.gearIcons[gid]}" alt="" /><b>${g.name}</b><small>${g.metaphor}</small>`;
-      b.onclick = () => this.pickGear(gid, b);
-      return b;
-    });
-    $('#advCards').replaceChildren(...shuffle(cards));
-  }
-
-  pickGear(gid, btn) {
-    const lv = LEVELS[this.levelIdx];
-    const round = lv.rounds[this.roundIdx];
-    if (gid !== round.correct) {
-      this.wrongCount++;
-      sfx.nope();
-      btn.classList.remove('shake');
-      void btn.offsetWidth;
-      btn.classList.add('shake');
-      const g = GEARS[gid];
-      this.bubble(g.wrongHint);
-      say(g.wrongLine);
-      if (this.wrongCount >= 2) {
-        const rightBtn = $(`#advCards button[data-id="${round.correct}"]`);
-        rightBtn?.classList.add('glow');
-      }
-      return;
-    }
-
-    // 选对！装到车上并点亮图鉴
-    sfx.click();
-    sfx.ding();
-    this.installed.push(gid);
-    this.unlockGear(gid);
-    mountGear(this.rig, this.carMeta.id, this.installed);
-    setStorybookStyle(this.rig, true);
-    this.bubble(GEARS[gid].demoText);
-    say(`adv_gear_${gid}`);
-    this.roundIdx++;
-    if (this.roundIdx < lv.rounds.length) {
-      $('#advCards').hidden = true;
-      setTimeout(() => {
-        if (this.active && this.phase === 'garage') {
-          this.renderRound();
-          say(lv.rounds[this.roundIdx].line);
-        }
-      }, 1600);
-    } else {
+    this.bubble('出发前点一下车车，检查车灯和轮胎吧！');
+    const b = document.createElement('button');
+    b.className = 'advCard';
+    b.innerHTML = `<img src="${this.gearIcons.rain_tire}" alt="" /><b>检查车况</b><small>车灯 · 轮胎 · 喇叭</small>`;
+    b.onclick = () => {
+      if (this.paused) return;
+      sfx.click(); sfx.ding();
+      this.bubble('车灯亮亮的，轮胎稳稳的，检查好啦！出发吧！');
+      say('adv_check_go');
       $('#advCards').hidden = true;
       $('#advGo').hidden = false;
-    }
+    };
+    $('#advCards').replaceChildren(b);
   }
 
   unlockGear(gid) {
@@ -594,6 +557,14 @@ export class Adventure {
     this.gentle = false;
     this.windTimer = 3.2;
     this.eventDone = false;
+    this.weatherEffectUntil = 0;
+    this.weatherBuffOk = false;
+    this.tow = null;
+    this.mudTracks = [];
+    this.resetWeatherVisual();
+    $('#advGear').hidden = true;
+    $('#advTow').hidden = true;
+    $('#advEv').hidden = true;
     this.shift = 0;
     this.cine = 0;
     this.sink = 0;
@@ -1124,58 +1095,259 @@ export class Adventure {
     el.textContent = `${icons} ${this.fruitCount}/3`;
   }
 
-  triggerEvent() {
-    const lv = LEVELS[this.levelIdx];
-    const ev = this.cityEvent;
-    let need = ev.taps;
-    const skillId = this.carMeta.skill.id;
-    if (ev.type === 'plow' && skillId === 'strong') {
-      need = 1; // 推土机/铲车/挖掘机用自己的铲子，1 下就够
-    } else if (ev.type === 'blow' && skillId === 'clean') {
-      need = 1; // 消防车/搅拌车 1 下就够
-    } else if (ev.type === 'plow') {
-      // 其他车借来铲雪保险杠
-      if (!this.installed.includes('plow')) {
-        this.installed.push('plow');
-        this.unlockGear('plow');
-        mountGear(this.rig, this.carMeta.id, this.installed);
-    setStorybookStyle(this.rig, true);
+  /* ---------- 途中突发天气：前兆 -> 临时换装备 -> 处置 -> 泥泞叫拖车 ---------- */
+  applyWeatherVisual(particle) {
+    if (!this.particles?.length) return;
+    const pMat = this.particles[0].material;
+    const sizes = {
+      rain: { c: 0xb8dcff, x: 0.9, y: 1.4, z: 0.9 },
+      hail: { c: 0xffffff, x: 2.2, y: 2.2, z: 2.2 },
+      sand: { c: 0xe8c070, x: 1.1, y: 1.1, z: 1.1 },
+      snow: { c: 0xffffff, x: 1.6, y: 1.6, z: 1.6 },
+    };
+    const s = sizes[particle] || sizes.rain;
+    pMat.color.setHex(s.c);
+    pMat.opacity = 0.9;
+    for (const m of this.particles) m.scale.set(s.x, s.y, s.z);
+    if (this.road?.scene?.fog) {
+      this._fogNear ??= this.road.scene.fog.near;
+      this._fogFar ??= this.road.scene.fog.far;
+      if (particle === 'rain' || particle === 'snow') {
+        this.road.scene.fog.near = Math.max(18, this._fogNear * 0.45);
+        this.road.scene.fog.far = Math.max(65, this._fogFar * 0.62);
       }
     }
+  }
+
+  resetWeatherVisual() {
+    if (this.particles?.length) {
+      const pMat = this.particles[0].material;
+      pMat.color.setHex(0xcce8ff);
+      pMat.opacity = 0.72;
+      for (const m of this.particles) m.scale.set(1, 1, 1);
+    }
+    if (this.road?.scene?.fog && this._fogNear != null) {
+      this.road.scene.fog.near = this._fogNear;
+      this.road.scene.fog.far = this._fogFar;
+    }
+  }
+
+  startWeatherEvent() {
+    const ev = this.cityEvent;
     this.eventDone = true;
-    this.eventState = { active: true, taps: 0, need };
+    this.weatherEffectUntil = this.x + 320;
+    this.weatherBuffOk = false;
+    this.applyWeatherVisual(ev.particle);
+    this.eventState = { active: true, phase: 'preview', timer: 2.1, ev, taps: 0, need: ev.taps };
+    this.bubble(ev.warn);
+    say(WARN_LINE[ev.particle] || 'wx_warn_rain');
+    if (ev.buff === 'wind') sfx.gust(); else if (ev.buff === 'snow') sfx.snow(); else sfx.wind();
+  }
+
+  updateWeatherFrame(dt) {
+    const st = this.eventState;
+    if (!st || !st.active || st.phase !== 'preview') return;
+    st.timer -= dt;
+    if (st.ev.buff === 'wind') this.shift = Math.sin(this.time * 4) * 1.0;
+    if (st.timer <= 0) this.showGearChoice();
+  }
+
+  showGearChoice() {
+    const st = this.eventState;
+    const ev = st.ev;
+    const target = pickEventGear(ev, this.save.gears);
+    if (!target) { this.startAction(); return; }
+    st.phase = 'gear';
+    st.gear = target;
+    st.wrong = 0;
+    const others = GEAR_ORDER.filter((g) => g !== target && GEARS[g].weather)
+      .sort((a, b) => (this.save.gears.includes(a) ? 1 : 0) - (this.save.gears.includes(b) ? 1 : 0))
+      .slice(0, 2);
+    const ids = shuffle([target, ...others]);
+    const cards = ids.map((gid) => {
+      const g = GEARS[gid];
+      const b = document.createElement('button');
+      b.className = 'robotCard';
+      b.dataset.ok = gid === target ? '1' : '';
+      const img = document.createElement('img');
+      img.src = this.gearIcons[gid]; img.alt = '';
+      b.append(img, `${g.name} ${GEAR_EN[gid] || ''}`);
+      b.onclick = () => {
+        if (this.paused || st.phase !== 'gear' || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
+        if (gid === target) {
+          $('#advGear').hidden = true;
+          this.installWeatherGear(gid);
+          this.startAction();
+          return;
+        }
+        st.wrong++;
+        sfx.nope();
+        b.classList.add('dimmed');
+        this.coolCards(cards);
+        say(g.wrongLine || 'en_robot_wrong');
+        this.bubble(g.wrongHint || '这件装备先收好，看看天气需要什么！');
+        if (st.wrong >= 2) cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
+      };
+      return b;
+    });
+    $('#advGearCards').replaceChildren(...cards);
+    $('#advGear').hidden = false;
+    $('#advBubble').hidden = true;
+    say('wx_gear_ask');
+  }
+
+  installWeatherGear(gid) {
+    if (!this.installed.includes(gid)) this.installed.push(gid);
+    this.unlockGear(gid);
+    mountGear(this.rig, this.carMeta.id, this.installed);
+    setStorybookStyle(this.rig, true);
+    this.weatherBuffOk = true;
+    this.shift = 0;
+    this.bubble(GEARS[gid].demoText);
+    say(`adv_gear_${gid}`);
+  }
+
+  startAction() {
+    const st = this.eventState;
+    const ev = st.ev;
+    const skillId = this.carMeta.skill.id;
+    let need = this.weatherBuffOk ? Math.max(1, ev.taps - 1) : ev.taps;
+    if (ev.type === 'plow' && skillId === 'strong') need = 1;
+    else if (ev.type === 'blow' && skillId === 'clean') need = 1;
+    else if (ev.type === 'plow' && !this.installed.includes('plow')) {
+      this.installed.push('plow');
+      this.unlockGear('plow');
+      mountGear(this.rig, this.carMeta.id, this.installed);
+      setStorybookStyle(this.rig, true);
+    }
+    if (ev.type === 'plow' && !this.snowWall && !this._snowCleared) {
+      const wall = this.props?.snowwall?.clone();
+      if (wall) { wall.position.set(this.x + 28, 0, 0); this.road.scene.add(wall); this.snowWall = wall; }
+    }
+    st.phase = 'action';
+    st.taps = 0;
+    st.need = need;
     $('#advEvBtn').textContent = `${ev.label} (${need})`;
     $('#advEv').hidden = false;
-    this.bubble(ev.prompt);
+    this.bubble(this.weatherBuffOk ? `${GEARS[st.gear].name}装好啦！${ev.prompt}` : ev.prompt);
     say(ev.line);
   }
 
   tapEvent() {
-    if (!this.eventState?.active) return;
-    if (this.eventState.zone) { this.tapSpecial(); return; }
-    const lv = LEVELS[this.levelIdx];
-    const ev = this.cityEvent;
-    this.eventState.taps++;
+    const st = this.eventState;
+    if (!st?.active) return;
+    if (st.zone) { this.tapSpecial(); return; }
+    if (st.phase !== 'action') return;
+    const ev = st.ev;
+    st.taps++;
     if (ev.type === 'plow') {
       sfx.snow();
       if (this.snowWall) this.snowWall.scale.multiplyScalar(0.68);
-    } else if (ev.type === 'blow' || ev.type === 'warm') {
-      sfx.wind();
-    } else {
-      sfx.click();
-    }
-    const left = Math.max(0, this.eventState.need - this.eventState.taps);
-    if (left > 0) {
-      $('#advEvBtn').textContent = `${ev.label} (${left})`;
-      return;
-    }
-    // 完成事件
-    this.eventState.active = false;
+    } else if (ev.type === 'blow' || ev.type === 'warm') sfx.wind();
+    else sfx.click();
+    const left = Math.max(0, st.need - st.taps);
+    if (left > 0) { $('#advEvBtn').textContent = `${ev.label} (${left})`; return; }
     $('#advEv').hidden = true;
-    if (this.snowWall) { this.road.scene.remove(this.snowWall); this.snowWall = null; }
+    if (this.snowWall) { this.road.scene.remove(this.snowWall); this.snowWall = null; this._snowCleared = true; }
     sfx.ding();
-    this.bubble('太棒啦，继续前进！');
-    say(ev.doneLine);
+    if (ev.stuck) { this.startStuck(); return; }
+    this.endWeatherEvent();
+  }
+
+  /* ---------- 泥泞陷车 -> 叫清障车 ---------- */
+  startStuck() {
+    const st = this.eventState;
+    st.phase = 'stuck';
+    this.v = 0;
+    this.bubble('哎呀，泥太深啦！车轮光打转开不动……');
+    say('wx_stuck');
+    $('#advTowBtn').textContent = '🚛 叫清障车来帮忙';
+    $('#advTow').hidden = false;
+  }
+
+  startTow() {
+    const st = this.eventState;
+    if (st.phase !== 'stuck') return;
+    st.phase = 'tow';
+    st.towT = 0;
+    $('#advTow').hidden = true;
+    this.bubble('清障车来喽！挂好绳子，稳稳把车车拉出来！');
+    say('wx_tow_go');
+    const trackMat = new THREE.MeshBasicMaterial({ color: 0x6b4b2a, transparent: true, opacity: 0.55 });
+    for (const dz of [-0.9, 0.9]) {
+      const track = new THREE.Mesh(new THREE.BoxGeometry(38, 0.04, 0.45), trackMat);
+      track.position.set(this.x + 18, 0.04, this.z + dz);
+      this.road.scene.add(track);
+      this.mudTracks.push(track);
+    }
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(7.5, 2.2, 3.1), new THREE.MeshLambertMaterial({ color: 0xffcc33 }));
+    body.position.set(0, 1.7, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.7, 2.9), new THREE.MeshLambertMaterial({ color: 0xffe27a }));
+    cab.position.set(2.1, 3.4, 0);
+    const boom = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 0.5), new THREE.MeshLambertMaterial({ color: 0x63707d }));
+    boom.position.set(-1.6, 3.5, 0); boom.rotation.z = -0.35;
+    g.add(body, cab, boom);
+    for (const wx of [-2.3, 2.3]) for (const wz of [-1.5, 1.5]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.4, 12), new THREE.MeshLambertMaterial({ color: 0x22242c }));
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(wx, 0.75, wz);
+      g.add(wheel);
+    }
+    g.position.set(this.x - 48, 0, this.z);
+    this.road.scene.add(g);
+    this.tow = { group: g, startX: this.x - 48, carStartX: this.x, rope: null };
+  }
+
+  updateTow(dt) {
+    const st = this.eventState;
+    if (!st || st.phase !== 'tow' || !this.tow) return;
+    st.towT += dt;
+    const t = Math.min(1, st.towT / 3.2);
+    if (t < 0.45) {
+      this.tow.group.position.x = this.tow.startX + 36 * (t / 0.45);
+    } else {
+      const pull = 34 * ((t - 0.45) / 0.55);
+      this.x = this.tow.carStartX + pull;
+      this.tow.group.position.x = this.tow.startX + 36 + pull;
+    }
+    if (!this.tow.rope && this.tow.group.position.x >= this.x - 12) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1, 6), new THREE.MeshBasicMaterial({ color: 0x5a4a32 }));
+      this.road.scene.add(rope);
+      this.tow.rope = rope;
+    }
+    if (this.tow.rope) {
+      const a = this.tow.group.position.x + 2, b = this.x - this.carMeta.len;
+      this.tow.rope.position.set((a + b) / 2, 2.0, this.z);
+      this.tow.rope.scale.set(1, Math.max(0.1, b - a), 1);
+      this.tow.rope.rotation.z = Math.PI / 2;
+    }
+    if (t >= 1) {
+      this.road.scene.remove(this.tow.group);
+      if (this.tow.rope) this.road.scene.remove(this.tow.rope);
+      this.tow = null;
+      if (this.stars > 0) { this.stars--; this.updateStarHud(); } // 绕路少拿一颗星，不失败
+      this.bubble('拉出来啦！绕了一小段路，继续出发吧！');
+      say('wx_tow_ok');
+      this.endWeatherEvent();
+    }
+  }
+
+  endWeatherEvent() {
+    const st = this.eventState;
+    const ev = st?.ev || this.cityEvent;
+    st.active = false;
+    st.phase = null;
+    this.shift = 0;
+    this.weatherEffectUntil = 0;
+    this.resetWeatherVisual();
+    $('#advGear').hidden = true;
+    $('#advTow').hidden = true;
+    $('#advEv').hidden = true;
+    if (!ev?.stuck) {
+      this.bubble('太棒啦，继续前进！');
+      say(ev?.doneLine);
+    }
   }
 
   /* ---------- 4. 结算与徽章 ---------- */
@@ -1280,7 +1452,9 @@ export class Adventure {
       }
       if (gate && !this.ask && this.x >= line - 0.4) this.startAsk(gate);
       this.updateAsk(dt);
-      const holding = this.eventState.active || !!this.ask || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
+      this.updateWeatherFrame(dt);
+      this.updateTow(dt);
+      const holding = (this.eventState.active && this.eventState.phase !== 'preview') || !!this.ask || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
       const inTunnel = this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x >= g.x - 10 && this.x <= g.end + 4);
       if (this.beams) {
         this.beams.visible = this.headlamp;
@@ -1291,6 +1465,14 @@ export class Adventure {
       let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : boosting ? 1.38 : this.gentle ? 0.8 : 1);
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
       if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
+      if (this.eventState.phase === 'preview') targetV = Math.min(targetV, lv.road.speed * 0.45);
+      // 没装对装备时，暴雨路滑降速、沙尘和团雾慢行，装好了就恢复
+      const evNow = this.eventState.ev;
+      if (evNow && this.x < (this.weatherEffectUntil || 0) && !this.weatherBuffOk) {
+        if (evNow.buff === 'rain') targetV *= 0.72;
+        else if (evNow.buff === 'sand') targetV *= 0.84;
+        else if (evNow.buff === 'fog') targetV *= 0.82;
+      }
       // 同车道前面有小车：跟着它慢慢开，留足车距，不撞上去也不把它推开
       if (!holding && this.traffic) {
         const lead = this.traffic.cars
@@ -1320,7 +1502,7 @@ export class Adventure {
 
       // 中途事件触发
       if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= this.cityEvent.at) {
-        this.triggerEvent();
+        this.startWeatherEvent();
       }
 
       // 碰撞检测（超级磁铁激活时，自动吸取附近所有车道的星星和水果）

@@ -683,9 +683,10 @@ class FindBear {
     const s = (this.scene = place());
     s.add(road(-50, 50, -6, 6.6), flat(30, 14, 0xdde4b6, 0, -0.012, 1));
     s.add(tree('tree', 9, -15, -11), tree('poplar', 10, 16, -12), tree('pine', 8, 21, -9), tree('willow', 8, -21, -8));
-    this.mom = Math.floor(Math.random() * 6);
+    const photoColor = Math.floor(Math.random() * SCARF.length); // 照片上熊妈妈的围巾颜色
     const order = SCARF.map((c, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    this.mom = order.indexOf(photoColor); // 真正戴着这条围巾的熊所在位置
     // 六位戴围巾的熊站成一排，只有一位的围巾颜色和照片一样
     this.bears = SCARF.map((_, i) => {
       const g = new THREE.Group();
@@ -720,12 +721,17 @@ class FindBear {
       [-1, 1].forEach((k) => { x.fillStyle = '#26232b'; x.beginPath(); x.arc(118 + k * 23, 96, 8, 0, 7); x.fill(); });
       x.fillStyle = '#f0d6b4'; x.beginPath(); x.ellipse(118, 124, 30, 22, 0, 0, 7); x.fill();
       x.fillStyle = '#4a3030'; x.beginPath(); x.arc(118, 118, 9, 0, 7); x.fill();
-      x.fillStyle = '#e84848'; // 占位，下面用真颜色覆盖
-      x.fillRect(222, 74, 62, 104);
-      x.fillStyle = '#' + new THREE.Color(SCARF[this.mom]).getHexString();
+      // 熊妈妈脖子上戴着对应颜色的围巾，旁边再放一块同色围巾色卡
+      const scarfHex = '#' + new THREE.Color(SCARF[photoColor]).getHexString();
+      x.fillStyle = scarfHex;
+      x.beginPath(); x.roundRect(76, 146, 84, 24, 10); x.fill();
+      x.lineWidth = 6; x.strokeStyle = '#17161d'; x.stroke();
+      x.fillStyle = scarfHex;
+      x.beginPath(); x.roundRect(132, 160, 22, 42, 8); x.fill(); x.stroke();
+      x.fillStyle = scarfHex;
       x.fillRect(226, 78, 54, 96);
       x.beginPath(); x.arc(252, 180, 26, 0, 7); x.fill();
-      x.strokeStyle = '#17161d'; x.lineWidth = 8; x.strokeRect(222, 74, 62, 104);
+      x.lineWidth = 8; x.strokeStyle = '#17161d'; x.strokeRect(222, 74, 62, 104);
     });
     const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.55), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
     this.card.add(p);

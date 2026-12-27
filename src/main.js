@@ -71,6 +71,7 @@ const photos = [];
 let gearIcons = {};
 let hl = null;
 let actK = 0;
+let actAt = 0;
 let entry = null;
 let camTween = null;
 let assembleRun = 0;
@@ -159,6 +160,7 @@ function show(i, ev = false, speak = true) {
   Object.assign(state, { i, ev, open: false, act: false, game: null, card: null });
   setLight(null);
   actK = 0;
+  actAt = 0;
   cur = rigOf(i, ev);
   scene.add(cur.root);
   fitStage();
@@ -563,7 +565,8 @@ $('.tools').onclick = (e) => {
     assembleRun++;
     cur.nodes.forEach((n) => { n.userData.target = 0; });
     const once = cur.act.honk;
-    state.act = once ? false : !state.act;
+    if (cur.act.autoReturn) { state.act = true; actAt = now(); }
+    else state.act = once ? false : !state.act;
     if (cur.act.honk) { sfx.honk(); hop = now(); }
     moveCamera(false, false, true);
     if (state.act || once) { say(cur.act.line, { who: 'car' }); setMood('happy', 3); }
@@ -694,7 +697,11 @@ function frame() {
   cur.root.position.y = calm ? Math.abs(Math.sin(t * 9)) * 0.35 * h + (talk.on && talk.who === 'car' ? Math.abs(Math.sin(t * 8)) * 0.05 : 0) : 0;
   cur.root.scale.y = calm ? 1 + Math.sin(t * 16) * 0.0035 : 1;
 
-  actK += ((state.act ? 1 : 0) - actK) * (1 - Math.exp(-dt * 3));
+  if (state.act && cur.act.autoReturn && t - actAt > cur.act.autoReturn) {
+    state.act = false;
+    refresh();
+  }
+  actK += ((state.act ? 1 : 0) - actK) * (1 - Math.exp(-dt * (cur.act.autoReturn ? 5 : 3)));
   cur.act.fn(actK, t, dt);
 
   cur.updateGround(state.open || !calm ? Math.max(...cur.nodes.map((n) => n.userData.k)) : 0);

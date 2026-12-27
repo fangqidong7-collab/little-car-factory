@@ -586,9 +586,9 @@ function fire() {
   both((s) => r.wheel(2.3, s * 1.1, 0.82, 0.64, C.cream));
   dualAxle(r, xa, C.cream);
   r.act = {
-    label: '升云梯', line: 'act_fire', siren: true, fn: (q, t) => {
-      ld.group.rotation.z = q * 0.75;
-      l2.group.position.x = q * 2.6;
+    label: '升云梯', line: 'act_fire', siren: true, autoReturn: 1.5, fn: (q, t) => {
+      ld.group.rotation.z = q * 0.45;
+      l2.group.position.x = q * 1.8;
       sr.meshes[0].material.emissive.setHex(q > 0.05 && Math.sin(t * 14) > 0 ? 0x4466ff : 0);
       sr.meshes[0].material.emissiveIntensity = 0.7;
     },

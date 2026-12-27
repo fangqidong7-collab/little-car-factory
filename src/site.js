@@ -74,6 +74,15 @@ export class Site {
     this.shop = buildKnowledgeShopModel();
     this.shop.position.set(-2 * CELL, 0, -2 * CELL);
     this.map.add(this.shop);
+    // 搬房子时的落点高亮框：绿色能放、红色不能放
+    this.moveMark = new THREE.Mesh(
+      new THREE.PlaneGeometry(CELL * 0.94, CELL * 0.94),
+      new THREE.MeshBasicMaterial({ color: 0x62d98a, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.moveMark.rotation.x = -Math.PI / 2;
+    this.moveMark.position.y = 0.08;
+    this.moveMark.visible = false;
+    this.map.add(this.moveMark);
     // 供货委托的三处固定店铺：水果店、面包店、镇上货站；门口堆货和亮灯会随委托进度变化
     this.orderShops = buildOrderShops();
     Object.values(this.orderShops).forEach((s) => this.map.add(s));
@@ -119,7 +128,7 @@ export class Site {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.active && this.phase === 'map') {
         this.pointers.set(e.pointerId, at(e));
-        if (this.pointers.size >= 2) { this.finger = null; this.pinch = this.pinchStart(); }
+        if (this.pointers.size >= 2) { this.cancelCarry(); this.finger = null; this.pinch = this.pinchStart(); }
         else this.mapDown(e.pointerId, ...at(e));
         return;
       }
@@ -442,11 +451,42 @@ export class Site {
   }
 
   setMoving(on) {
+    this.cancelCarry();
     this.moving = !!on;
-    this.carry = null;
     if (this.moving) this.setMode(null);
     $('#siteMove').classList.toggle('on', this.moving);
     $('#siteMove').textContent = this.moving ? '✓ 摆好了' : '搬房子';
+  }
+  // 中断拖拽（双指、切模式、退出搬房子）时把房子放回原位，不能让它浮在半空
+  cancelCarry() {
+    if (this.carry) {
+      this.carry.house.position.copy(this.carry.house.userData.home);
+      this.carry = null;
+    }
+    if (this.moveMark) this.moveMark.visible = false;
+  }
+  // 能不能把 from 处的房子放到 cell：与 account.moveHouse 的条件保持一致
+  canMoveTo(from, cell) {
+    if (!from || !cell || (cell.gx === from.gx && cell.gz === from.gz)) return false;
+    if (!isLot(cell.gx, cell.gz)) return false;
+    return !!houseAt(cell.gx, cell.gz) || !isBumpy(cell.gx, cell.gz);
+  }
+  // 直接对房子模型做射线检测，斜视角下按屋顶/墙面也能准确抓到，不会落到地面投影后面的格子
+  houseAtScreen(cx, cy) {
+    if (!this.moving) return null;
+    this.spot(cx, cy, 'y', 0); // 刷新 this.ray
+    const houses = [];
+    const byHouse = new Map();
+    for (const rec of this.blocks.values()) if (rec.house) { houses.push(rec.house); byHouse.set(rec.house, rec); }
+    const hit = this.ray.intersectObjects(houses, true);
+    for (const h of hit) {
+      let o = h.object;
+      while (o) {
+        if (byHouse.has(o)) return byHouse.get(o);
+        o = o.parent;
+      }
+    }
+    return null;
   }
 
   /* ---------- 加新地块 / 修路：点亮能扩张的格子，让孩子自己点 ---------- */
@@ -848,15 +888,30 @@ export class Site {
     const p2 = this.spot(x, y + 8, 'y', 0);
     this.panKX = (p1.x - p0.x) / 8;
     this.panKZ = (p2.z - p0.z) / 8;
-    const lot = this.moving && this.lotAt(x, y);
-    if (lot && lot.h) { this.carry = lot; sfx.pop(); }
+    const lot = this.houseAtScreen(x, y);
+    if (lot && lot.h) {
+      this.carry = lot;
+      const w = lot.house.getWorldPosition(new THREE.Vector3());
+      this.carryOff = { x: w.x - lot.x, z: w.z - lot.z };
+      sfx.pop();
+    }
   }
   mapMove(x, y) {
     this.touch();
     this.fingerX = x;
     if (this.carry) {
       const p = this.spot(x, y, 'y', 0);
-      this.carry.house.position.set(p.x - this.carry.x, 2, p.z - this.carry.z + 1);
+      const cell = this.cellAt(x, y);
+      const can = this.canMoveTo(this.carry, cell);
+      // 先算世界坐标，再换算到院子的局部坐标：房子朝向再怎么转，拖动方向都和手指一致
+      const world = new THREE.Vector3((cell ? cell.x : p.x) + this.carryOff.x, 2, (cell ? cell.z : p.z) + this.carryOff.z);
+      this.carry.g.updateMatrixWorld(true);
+      this.carry.house.position.copy(this.carry.yard.worldToLocal(world));
+      this.moveMark.visible = !!cell;
+      if (cell) {
+        this.moveMark.position.set(cell.x, 0.08, cell.z);
+        this.moveMark.material.color.setHex(can ? 0x62d98a : 0xf07b7b);
+      }
       return;
     }
     if (Math.hypot(x - this.from[0], y - this.from[1]) > 10) this.panned = true;
@@ -868,6 +923,7 @@ export class Site {
     const from = this.carry;
     if (!from) { if (!this.panned && !cancel) this.tapMap(x, y); return; }
     this.carry = null;
+    this.moveMark.visible = false;
     const target = cancel ? null : this.cellAt(x, y);
     if (target && (target.gx !== from.gx || target.gz !== from.gz) && moveHouse({ gx: from.gx, gz: from.gz }, { gx: target.gx, gz: target.gz })) {
       sfx.ding();

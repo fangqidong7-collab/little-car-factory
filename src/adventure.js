@@ -776,7 +776,7 @@ export class Adventure {
     this.puff(z.group.position.x, 0.6, 0, 6, 0xe9e4d6);
     if (n < st.need) { $('#advEvBtn').textContent = `${label} (${st.need - n})`; return; }
     st.active = false;
-    z.wait = 1.5; // 先看完动作，再收回来出发
+    z.wait = 0.9; // 抬一下看完就收回来，不让云梯长时间立在路上
     $('#advEv').hidden = true;
   }
 
@@ -2148,7 +2148,8 @@ export class Adventure {
       if (!this.wet) { this.puff(this.x, 0.5, this.z, 24, 0xd6f3ff); sfx.splash(); }
     } else if (this.wet) this.actWant = 0;
     this.wet = inRiver;
-    this.actQ += (this.actWant - this.actQ) * (1 - Math.exp(-dt * 3));
+    this.actQ += (this.actWant - this.actQ) * (1 - Math.exp(-dt * (this.carMeta.id === 'fire' ? 5 : 3)));
+    if (!this.actWant && this.actQ < 0.02) this.actQ = 0; // 收尾直接归零，平放不残留
     this.rig.act.fn(this.actQ, this.time, dt);
     this.yawNow = (this.yawNow || 0) + ((this.yaw || 0) - (this.yawNow || 0)) * (1 - Math.exp(-dt * 4));
 

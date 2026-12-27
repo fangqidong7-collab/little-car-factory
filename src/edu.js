@@ -352,6 +352,11 @@ export const EDU_LINES = {
   adv_amb_call: '喂，镇长吗？路上有居民脚受伤啦，快派救护车来！',
   adv_amb_coming: '救护车来啦！跟着 Hospital 路牌，把伤员送到医院！',
   adv_amb_veteran: '你已经在小镇里救过伤员啦，这次换你来给救护车带路！',
+  adv_escort_go: '救护车跟上来啦！看路面和路牌，把车开进安全车道给它开路！',
+  adv_escort_pass: '开路成功！救护车稳稳跟过来了！',
+  adv_escort_hit: '哎呀，这条路不好走！快换到有医院路牌指引的安全车道！',
+  adv_escort_arrive: '到医院啦！救护车开进院子，医生马上来帮忙，谢谢你一路护送！',
+  adv_escort_hint: '看清楚：冰面、施工和泥坑都绕开，沿着 Hospital 路牌走！',
   resc_link_adv: '对了，大冒险路上也有一位脚受伤的居民哦！遇到时先叫救护车，再跟着 Hospital 路牌走！',
   // 数学扩展题型与材料单词
   en_word_flour: { text: 'Flour!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },

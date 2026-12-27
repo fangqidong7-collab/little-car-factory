@@ -574,7 +574,7 @@ export class Adventure {
     $('#advGear').hidden = true;
     $('#advTow').hidden = true;
     $('#advEv').hidden = true;
-    $('#advFork').hidden = true;
+    this.cleanupEscort();
     $('#advSign').hidden = true;
     this.fork = null;
     this.forkTurn = null;
@@ -1150,9 +1150,9 @@ export class Adventure {
     });
   }
 
-  /* ---------- 急救送医：先呼叫救护车，再经 3 个岔路口看 Hospital / Red Cross 路牌送医 ---------- */
+  /* ---------- 急救送医：打电话 → 救护车跟上 → 点车道真实开路 → 开到医院 ---------- */
   startAmbCall(gate) {
-    this.fork = { gate, step: 0, total: 3, timeLeft: 36, phase: 'call' };
+    this.fork = { gate, step: 0, total: 3, timeLeft: 45, phase: 'call', group: null, spots: [], arriveX: 0, wait: 0, slip: 0 };
     this.ask = { gate, mode: 'ambcall', wait: 0 };
     $('#advFork').hidden = true;
     const veteran = (account.ambDone || 0) > 0;
@@ -1167,16 +1167,23 @@ export class Adventure {
   callAmbulance() {
     const f = this.fork;
     if (!f || f.phase !== 'call' || this.paused || this.ask?.mode !== 'ambcall') return;
-    f.phase = 'fork';
+    f.phase = 'escort';
     $('#advCallAmb').hidden = true;
     sfx.ring();
     this.spawnAmbulance();
-    say('adv_amb_coming');
-    this.bubble('救护车来啦！跟着 Hospital 路牌送医！');
-    this.ask.wait = 1.6;
+    this.buildEscort(f);
+    // 护送段专心开路，不被其它答题闸口、车流停靠或突发天气打断
+    f.gate.open = true;
+    for (const g of this.gates) if (!g.open && g.x < f.arriveX + 40) g.open = true;
+    for (const z of this.zones) if (z.at < f.arriveX + 20) z.done = true;
+    this.ask = null;
+    $('#advFork').hidden = false;
+    this.renderEscortHud();
+    say('adv_escort_go');
+    this.bubble('救护车跟上来啦！看路牌，把车开进安全车道给它开路！');
   }
 
-  // 用救援中心同款救护车模型演一段呼啸而过，让两个模式互相认得
+  // 救护车从后方驶来，跟着主车一起走，而不是演完一段就消失
   spawnAmbulance() {
     const v = VEHICLES.find((x) => x.id === 'ambulance');
     if (!v || !this.road?.scene) return;
@@ -1184,124 +1191,227 @@ export class Adventure {
     setStorybookStyle(rig, true);
     const amb = rig.root;
     amb.scale.setScalar(0.85);
-    const x0 = this.x - 12;
-    amb.position.set(x0, 0, laneZ(2));
+    amb.position.set(this.x - 22, 0, laneZ(2));
     this.road.scene.add(amb);
-    this.ambulanceAct = { mesh: amb, t: 0, x0 };
+    this.ambulanceAct = { mesh: amb, follow: true };
   }
 
-  updateAmbulance(dt) {
-    const a = this.ambulanceAct;
-    if (!a) return;
-    a.t += dt;
-    a.mesh.position.set(a.x0 + a.t * 20, Math.sin(a.t * 20) > 0 ? 0.14 : 0, laneZ(2));
-    if (a.t > 2.6) { a.mesh.removeFromParent(); this.ambulanceAct = null; }
+  // 路面上的真实障碍：冰面 / 施工锥筒 / 泥坑各堵两条车道，留一条安全道
+  escortHazard(kind) {
+    const g = new THREE.Group();
+    if (kind === 'ice') {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 3.7), new THREE.MeshBasicMaterial({ color: 0x9bdcff, transparent: true, opacity: 0.82, depthWrite: false }));
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.position.y = 0.035;
+      g.add(sheet);
+      for (let i = 0; i < 3; i++) {
+        const cube = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45 + (i % 2) * 0.2, 0), new THREE.MeshLambertMaterial({ color: 0xdff5ff }));
+        cube.position.set(-2 + i * 2, 0.35, (i % 2 ? 1 : -1) * 0.9);
+        g.add(cube);
+      }
+    } else if (kind === 'cone') {
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.4, 10), new THREE.MeshLambertMaterial({ color: 0xff8030 }));
+        cone.position.set(-2.4 + i * 2.4, 0.7, 0);
+        g.add(cone);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.28, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        band.position.set(-2.4 + i * 2.4, 0.9, 0);
+        g.add(band);
+      }
+    } else {
+      const mud = new THREE.Mesh(new THREE.CircleGeometry(1.9, 18), new THREE.MeshLambertMaterial({ color: 0x6f4f32 }));
+      mud.rotation.x = -Math.PI / 2;
+      mud.scale.set(1.8, 0.95, 1);
+      mud.position.y = 0.03;
+      g.add(mud);
+      for (let i = 0; i < 3; i++) {
+        const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 0), new THREE.MeshLambertMaterial({ color: 0x9c8b7a }));
+        rock.position.set(-1.8 + i * 1.8, 0.3, (i % 2 ? 1 : -1) * 0.8);
+        g.add(rock);
+      }
+    }
+    return g;
   }
 
-  renderFork() {
+  escortBoard(text, color = '#e35b5b') {
+    const tex = canvasTex(512, 180, (c) => {
+      c.fillStyle = color;
+      c.fillRect(0, 0, 512, 180);
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 10;
+      c.strokeRect(8, 8, 496, 164);
+      c.fillStyle = '#ffffff';
+      c.font = '900 62px "Yuanti SC", "PingFang SC", sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(text, 256, 92);
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.0), new THREE.MeshBasicMaterial({ map: tex }));
+    m.rotation.y = -Math.PI / 2;
+    return m;
+  }
+
+  escortHospital() {
+    const g = new THREE.Group();
+    const pillarMat = new THREE.MeshLambertMaterial({ color: 0xf4efe3 });
+    for (const z of [-7.6, 7.6]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 7.2, 10), pillarMat);
+      p.position.set(0, 3.6, z);
+      g.add(p);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 16.2), pillarMat);
+    beam.position.set(0, 7.2, 0);
+    g.add(beam);
+    const board = this.escortBoard('✚ Hospital 医院', '#e35b5b');
+    board.scale.set(1.85, 1.25, 1);
+    board.position.set(-0.4, 7.1, 0);
+    g.add(board);
+    // 路边医院小楼，让「送到医院」真的看得见
+    const b = new THREE.Mesh(new THREE.BoxGeometry(10, 6.2, 7), new THREE.MeshLambertMaterial({ color: 0xfff5e8 }));
+    b.position.set(5, 3.1, -13.5);
+    g.add(b);
+    const red = new THREE.MeshBasicMaterial({ color: 0xe35b5b });
+    const crossA = new THREE.Mesh(new THREE.BoxGeometry(0.6, 2.6, 0.8), red);
+    const crossB = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 2.6), red);
+    crossA.position.set(-0.2, 3.4, -13.5);
+    crossB.position.set(-0.2, 3.4, -13.5);
+    g.add(crossA, crossB);
+    return g;
+  }
+
+  buildEscort(f) {
+    const lv = LEVELS[this.levelIdx];
+    const group = new THREE.Group();
+    const base = Math.min(f.gate.x + 58, lv.road.goal - 220);
+    const room = Math.max(46, Math.min(74, (lv.road.goal - base - 90) / 3));
+    const kinds = shuffle(['ice', 'cone', 'mud']);
+    const words = ['Hospital', 'Red Cross', 'Hospital'];
+    const wordLines = ['en_word_hospital', 'en_word_red_cross', 'en_word_hospital'];
+    const wordOkLines = ['en_word_hospital_ok', 'en_word_red_cross_ok', 'en_word_hospital_ok'];
+    f.spots = [];
+    for (let i = 0; i < 3; i++) {
+      const x = base + i * room;
+      const safe = Math.floor(Math.random() * 3);
+      for (const l of [0, 1, 2]) {
+        if (l !== safe) {
+          const m = this.escortHazard(kinds[i]);
+          m.position.set(x, 0, laneZ(l));
+          group.add(m);
+        }
+      }
+      // 安全车道地面绿色通行带 + 路牌，孩子看路牌自己把车开过去
+      const safeStrip = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 3.6), new THREE.MeshBasicMaterial({ color: 0x8be6a8, transparent: true, opacity: 0.65, depthWrite: false }));
+      safeStrip.rotation.x = -Math.PI / 2;
+      safeStrip.position.set(x, 0.03, laneZ(safe));
+      group.add(safeStrip);
+      const board = this.escortBoard(`✚ ${words[i]}`, i === 1 ? '#2f6fc0' : '#e35b5b');
+      board.position.set(x - 14, 2.7, laneZ(safe));
+      group.add(board);
+      f.spots.push({ x, safe, word: words[i], wordLine: wordLines[i], wordOkLine: wordOkLines[i], hit: false });
+    }
+    f.arriveX = base + 3 * room + 24;
+    const hosp = this.escortHospital();
+    hosp.position.set(f.arriveX + 14, 0, 0);
+    group.add(hosp);
+    f.group = group;
+    this.road.scene.add(group);
+  }
+
+  renderEscortHud() {
     const f = this.fork;
     if (!f) return;
-    $('#advForkText').textContent = `急救送医：第 ${f.step + 1} / ${f.total} 个岔路口`;
     $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
-    $('#advForkSteps').textContent = '🚑 ' + '➡️'.repeat(f.step) + '🏥';
-    const word = f.step % 2 === 0 ? 'Hospital' : 'Red Cross';
-    const wordLine = f.step % 2 === 0 ? 'en_word_hospital' : 'en_word_red_cross';
-    const wordOkLine = f.step % 2 === 0 ? 'en_word_hospital_ok' : 'en_word_red_cross_ok';
-    const goodRight = Math.random() < 0.5;
-    f.goodRight = goodRight;
-    const decoy = ['🌳 树林', '🐟 池塘', '🧊 冰面'][(f.step + Math.floor(Math.random() * 3)) % 3];
-    const mk = (isGood, label) => {
-      const box = document.createElement('div');
-      box.className = 'robotOpt';
-      if (isGood) {
-        const ear = document.createElement('button');
-        ear.className = 'optSay'; ear.type = 'button'; ear.textContent = '🔊';
-        ear.setAttribute('aria-label', `听 ${word}`);
-        ear.onclick = () => say(wordLine);
-        box.append(ear);
-      }
-      const b = document.createElement('button');
-      b.className = 'robotCard';
-      b.dataset.ok = isGood ? '1' : '';
-      const s = document.createElement('span');
-      s.textContent = isGood ? '✚' : label.split(' ')[0];
-      b.append(s, label);
-      b.onclick = () => this.pickFork(isGood, word, wordOkLine);
-      box.append(b);
-      return box;
-    };
-    $('#advForkCards').replaceChildren(
-      goodRight ? mk(false, decoy) : mk(true, word),
-      goodRight ? mk(true, word) : mk(false, decoy),
-    );
-    $('#advFork').hidden = false;
-    $('#advBubble').hidden = true;
+    $('#advForkSteps').innerHTML = Array.from({ length: f.total }, (_, i) => `<i class="${i < f.step ? 'on' : ''}"></i>`).join('');
   }
 
-  pickFork(isGood, word, wordOkLine) {
+  updateEscort(dt) {
     const f = this.fork;
-    if (!f || this.ask?.wait || this.paused) return;
-    if (!isGood) {
-      f.timeLeft = Math.max(0, f.timeLeft - 5); // 绕一段弯路，宽松不失败
-      sfx.nope();
-      this.bubble('这条路绕远啦，再看看红十字路牌！');
-      say('adv_fork_wrong');
+    if (!f || f.phase === 'call') return;
+    if (f.phase === 'escort') {
+      if (!f.done) f.timeLeft = Math.max(0, f.timeLeft - dt);
       $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
+    }
+    // 救护车跟着主车走；到达医院时开到门楼下停稳
+    const a = this.ambulanceAct;
+    if (a?.follow) {
+      const tx = f.phase === 'arrive' ? f.arriveX + 16 : this.x - 14;
+      const tz = f.phase === 'arrive' ? 0 : laneZ(this.lane);
+      a.mesh.position.x += (tx - a.mesh.position.x) * Math.min(1, dt * 3.6);
+      a.mesh.position.z += (tz - a.mesh.position.z) * Math.min(1, dt * 2.8);
+      a.mesh.position.y = Math.sin(this.time * 18) > 0 ? 0.12 : 0;
+    }
+    if (f.slip > 0) {
+      f.slip = Math.max(0, f.slip - dt);
+      this.shift = Math.sin(f.slip * 22) * 1.5 * (f.slip / 0.7);
+      if (!f.slip) this.shift = 0;
+    }
+    if (f.phase === 'arrive') {
+      f.wait -= dt;
+      if (f.wait <= 0) this.finishEscort();
       return;
     }
-    sfx.ding();
-    recordWord(word);
-    this.forkTurn = { dir: f.goodRight ? 1 : -1, t: 0.8 }; // 车拐进选中的岔路，再回主路
-    this.bubble(`选对啦！沿着 ${word} 路牌走！`);
-    say(wordOkLine);
-    f.step++;
-    this.ask.wait = 1.1;
-    $('#advFork').hidden = true;
+    if (f.phase !== 'escort') return;
+    for (const s of f.spots) {
+      if (s.hit || this.x < s.x) continue;
+      s.hit = true;
+      if (Math.abs(this.z - laneZ(s.safe)) < LANE * 0.62) {
+        f.step++;
+        recordWord(s.word);
+        sfx.ding();
+        this.renderEscortHud();
+        this.bubble(`开路成功！沿着 ${s.word} 安全通过！`);
+        say(s.wordOkLine);
+      } else {
+        f.timeLeft = Math.max(0, f.timeLeft - 4);
+        this.v *= 0.55;
+        f.slip = 0.7;
+        sfx.nope();
+        this.renderEscortHud();
+        this.bubble('这段路不好走！快开到有医院路牌的安全车道！');
+        say('adv_escort_hit');
+      }
+    }
+    if (this.x >= f.arriveX) {
+      f.phase = 'arrive';
+      f.wait = 2.0;
+      this.v = 0;
+      this.bubble('到医院啦！救护车开进院子，医生马上来帮忙！');
+      say('adv_escort_arrive');
+      sfx.ding();
+    }
   }
 
-  finishFork() {
+  finishEscort() {
     const f = this.fork;
     if (!f) return;
-    f.gate.open = true;
-    this.fork = null;
-    this.ask = null;
-    $('#advFork').hidden = true;
-    $('#advCallAmb').hidden = true;
     const bonus = f.timeLeft > 0;
     if (bonus) { this.stars += 3; this.updateStarHud(); }
-    // 在救援中心当过救护车司机的老手，额外奖 1 颗星
     const veteran = (account.ambDone || 0) > 0;
     if (veteran) { this.stars += 1; this.updateStarHud(); }
     const msg = (bonus ? '送到医院啦！按时送到，额外奖励 3 颗星！' : '送到医院啦！医生马上来帮忙，谢谢你！')
       + (veteran ? ' 小镇救援老手再加 1 颗星！' : '');
     this.bubble(msg);
     say(bonus ? 'adv_fork_bonus' : 'adv_fork_done');
+    this.cleanupEscort();
+  }
+
+  cleanupEscort() {
+    if (this.fork?.group) this.fork.group.removeFromParent();
+    if (this.ambulanceAct?.follow) {
+      this.ambulanceAct.mesh.removeFromParent();
+      this.ambulanceAct = null;
+    }
+    this.fork = null;
+    this.forkTurn = null;
+    this.shift = 0;
+    this.ask = null;
+    $('#advFork').hidden = true;
+    $('#advCallAmb').hidden = true;
   }
 
   updateAsk(dt) {
     const a = this.ask;
     if (!a) return;
-    if (a.mode === 'ambcall') {
-      if (!a.wait) return;
-      a.wait -= dt;
-      if (a.wait > 0) return;
-      this.fork.phase = 'fork';
-      this.ask = { gate: this.fork.gate, mode: 'fork', wait: 0 };
-      this.renderFork();
-      say('adv_fork_q');
-      return;
-    }
-    if (a.mode === 'fork') {
-      const f = this.fork;
-      if (f && !a.wait) f.timeLeft = Math.max(0, f.timeLeft - dt);
-      if (f) $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
-      if (!a.wait) return;
-      a.wait -= dt;
-      if (a.wait > 0) return;
-      if (!f || f.step >= f.total) this.finishFork();
-      else { a.wait = 0; this.renderFork(); say('adv_fork_q'); }
-      return;
-    }
     if (!a.wait) return;
     a.wait -= dt;
     if (a.wait > 0) return;
@@ -1772,7 +1882,7 @@ export class Adventure {
 
     if (this.phase === 'run') {
       // 快到专属场景时自动回到中间车道，稳稳停在正前方
-      const stop = this.sp.kind === 'stop' ? this.zones.find((z) => !z.done && this.x > z.at - 32) : null;
+      const stop = !this.fork && this.sp.kind === 'stop' ? this.zones.find((z) => !z.done && this.x > z.at - 32) : null;
       this.busy = !!stop;
       if (stop && !stop.told) {
         // 先说清楚前面有事，再慢慢靠到中间
@@ -1782,7 +1892,7 @@ export class Adventure {
       }
       if (stop) this.lane = 1;
       // 红灯和收费站：先慢下来，停稳了再问小司机该怎么做；前面有车就排在后头，不叠在一起
-      const gate = this.gates.find((g) => !g.open && this.x > g.x - 62);
+      const gate = this.fork ? null : this.gates.find((g) => !g.open && this.x > g.x - 62);
       let line = gate ? gate.x - 7 : 0;
       if (gate && this.traffic) {
         const ahead = this.traffic.cars.find((c) => !this.traffic.hidden(c.x)
@@ -1801,8 +1911,8 @@ export class Adventure {
       this.updateAsk(dt);
       this.updateWeatherFrame(dt);
       this.updateTow(dt);
-      this.updateAmbulance(dt);
-      const holding = (this.eventState.active && this.eventState.phase !== 'preview') || !!this.ask || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
+      this.updateEscort(dt);
+      const holding = (this.eventState.active && this.eventState.phase !== 'preview') || !!this.ask || this.fork?.phase === 'arrive' || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
       const inTunnel = this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x >= g.x - 10 && this.x <= g.end + 4);
       if (this.beams) {
         this.beams.visible = this.headlamp;
@@ -1869,7 +1979,7 @@ export class Adventure {
       if (danger) this.safeStrip.position.set(this.x + 12, 0, laneZ(this.lane === 1 ? 2 : 1));
 
       // 中途事件触发
-      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= this.cityEvent.at - 30) {
+      if (!this.eventDone && !this.eventState.active && !this.ask && !this.fork && this.x >= this.cityEvent.at - 30) {
         this.startWeatherEvent();
       }
 
@@ -2104,8 +2214,7 @@ export class Adventure {
     hush();
     bgm.stop();
     this.active = false;
-    this.ambulanceAct?.mesh.removeFromParent();
-    this.ambulanceAct = null;
+    this.cleanupEscort();
     $('#advUI').hidden = true;
     $('#advDex').hidden = true;
     $('#advCallAmb').hidden = true;

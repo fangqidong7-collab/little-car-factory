@@ -243,8 +243,10 @@ function defaults() {
     gridV: GRID_V,
     carCare: {},
     fruitRuns: {},
-    lastCity: -1, // 天气大冒险上次去的城市，下次进来接着去那儿
+    lastCity: -1, // 天气大冒险上次去的场景（LEVELS 索引）
     lastWeatherEvent: '', // 上次遇到的突发事故，同城连续两局不重复
+    lastWeather: '', // 上次抽到的主天气，下一局尽量换一个
+    advV: 2, // 大冒险场景结构版本：2 = 广州拆成 3 个场景
     ambDone: 0, // 在救援中心完成过几次救护车救援（与大冒险急救送医互相认得）
     shopDecor: [], // 知识小铺里已经用星星买好的布置
     learnLog: [], // 学习轨迹 [天数, 类型, 标识]，给知识小铺与家长周报回看
@@ -318,6 +320,13 @@ function load() {
     const d = JSON.parse(raw);
     if (!d || typeof d !== 'object') return def;
     const legacy = d.gridV !== GRID_V || !d.townGrid || typeof d.townGrid !== 'object';
+    // 大冒险旧档（8 城单场景）→ 广州拆成 3 个场景后的新顺序，旧城市索引/解锁进度映射过来不丢
+    const legacyAdv = d.advV !== 2;
+    const rawUnlocked = Number.isInteger(d.unlocked) && d.unlocked >= 1 ? d.unlocked : 1;
+    const advUnlocked = legacyAdv ? Math.min(24, rawUnlocked <= 1 ? 3 : rawUnlocked + 2) : Math.min(24, rawUnlocked);
+    const oldCityMap = [0, 3, 4, 5, 6, 7, 8, 9];
+    const rawCity = Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1;
+    const lastCity = legacyAdv && rawCity >= 0 && rawCity < oldCityMap.length ? oldCityMap[rawCity] : rawCity;
     const grid = legacy ? legacyGrid(d) : cleanGrid(d.townGrid);
     // 盖好的房子脚下一定要有一块地；旧档按 p 换到新格子
     const houses = readHouses(d.builtHouses, legacy).filter((h) => {
@@ -332,7 +341,7 @@ function load() {
     return {
       driverName: typeof d.driverName === 'string' ? d.driverName.slice(0, 8) : def.driverName,
       named: d.named === true,
-      unlocked: Number.isInteger(d.unlocked) && d.unlocked >= 1 && d.unlocked <= 8 ? d.unlocked : 1,
+      unlocked: advUnlocked,
       stars: d.stars && typeof d.stars === 'object' ? d.stars : {},
       badges: Array.isArray(d.badges) ? d.badges.filter((x) => typeof x === 'string') : [],
       gears: Array.isArray(d.gears) ? d.gears.filter((x) => typeof x === 'string') : [],
@@ -350,8 +359,10 @@ function load() {
       gridV: GRID_V,
       carCare: readCare(d.carCare),
       fruitRuns: readRuns(d.fruitRuns),
-      lastCity: Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1,
+      lastCity,
       lastWeatherEvent: typeof d.lastWeatherEvent === 'string' ? d.lastWeatherEvent : '',
+      lastWeather: typeof d.lastWeather === 'string' ? d.lastWeather : '',
+      advV: 2,
       ambDone: Number.isInteger(d.ambDone) && d.ambDone >= 0 ? d.ambDone : 0,
       shopDecor: Array.isArray(d.shopDecor) ? [...new Set(d.shopDecor.filter((x) => SHOP_DECOR.some((s) => s.id === x)))] : [],
       learnLog: Array.isArray(d.learnLog) ? d.learnLog.filter((x) => Array.isArray(x) && x.length === 3 && Number.isFinite(x[0]) && typeof x[1] === 'string' && typeof x[2] === 'string').slice(-LOG_LIMIT) : [],

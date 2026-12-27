@@ -220,8 +220,8 @@ const LAND = {
   ],
 };
 
-export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null, spots = []) {
-  // 冒险模式：8 关按地理位置各自配专属水彩地标与小动物（只有广州有广州塔）
+export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, region = null, spots = [], spec = null) {
+  // 冒险模式：按地理位置/场景配专属水彩地标与小动物；spec 可自定义本场景的画片种类、高度与间距（数量）
   // 地标都是绘本画片，需要始终正对镜头（billboard），不然侧面看就是一张纸片
   const card = (key, h) => storyCard(key, h, { billboard: true });
   const REGION_LAND = {
@@ -234,14 +234,18 @@ export function addLandmarks(scene, type, goal, edge, avoid, storybook = false, 
     dongbei: () => [card('castle', 13.0), card('snowHouse', 7.4), card('deer', 2.7)],
     forest: () => [card('station', 8.8), card('birch', 10.5), card('deer', 2.7)],
   };
-  const kinds = storybook
+  const custom = storybook && spec && Array.isArray(spec.kinds) && spec.kinds.length
+    ? { kinds: spec.kinds.map(([key, h]) => card(key, h)), gap: spec.gap || 52 }
+    : null;
+  const kinds = custom ? custom.kinds : storybook
     ? (REGION_LAND[region] || (type === 'snow' ? REGION_LAND.dongbei : type === 'north' ? REGION_LAND.huabei : REGION_LAND.gz))()
     : LAND[type]();
+  const gap = custom ? custom.gap : 52;
   const out = [];
   const taken = spots.slice();
-  for (let i = 0, x = 50; x < goal; i++, x += 52) {
+  for (let i = 0, x = 50; x < goal; i++, x += gap) {
     if (avoid(x)) continue;
-    const kind = i % 3;
+    const kind = i % kinds.length;
     const s = i % 2 ? 1 : -1;
     const n = kind === 2 ? 3 : 1;
     if (storybook) {

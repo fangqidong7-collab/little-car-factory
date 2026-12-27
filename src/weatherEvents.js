@@ -80,6 +80,7 @@ export const EVENTS = {
 export const CITY_EVENTS = {
   typhoon: [['gust_hold', 4], ['rain_slow', 3], ['fog_slow', 2], ['puddle_hold', 1]], // 广州：无冰雹、无雪、无沙
   rainstorm: [['rain_slow', 4], ['mud_slow', 3], ['fog_slow', 2], ['gust_hold', 1]],
+  fog: [['fog_slow', 4], ['puddle_hold', 3], ['gust_hold', 1]], // 回南天/大雾：看不清、路面返潮
   hail: [['hail_tighten', 4], ['gust_hold', 2], ['rain_slow', 2], ['rock_tighten', 1], ['fog_slow', 1]],
   sandstorm: [['sand_blow', 5], ['gust_hold', 3], ['hail_tighten', 1], ['rain_slow', 1]],
   tornado: [['gust_hold', 4], ['sand_blow', 3], ['hail_tighten', 2], ['rain_slow', 1]],
@@ -87,6 +88,47 @@ export const CITY_EVENTS = {
   blizzard: [['snow_plow', 4], ['blizzard_hold', 3], ['ice_warm', 2], ['hail_tighten', 1]],
   forest: [['deer_slow', 4], ['snow_plow', 3], ['ice_warm', 2], ['blizzard_hold', 1]],
 };
+
+// 主天气：每局进场景时从该场景的天气池（level.weathers）抽 1 个，决定天色雾气与途中事故池。
+// 场景没有配置 weathers 时不抽主天气，沿用原来的固定池，旧城玩法不受影响。
+export const WEATHERS = {
+  typhoon: { id: 'typhoon', name: '台风', icon: '🌀', tint: { sky: 0x8aa5ad, fogNear: 58, fogFar: 170 } },
+  rainstorm: { id: 'rainstorm', name: '暴雨', icon: '🌧️', tint: { sky: 0x9cb2c3, fogNear: 46, fogFar: 140 } },
+  fog: { id: 'fog', name: '大雾', icon: '🌫️', tint: { sky: 0xc9d6da, fogNear: 24, fogFar: 88 } },
+  hail: { id: 'hail', name: '冰雹', icon: '🧊', tint: { sky: 0xa9bccb, fogNear: 50, fogFar: 150 } },
+  sandstorm: { id: 'sandstorm', name: '沙尘暴', icon: '🏜️', tint: { sky: 0xd8c08a, fogNear: 40, fogFar: 120 } },
+  tornado: { id: 'tornado', name: '龙卷风', icon: '🌪️', tint: { sky: 0x99aeac, fogNear: 52, fogFar: 160 } },
+  freezing_rain: { id: 'freezing_rain', name: '冻雨', icon: '❄️', tint: { sky: 0xb9cbd8, fogNear: 38, fogFar: 120 } },
+  blizzard: { id: 'blizzard', name: '暴雪', icon: '🌨️', tint: { sky: 0xc8d5df, fogNear: 34, fogFar: 110 } },
+  forest: { id: 'forest', name: '林海雪原', icon: '🌲', tint: { sky: 0xbfd1de, fogNear: 42, fogFar: 130 } },
+};
+
+// 从场景天气池里抽本局主天气，优先不和上一局重复
+export function pickSceneWeather(weathers, last = '') {
+  if (!Array.isArray(weathers) || !weathers.length) return null;
+  const pool = weathers.filter(([id]) => WEATHERS[id]);
+  if (!pool.length) return null;
+  const fresh = pool.filter(([id]) => id !== last);
+  const from = fresh.length ? fresh : pool;
+  const total = from.reduce((s, [, w]) => s + (w || 1), 0);
+  let r = Math.random() * total;
+  for (const [id, w] of from) {
+    r -= (w || 1);
+    if (r <= 0) return id;
+  }
+  return from[from.length - 1][0];
+}
+
+// 把主天气的雾气/天色调进场景主题，背景随天气变化
+export function weatherTheme(theme, weatherId) {
+  const tint = WEATHERS[weatherId]?.tint;
+  if (!tint) return theme;
+  const out = { ...theme };
+  for (const k of ['sky', 'skyArt', 'skyTop', 'skyBot', 'fogNear', 'fogFar', 'ground', 'sunColor']) {
+    if (tint[k] != null) out[k] = tint[k];
+  }
+  return out;
+}
 
 // 通用加权抽取：exclude 避免同城连续两局相同，pity 提高未解锁装备对应事件的权重
 export function weightedPick(items, exclude = [], pity = []) {

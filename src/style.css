@@ -195,7 +195,12 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 .advPickHead h2 { margin: 0; font-size: 24px; }
 .advNameWrap { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
 .advNameWrap input { width: 112px; padding: 6px 10px; font-size: 16px; font-weight: 800; border: 3px solid var(--ink); border-radius: 14px; background: #fff; }
-#advLevels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+#advLevels { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-bottom: 10px; }
+.advCity { flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px; padding: 5px; border: 2px solid #cfe2da; border-radius: 14px; background: #eef7f2; }
+.advCity.wide { flex: 1 1 100%; }
+.advCityHead { font-size: 13px; font-weight: 900; color: #2d5c55; text-align: center; }
+.advCityRow { display: flex; gap: 6px; flex: 1; }
+.advCityRow .advLv { flex: 1; padding: 6px 4px; font-size: 15px; }
 .advLv { position: relative; flex: 1; display: grid; justify-items: center; gap: 1px; padding: 8px 6px; font-size: 17px; background: #d9f0e4; }
 .advLv.on { background: var(--sun); }
 .advLv.lock { opacity: .55; background: #e3e6ec; }

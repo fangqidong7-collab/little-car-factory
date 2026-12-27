@@ -6,7 +6,7 @@ import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from 
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
 import { GATE_SETS, pickGateSet, QUIZ_TELL } from './quiz.js';
-import { pickCityEvent, pickEventGear } from './weatherEvents.js';
+import { pickCityEvent, pickEventGear, pickSceneWeather, weatherTheme, WEATHERS } from './weatherEvents.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordWordWrong, recordMath, logLearn, checkBadges } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
@@ -28,6 +28,8 @@ const WARN_LINE = { rain: 'wx_warn_rain', wind: 'wx_warn_wind', snow: 'wx_warn_s
 const laneZ = (l) => (l - 1) * LANE; // 三车道：0, 1, 2
 const SAVE_KEY = 'qiaqia_adventure_v1';
 const $ = (s) => document.querySelector(s);
+const lvName = (lv) => lv.scene || lv.place;
+const lvNode = (lv) => (lv.scene ? lv.scene.split('·')[0] : lv.place);
 // 公平打乱（Fisher–Yates）：sort(random) 会偏向原顺序，正确答案容易老排在第一个
 const shuffle = (a) => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
@@ -184,6 +186,7 @@ export class Adventure {
     this.carIdx = 0;
     this.rig = null;
     this.installed = [];
+    this.mainWeather = null; // 本局主天气（有 weathers 池的场景每局抽一个），决定背景雾气与途中事故池
     this.roundIdx = 0;
     this.wrongCount = 0;
     this.items = [];
@@ -326,7 +329,7 @@ export class Adventure {
       const done = i < pos || (doneCurrent && i === pos);
       const now = !doneCurrent && i === pos;
       if (i > 0) parts.push(`<span class="advNodeLine${i <= pos ? ' done' : ''}"></span>`);
-      parts.push(`<span class="advNode${done ? ' done' : now ? ' now' : ''}"><i class="dot">${done ? '✓' : i + 1}</i><span>${LEVELS[lvIdx].place}</span></span>`);
+      parts.push(`<span class="advNode${done ? ' done' : now ? ' now' : ''}"><i class="dot">${done ? '✓' : i + 1}</i><span>${lvNode(LEVELS[lvIdx])}</span></span>`);
     });
     el.innerHTML = parts.join('');
   }
@@ -347,6 +350,7 @@ export class Adventure {
     this.v = 0;
     this.x = 0;
     this.z = 0;
+    this.mainWeather = null; // 回到选关时用场景原本的背景预览，进车库出发时再抽本局天气
     this.detachCar();
     this.fitCar();
     this.route = [this.levelIdx];
@@ -397,37 +401,60 @@ export class Adventure {
       }));
     };
 
-    // 8 个地方各是一类任务：选一个地方，看这单任务干什么、谁能去
+    // 按城市分组选场景：广州有 3 个场景，其余城市目前各 1 个场景
+    const groups = [];
+    for (let idx = 0; idx < LEVELS.length; idx++) {
+      const lv = LEVELS[idx];
+      const key = lv.city || lv.id;
+      let g = groups.find((x) => x.key === key);
+      if (!g) { g = { key, name: lv.cityName || lv.place, items: [] }; groups.push(g); }
+      g.items.push(idx);
+    }
     const renderRoute = () => {
       const cur = LEVELS[this.levelIdx];
       const t = cur.task || {};
-      $('#advRouteBar').innerHTML = `<b>${cur.weatherIcon} ${cur.place} · ${t.name || cur.title}</b><span>${t.who || ''}</span>`;
+      $('#advRouteBar').innerHTML = `<b>${cur.weatherIcon} ${cur.scene || cur.place} · ${t.name || cur.title}</b><span>${t.who || ''}</span>`;
       $('#advCarHint').textContent = t.cars ? '所有车车都能出这单任务！带「拿手」的更合适：' : '所有车车都能出这单任务，想开哪辆点哪辆：';
-      $('#advLevels').replaceChildren(...LEVELS.map((lv, idx) => {
-        const b = document.createElement('button');
-        const st = this.save.stars[lv.id] || 0;
-        const on = idx === this.levelIdx;
-        const tk = lv.task || {};
-        b.className = `advLv${on ? ' picked on' : ''}`;
-        b.dataset.id = lv.id;
-        b.innerHTML = `<span><i class="lvCheck">${on ? '✓' : ''}</i>${lv.weatherIcon} ${lv.place}</span><small>${tk.name || lv.weather}</small>${st ? `<i class="lvStars">${'★'.repeat(st)}</i>` : ''}`;
-        b.title = tk.desc || lv.title;
-        b.onclick = () => {
-          if (idx === this.levelIdx) return;
-          sfx.pop();
-          this.levelIdx = idx;
-          this.route = [idx];
-          this.routePos = 0;
-          this.save.lastCity = idx;
-          this.persist();
-          this.fitCar();
-          this.buildPreviewRoad(LEVELS[idx]);
-          this.attachCar(this.carIdx, []);
-          renderRoute();
-          renderCars();
-          say(`adv_task_${lv.id}`);
-        };
-        return b;
+      $('#advLevels').replaceChildren(...groups.map((g) => {
+        const wrap = document.createElement('div');
+        wrap.className = `advCity${g.items.length > 1 ? ' wide' : ''}`;
+        if (g.items.length > 1) {
+          const head = document.createElement('div');
+          head.className = 'advCityHead';
+          head.textContent = `${g.name} · ${g.items.length} 个场景`;
+          wrap.append(head);
+        }
+        const row = document.createElement('div');
+        row.className = 'advCityRow';
+        g.items.forEach((idx) => {
+          const lv = LEVELS[idx];
+          const b = document.createElement('button');
+          const st = this.save.stars[lv.id] || 0;
+          const on = idx === this.levelIdx;
+          const tk = lv.task || {};
+          b.className = `advLv${on ? ' picked on' : ''}`;
+          b.dataset.id = lv.id;
+          b.innerHTML = `<span><i class="lvCheck">${on ? '✓' : ''}</i>${lv.weatherIcon} ${lv.scene || lv.place}</span><small>${tk.name || lv.weather}</small>${st ? `<i class="lvStars">${'★'.repeat(st)}</i>` : ''}`;
+          b.title = tk.desc || lv.title;
+          b.onclick = () => {
+            if (idx === this.levelIdx) return;
+            sfx.pop();
+            this.levelIdx = idx;
+            this.route = [idx];
+            this.routePos = 0;
+            this.save.lastCity = idx;
+            this.persist();
+            this.fitCar();
+            this.buildPreviewRoad(LEVELS[idx]);
+            this.attachCar(this.carIdx, []);
+            renderRoute();
+            renderCars();
+            say(`adv_task_${lv.id}`);
+          };
+          row.append(b);
+        });
+        wrap.append(row);
+        return wrap;
       }));
     };
     renderRoute();
@@ -455,7 +482,7 @@ export class Adventure {
       lanes: 3,
       laneWidth: LANE,
       goal: lv.road.goal,
-      theme: lv.theme,
+      theme: weatherTheme(lv.theme, this.mainWeather), // 本局主天气改天色雾气，背景随天气变化
       showStartLine: true,
       lanterns: !!lv.road.lanterns,
       storybook: true,
@@ -525,8 +552,12 @@ export class Adventure {
     this.routePos = 0;
     this.fitCar();
     this.save.lastCity = levelIdx;
-    this.persist();
     const lv = LEVELS[levelIdx];
+    // 每局（含再来一次）从本场景天气池抽一个主天气：天色、雾气、途中事故池都跟着换
+    const picked = pickSceneWeather(lv.weathers, this.save.lastWeather);
+    this.mainWeather = picked;
+    if (picked) this.save.lastWeather = picked;
+    this.persist();
     this.v = 0;
     this.x = 0;
     this.z = 0;
@@ -536,7 +567,8 @@ export class Adventure {
     this.ui('garage');
     this.renderNodes(false);
     $('#advGo').hidden = true;
-    $('#advWeatherTag').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.task?.name || lv.title}`;
+    const w = picked ? WEATHERS[picked] : null;
+    $('#advWeatherTag').textContent = `${w ? `${w.icon} ${w.name} · ` : `${lv.weatherIcon} `}${lv.scene || lv.place} · ${lv.task?.name || lv.title}`;
     this.renderCheck();
     say(lv.introLine, { then: () => { if (this.phase === 'garage') say('adv_check_go'); } });
   }
@@ -685,7 +717,8 @@ export class Adventure {
       this.snowWall = null;
     }
 
-    $('#advLvName').textContent = `${lv.weatherIcon} ${lv.place} · ${lv.task?.name || lv.weather}`;
+    const wNow = this.mainWeather ? WEATHERS[this.mainWeather] : null;
+    $('#advLvName').textContent = `${wNow ? `${wNow.icon} ${wNow.name} · ` : `${lv.weatherIcon} `}${lvName(lv)} · ${lv.task?.name || lv.weather}`;
     this.updateStarHud();
   }
 
@@ -718,13 +751,13 @@ export class Adventure {
     });
     // 城市突发事故：按地理映射表随机抽，位置避开车辆专属场景，同城连续两局不重复
     const eventBlock = this.zones.flatMap((z) => (sp.kind === 'stop' ? [z.at - 40, z.at, z.end] : [z.at, z.end]));
-    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, eventBlock, account.gears);
+    this.cityEvent = pickCityEvent(this.mainWeather || lv.id, account.lastWeatherEvent, lv.road.goal, eventBlock, account.gears);
     account.lastWeatherEvent = this.cityEvent.id;
     persistAccount();
     const edge = LANE * 1.5 + 2.2;
     const avoidAll = (x) => this.inZone(x, sp.kind === 'river' ? 24 : 28) || Math.abs(x - this.cityEvent.at) < 42;
     this.structures = addRoadStructures(this.road.scene, lv, edge, avoidAll);
-    this.landmarks = addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24) || this.structures.blocked(x), true, lv.theme.region, this.road.spots);
+    this.landmarks = addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24) || this.structures.blocked(x), true, lv.theme.region, this.road.spots, lv.theme.landmarkSpec);
 
     this.gates = this.structures.gates;
     // 若随机位置恰好落在红绿灯/收费站等闸口旁，在安全区间内往前或往后挪开一点
@@ -1878,14 +1911,14 @@ export class Adventure {
     $('#advDoneCare').textContent = `🔧 ${brokenParts(id).map((p) => PARTS[p].name).join('、')}坏了，${stuck ? '要先修好才能再出门' : '还能跑，记得早点修'}`;
     say('adv_done', { then: () => { if (bad) say(stuck ? 'fix_big' : 'fix_small'); } });
     $('#advDoneBadge').textContent = `🏅 ${lv.badge}`;
-    $('#advDoneTitle').textContent = `${this.driverLabel()}到达${lv.place}啦！`;
+    $('#advDoneTitle').textContent = `${this.driverLabel()}到达${lvName(lv)}啦！`;
     $('#advDoneStars').textContent = '★'.repeat(starRank) + '☆'.repeat(3 - starRank);
     $('#advDoneBonus').hidden = !bonus;
     $('#advDoneBonus').textContent = bonus ? `拿手车车奖励 +${bonus} ★` : '';
     $('#advDoneTip').textContent = `安全小贴士：${lv.tip}`;
     const hasNext = this.routePos + 1 < this.route.length || this.levelIdx < LEVELS.length - 1;
     $('#advNext').hidden = !hasNext;
-    $('#advNext').textContent = this.routePos + 1 < this.route.length ? `下一站：${LEVELS[this.route[this.routePos + 1]].place}` : '下一关';
+    $('#advNext').textContent = this.routePos + 1 < this.route.length ? `下一站：${lvName(LEVELS[this.route[this.routePos + 1]])}` : '下一关';
   }
 
   /* ---------- 道具图鉴 ---------- */

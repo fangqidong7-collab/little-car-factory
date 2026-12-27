@@ -68,6 +68,7 @@ export function storyCard(key, h, { billboard = false } = {}) {
     g.userData.billboard = true;
   }
   g.userData.hw = w / 2; // 半宽：摆放时用来避免互相重叠
+  g.userData.key = key; // 记录画片种类，方便统计与测试
   return g;
 }
 
@@ -246,6 +247,7 @@ export function buildRoadScene({
 
   if (storybook) {
     const skyKey = th.skyArt || (th.sceneryType === 'snow' ? 'snow' : th.sceneryType === 'north' ? 'sand' : 'hills');
+    scene.userData.skyArt = skyKey; // 记录本场景用的天空画，方便调试与测试
     const skyPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(520, 210),
       new THREE.MeshBasicMaterial({ map: imgTex(ART_SKY[skyKey]), fog: false, depthWrite: false }),
@@ -356,6 +358,7 @@ export function buildRoadScene({
     shadow.position.y = 0.02;
     g.add(shadow);
     g.userData.billboard = true;
+    g.userData.key = key; // 记录画片种类，方便统计与测试
     g.userData.hw = w / 2;
     return g;
   };
@@ -371,6 +374,9 @@ export function buildRoadScene({
       shanhaiguan: { tree: ['snowPine', 7.6], pine: ['birch', 8.0], decor: ['snowman', 3.4], houses: [['snowHouse', 6.8], ['courtyard', 6.8], ['snowHouse', 6.4]] },
       dongbei: { tree: ['snowPine', 7.8], pine: ['snowPine', 8.4], decor: ['snowman', 3.6], houses: [['snowHouse', 7.2], ['snowHouse', 6.5], ['snowHouse', 7.0]] },
       forest: { tree: ['birch', 8.6], pine: ['snowPine', 8.4], decor: ['snowman', 3.2], houses: [['station', 6.8], ['snowHouse', 6.4], ['station', 7.0]] },
+      // 广州三景各自一套路边风物：广州塔（棕榈+骑楼/面包店）、西关老街（榕树+茶楼/骑楼/老屋）、白云山（松树+山景/山屋）
+      gz_arcade: { tree: ['tree', 7.4], pine: ['palm', 7.0], decor: ['postbox', 3.2], houses: [['teahouse', 7.0], ['arcade', 8.6], ['house', 6.8]] },
+      gz_baiyun: { tree: ['pine', 8.2], pine: ['tree', 7.0], decor: ['sunflower', 3.0], houses: [['baiyun', 7.4], ['house', 6.4], ['house', 6.9]] },
     };
     const rp = REGION_PROPS[th.region] || (th.sceneryType === 'snow' ? REGION_PROPS.dongbei : REGION_PROPS.gz);
     tree = card(...rp.tree);

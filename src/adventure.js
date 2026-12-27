@@ -15,6 +15,7 @@ import { makeFruit } from './fruit3d.js';
 import { PAL, setStorybookStyle, canvasTex } from './kit.js';
 import { say, hush, sfx, bgm, isMuted } from './audio.js';
 import { bindMute, applyMute, toggleMute as toggleMuteAll, syncMuteUI as syncMuteAll } from './mute.js';
+import { active as activeOrder, needOf, collectGood, GOODS, SUPPLY_GOODS } from './orders.js';
 
 const LANE = 4.6;
 
@@ -91,9 +92,30 @@ function makeAdvProps() {
   pad.rotation.x = -Math.PI / 2;
   pad.position.y = 0.05;
   boost.add(pad);
+  // 面包店原料箱：贴着英文标签的小木箱，路上顺路装车也能看得见拿的是什么
+  const supplies = Object.fromEntries(SUPPLY_GOODS.map((k) => {
+    const g = model((b) => {
+      b.box(2, 1.5, 1.7, 0xd8a265, 0, 0.76, 0, { ink: 0.04 });
+      b.box(2.1, 0.22, 1.8, 0x8a5a33, 0, 1.52, 0, { ink: 0.03 });
+    });
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.7, 0.72),
+      new THREE.MeshBasicMaterial({ map: canvasTex(256, 110, (c, w, h) => {
+        c.fillStyle = '#fff6dc'; c.fillRect(0, 0, w, h);
+        c.strokeStyle = '#3a2c20'; c.lineWidth = 8; c.strokeRect(4, 4, w - 8, h - 8);
+        c.fillStyle = '#3a2c20'; c.textAlign = 'center'; c.font = 'bold 54px sans-serif';
+        c.fillText(GOODS[k].en, w / 2, 74);
+      }), transparent: true }),
+    );
+    label.position.set(0, 0.9, 0.89);
+    g.add(label);
+    g.rotation.y = -Math.PI / 2; // 和水果一样，让英文标签朝向车后面的镜头
+    return [`supply_${k}`, g];
+  }));
   return {
     ...base,
     ...fruits,
+    ...supplies,
     boostTex,
     puddle: model((b) => {
       b.cyl('y', 1.45, 0.06, 0x4ba3e3, 0, 0.03, 0, { ink: 0.02, shade: 0 });
@@ -603,6 +625,15 @@ export class Adventure {
     this._roadBase = null;
     const allFruits = Object.keys(FRUITS).sort(() => Math.random() - 0.5);
     this.runFruits = allFruits.slice(0, 2 + (Math.random() < 0.5 ? 1 : 0));
+    const ord = activeOrder();
+    this.runSupplies = [];
+    if (ord && ord.stage === 'gather') {
+      if (ord.shop === 'fruit') {
+        this.runFruits = [...new Set([...ord.items.map((i) => i.id), ...this.runFruits])].slice(0, 3);
+      } else if (ord.shop === 'bakery') {
+        this.runSupplies = ord.items.map((i) => i.id);
+      }
+    }
     this.fruitId = this.runFruits[0];
     this.pickedFruits = [];
     this.fruitCount = 0;
@@ -628,7 +659,9 @@ export class Adventure {
       this.drop(hType, x, lanes[0]);
       const useFruit = Math.floor(x / step) % 2 === 1;
       const pickFruit = this.runFruits[Math.floor(Math.random() * this.runFruits.length)];
-      this.drop(useFruit ? pickFruit : 'star', x, lanes[1]);
+      const pickSupply = this.runSupplies.length ? `supply_${this.runSupplies[Math.floor(Math.random() * this.runSupplies.length)]}` : null;
+      const bonus = useFruit ? (pickSupply && Math.random() < 0.5 ? pickSupply : pickFruit) : 'star';
+      this.drop(bonus, x, lanes[1]);
       if (Math.random() < 0.45) this.drop('star', x + 9, lanes[1]);
     }
     // 加速带单独摆在两排障碍中间，不和星星、水果挤在同一处，孩子不用二选一；数量也更密一些
@@ -1472,7 +1505,18 @@ export class Adventure {
     const icons = this.pickedFruits && this.pickedFruits.length
       ? this.pickedFruits.map((id) => FRUITS[id]?.icon || '').join('')
       : (this.runFruits || [this.fruitId]).map((id) => FRUITS[id]?.icon || '').join('');
-    el.textContent = `${icons} ${this.fruitCount}/3`;
+    const ord = activeOrder();
+    let text = `${icons} ${this.fruitCount}/3`;
+    if (ord && ord.shop === 'fruit' && ord.stage === 'gather') {
+      const got = ord.items.reduce((s, i) => s + Math.min(i.n, ord.gathered[i.id] || 0), 0);
+      const total = ord.items.reduce((s, i) => s + i.n, 0);
+      text += `  ·  📋 水果店 ${got}/${total}`;
+    } else if (ord && ord.shop === 'bakery' && ord.stage === 'gather') {
+      const got = ord.items.reduce((s, i) => s + Math.min(i.n, ord.gathered[i.id] || 0), 0);
+      const total = ord.items.reduce((s, i) => s + i.n, 0);
+      text += `  ·  📋 面包店 ${got}/${total}`;
+    }
+    el.textContent = text;
   }
 
   /* ---------- 途中突发天气：前兆 -> 临时换装备 -> 处置 -> 泥泞叫拖车 ---------- */
@@ -1987,7 +2031,7 @@ export class Adventure {
       const magnet = this.time < (this.magnetUntil || 0);
       for (const i of this.items) {
         if (i.hit) continue;
-        const isBonus = i.type === 'star' || !!FRUITS[i.type];
+        const isBonus = i.type === 'star' || !!FRUITS[i.type] || i.type.startsWith('supply_');
         if (magnet && isBonus && i.x > this.x - 4 && i.x < this.x + 16) {
           i.m.position.lerp(new THREE.Vector3(this.x, 1.2, this.z), Math.min(1, dt * 10));
         }
@@ -2029,6 +2073,17 @@ export class Adventure {
               this.bubble(`连击 x${this.combo}！拾到${f.zh}！`);
             }
           }
+          this.updateFruitHud();
+        } else if (i.type.startsWith('supply_')) {
+          i.m.visible = false;
+          const id = i.type.slice(7);
+          sfx.pop();
+          recordWord(GOODS[id]?.en || id);
+          say(GOODS[id]?.line);
+          if (collectGood(id, 1)) {
+            const n = needOf(id) - (activeOrder()?.gathered?.[id] || 0);
+            this.bubble(n > 0 ? `为面包店装到 ${GOODS[id].zh}！还差 ${n}` : `面包店要的 ${GOODS[id].en} 装齐啦！`);
+          } else this.bubble(`装到一箱 ${GOODS[id]?.en || id}！`);
           this.updateFruitHud();
         } else if (i.type === 'boost') {
           // 加速持续 10 秒，捡到就一路轻快向前冲

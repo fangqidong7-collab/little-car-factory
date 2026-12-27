@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { setStorybookStyle, canvasTex } from './kit.js';
-import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround } from './account.js';
+import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround, isOrderShopCell } from './account.js';
 import { canDrive, brokenParts } from './fleet.js';
 import { say, hush, sfx, bgm, talk, isMuted } from './audio.js';
 import { storyCard, faceCamera } from './road.js';
@@ -10,6 +10,8 @@ import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
+import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
+import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -72,6 +74,12 @@ export class Site {
     this.shop = buildKnowledgeShopModel();
     this.shop.position.set(-2 * CELL, 0, -2 * CELL);
     this.map.add(this.shop);
+    // 供货委托的三处固定店铺：水果店、面包店、镇上货站；门口堆货和亮灯会随委托进度变化
+    this.orderShops = buildOrderShops();
+    Object.values(this.orderShops).forEach((s) => this.map.add(s));
+    this.delivery = null; // 送货车沿街开到店门口的动画
+    this.syncOrderShops();
+    onOrderChange(() => this.syncOrderShops());
     this.carTex = new Map();
     this.blocks = new Map(); // 当前摆在镜头附近的地块（按格子）
     this.dirty = new Set(); // 需要重摆的格子
@@ -158,6 +166,20 @@ export class Site {
     $('#siteMore').onclick = () => this.openMap(false, true);
     $('#sitePhone').onclick = () => this.answer();
     $('#siteShop').onclick = () => { sfx.click(); this.onShop?.(); };
+    $('#siteOrder').onclick = () => { sfx.ding(); openSheet(); };
+    onGo((act) => {
+      if (act === 'fruit') this.onTask?.('fruit');
+      else if (act === 'adventure') this.onTask?.('adventure');
+      else if (act === 'depot') {
+        const o = activeOrder();
+        if (o && o.shop === 'bakery') {
+          collectAll();
+          this.say('ord_depot_tip', '原料领好啦，照着供货单搬上车吧！', null);
+          openLoad();
+        } else openSheet();
+      }
+    });
+    onDeliver((shop) => this.startDelivery(shop || activeOrder()?.shop || 'fruit'));
     // 工具栏：点亮能扩张的格子，让孩子自己选
     $('#siteAdd').onclick = () => { sfx.pop(); this.beginAdd('lot'); };
     $('#siteRoad').onclick = () => { sfx.pop(); this.beginAdd('road'); };
@@ -312,7 +334,7 @@ export class Site {
   // 每次只响一回；不接也没关系，电话一直等着，不催也不罚
   quietPhone(sec) { this.ringIn = sec; this.ringing = false; this.rings = 0; $('#sitePhone').classList.remove('ringing'); }
   phone(dt) {
-    const can = account.builtHouses.length > 0 && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob
+    const can = (account.builtHouses.length > 0 || !!activeOrder()) && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob
       && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteHouseBox').hidden;
     $('#sitePhone').hidden = !can;
     if (!can || this.finger != null) return;
@@ -327,8 +349,78 @@ export class Site {
     } else if (this.rings++ < 2) sfx.ring();
     this.ringIn = 2.6;
   }
+  /* ---------- 镇长供货委托：固定店铺、门口堆货亮灯、送货小车 ---------- */
+  syncOrderShops() {
+    const o = activeOrder();
+    for (const id of ['fruit', 'bakery', 'depot']) {
+      const s = this.orderShops?.[id];
+      if (!s) continue;
+      const done = account.orders?.done?.[id] || 0;
+      s.userData.setStock(done > 0 ? 6 : 0);
+      s.userData.setGlow(done > 0 || (o && o.shop === id));
+      s.userData.setRing(!!(o && o.shop === id && o.stage === 'deliver' && !this.delivery));
+    }
+    const btn = $('#siteOrder');
+    if (btn) btn.textContent = statusText();
+  }
+  tapOrderShop(cx, cy) {
+    for (const id of ['fruit', 'bakery', 'depot']) {
+      const s = this.orderShops?.[id];
+      if (s && this.ray.intersectObject(s.userData.hit).length) return id;
+    }
+    return null;
+  }
+  startDelivery(shopId) {
+    const s = SHOPS[shopId];
+    if (!s || this.delivery) return;
+    const [tx, tz] = s.pos;
+    const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(tx, 0, 0), new THREE.Vector3(tx, 0, tz + 6.8)];
+    const truck = buildDeliveryTruck();
+    truck.position.copy(pts[0]);
+    this.map.add(truck);
+    this.delivery = { truck, pts, seg: 0, t: 0, shop: shopId };
+    sfx.honk();
+    say('ord_hint_deliver');
+    this.syncOrderShops();
+  }
+  updateDelivery(dt) {
+    const d = this.delivery;
+    if (!d) return;
+    d.t += dt * 1.8;
+    const a = d.pts[d.seg], b = d.pts[d.seg + 1];
+    const dir = b.clone().sub(a);
+    const k = Math.min(1, d.t / Math.max(0.01, dir.length() / 11));
+    d.truck.position.lerpVectors(a, b, k);
+    d.truck.rotation.y = -Math.atan2(dir.z, dir.x);
+    if (k < 1) return;
+    if (d.seg < d.pts.length - 2) { d.seg++; d.t = 0; return; }
+    const shop = this.orderShops[d.shop];
+    this.map.remove(d.truck);
+    this.delivery = null;
+    markDelivered();
+    shop?.userData.setStock(0);
+    shop?.userData.setGlow(true);
+    this.thanks = 4;
+    let n = 1;
+    const step = () => {
+      if (n <= 6) { shop?.userData.setStock(n++); setTimeout(step, 170); }
+    };
+    step();
+    this.syncOrderShops();
+  }
+
   answer() {
-    if (this.phase !== 'map' || !account.builtHouses.length) return;
+    if (this.phase !== 'map') return;
+    let call = pickCallType();
+    if (call === 'rescue' && !account.builtHouses.length) call = Math.random() < 0.5 ? 'fruit' : 'bakery';
+    if (call !== 'rescue') {
+      account.orders.lastCall = call;
+      this.quietPhone(RING_AGAIN);
+      this.parkCruise();
+      startCall(call);
+      return;
+    }
+    account.orders.lastCall = 'rescue';
     const key = this.lastHome ? cellKey(this.lastHome.gx, this.lastHome.gz) : '';
     const others = account.builtHouses.filter((h) => cellKey(h.gx, h.gz) !== key);
     const house = mix(others.length ? others : account.builtHouses)[0];
@@ -380,7 +472,7 @@ export class Site {
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
   canAddLot(gx, gz) {
-    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || gridCode(gx, gz)) return false;
+    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || isOrderShopCell(gx, gz) || gridCode(gx, gz)) return false;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dz) continue;
       const x = gx + dx, z = gz + dz;
@@ -390,7 +482,7 @@ export class Site {
   }
   // 修路：空格要挨着已有的马路，修出来才连得上
   canAddRoad(gx, gz) {
-    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || gridCode(gx, gz)) return false;
+    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || isOrderShopCell(gx, gz) || gridCode(gx, gz)) return false;
     return isRoad(gx + 1, gz) || isRoad(gx - 1, gz) || isRoad(gx, gz + 1) || isRoad(gx, gz - 1);
   }
   bumpCell(gx, gz) { this.dirty.add(cellKey(gx, gz)); this.hintKey = ''; }
@@ -819,6 +911,20 @@ export class Site {
       return;
     }
     if (!this.moving && this.ray.intersectObject(this.tower.userData.hit).length) { sfx.ding(); this.close(); this.onFactory(); return; }
+    const os = !this.moving ? this.tapOrderShop(cx, cy) : null;
+    if (os) {
+      sfx.ding();
+      const o = activeOrder();
+      if (o && o.shop === os && o.stage === 'deliver') { this.startDelivery(os); return; }
+      if (os === 'depot') {
+        if (o && o.shop === 'bakery') { collectAll(); this.say('ord_depot_tip', '原料领好啦，照着供货单搬上车吧！', null); openLoad(); }
+        else { this.say('ord_depot_tip', '先接下面包店的供货单，再来货站领材料吧！', null); openSheet(); }
+        return;
+      }
+      if (o?.shop === os) openSheet();
+      else startCall(os);
+      return;
+    }
     const cell = this.cellAt(cx, cy);
     const rec = cell && this.blocks.get(cellKey(cell.gx, cell.gz));
     if (!rec) return;
@@ -1997,6 +2103,8 @@ export class Site {
     }
     if (this.billboards.length) faceCamera(this.billboards, cam);
     if (this.phase === 'map') { this.phone(dt); this.hintPulse(); }
+    this.updateDelivery(dt);
+    if (this.orderShops) for (const s of Object.values(this.orderShops)) s.userData.frame(this.time);
     this.driveTraffic(dt);
     if (this.roadJob) { this.roadJob.frame(dt); this.drive(dt); }
     this.fly(dt);

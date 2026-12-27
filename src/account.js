@@ -61,6 +61,9 @@ const BASE_ROADS = (() => {
 })();
 // 停车楼（车车工厂）占的位置：不能盖房子，也不长树
 export const FACTORY_CELLS = [[-4, -1], [-3, -1], [-4, -2], [-3, -2]];
+// 供货委托的固定店铺（水果店/面包店/镇上货站），占住格子不让盖房压到
+export const ORDER_SHOP_CELLS = [[2, 2], [2, -2], [-2, 2]];
+export const isOrderShopCell = (gx, gz) => ORDER_SHOP_CELLS.some(([x, z]) => x === gx && z === gz);
 const isFactoryCell = (gx, gz) => FACTORY_CELLS.some(([x, z]) => x === gx && z === gz);
 // 路口四周默认的空地：以后孩子自己选新地块往外扩
 const BASE_LOTS = [
@@ -105,7 +108,7 @@ function cleanGrid(raw) {
   if (!raw || typeof raw !== 'object') return out;
   for (const k of Object.keys(raw)) {
     const p = parseKey(k);
-    if (!p || !inGrid(p[0], p[1])) continue;
+    if (!p || !inGrid(p[0], p[1]) || isOrderShopCell(p[0], p[1])) continue;
     const v = raw[k];
     if (v === 'r' || v === 'l' || v === 'b' || v === 'f') out[k] = v;
   }
@@ -252,6 +255,42 @@ function defaults() {
     mathReview: false, // 连错降档后，下一道先做熟题恢复信心
     wordWrong: {}, // 每个单词答错过几次，用于掌握度出题
     wordStreak: {}, // 每个单词当前连对几次，连对 2 次才算掌握
+    orders: { active: null, done: { fruit: 0, bakery: 0 }, lastCall: '', lastKey: '' }, // 镇长供货委托
+  };
+}
+
+// 镇长供货委托：当前委托 + 各店完成次数 + 上次来电类型（和救援电话交替，不互相挤掉）
+const ORDER_GOODS = ['apple', 'banana', 'orange', 'grape', 'pear', 'peach', 'flour', 'milk', 'sugar', 'egg'];
+const clampInt = (v, lo, hi) => Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+function readOrders(raw) {
+  const def = { active: null, done: { fruit: 0, bakery: 0 }, lastCall: '', lastKey: '' };
+  if (!raw || typeof raw !== 'object') return def;
+  const done = {
+    fruit: clampInt(raw.done?.fruit, 0, 9999),
+    bakery: clampInt(raw.done?.bakery, 0, 9999),
+  };
+  let active = null;
+  const a = raw.active;
+  if (a && typeof a === 'object' && ['fruit', 'bakery'].includes(a.shop) && Array.isArray(a.items)) {
+    const items = a.items.filter((it) => it && ORDER_GOODS.includes(it.id) && Number.isInteger(it.n) && it.n > 0 && it.n <= 12).slice(0, 2);
+    if (items.length === 2) {
+      const gathered = {}, loaded = {};
+      for (const it of items) {
+        gathered[it.id] = clampInt(a.gathered?.[it.id], 0, 20);
+        loaded[it.id] = clampInt(a.loaded?.[it.id], 0, it.n);
+      }
+      active = {
+        id: typeof a.id === 'string' ? a.id : String(Date.now()),
+        shop: a.shop, items, gathered, loaded,
+        stage: ['gather', 'load', 'deliver'].includes(a.stage) ? a.stage : 'gather',
+      };
+    }
+  }
+  return {
+    active,
+    done,
+    lastCall: ['rescue', 'fruit', 'bakery', 'depot'].includes(raw.lastCall) ? raw.lastCall : '',
+    lastKey: typeof raw.lastKey === 'string' ? raw.lastKey : '',
   };
 }
 
@@ -283,10 +322,11 @@ function load() {
     // 盖好的房子脚下一定要有一块地；旧档按 p 换到新格子
     const houses = readHouses(d.builtHouses, legacy).filter((h) => {
       const k = cellKey(h.gx, h.gz);
-      if (grid[k] === 'r') return false;
+      if (grid[k] === 'r' || isOrderShopCell(h.gx, h.gz)) return false;
       if (!grid[k] || grid[k] === 'b' || grid[k] === 'f') grid[k] = 'l';
       return true;
     });
+    ORDER_SHOP_CELLS.forEach(([gx, gz]) => { delete grid[cellKey(gx, gz)]; });
     const cars = Array.isArray(d.unlockedCars) ? d.unlockedCars.filter((x) => typeof x === 'string') : [];
     const mergedCars = [...new Set([...BASE_CARS, ...cars])];
     return {
@@ -326,6 +366,7 @@ function load() {
       mathReview: d.mathReview === true,
       wordWrong: d.wordWrong && typeof d.wordWrong === 'object' ? d.wordWrong : {},
       wordStreak: d.wordStreak && typeof d.wordStreak === 'object' ? d.wordStreak : {},
+      orders: readOrders(d.orders),
     };
   } catch {
     return def;
@@ -389,14 +430,14 @@ export const houseFacing = (h) => Number.isInteger(h?.r) ? ((h.r % 4) + 4) % 4 :
 
 // 开一块新地（空白格）
 export function addLot(gx, gz) {
-  if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || gridCode(gx, gz)) return false;
+  if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || isOrderShopCell(gx, gz) || gridCode(gx, gz)) return false;
   account.townGrid[cellKey(gx, gz)] = 'l';
   persistAccount();
   return true;
 }
 // 修好一格马路
 export function addRoad(gx, gz) {
-  if (!inGrid(gx, gz) || isFactoryCell(gx, gz)) return false;
+  if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || isOrderShopCell(gx, gz)) return false;
   const c = gridCode(gx, gz);
   if (c === 'r') return true;
   if (c) return false;

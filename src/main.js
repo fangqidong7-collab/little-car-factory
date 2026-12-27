@@ -13,7 +13,8 @@ import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
 import { FruitRush, askTask } from './fruit.js';
-import { openBakery } from './bakery.js';
+import * as Orders from './orders.js';
+const { openSheet: openOrders, active: activeOrder } = Orders;
 import { Site } from './site.js';
 import { Rescue } from './rescue.js';
 import { buildHomeStage } from './homeStage.js';
@@ -424,14 +425,16 @@ function goTown(quiet = false) {
   site ||= new Site({
     renderer, canvas, rigOf, photos,
     onFactory: () => { goFactory(); say('town_garage'); },
-    onTask: () => {
+    onTask: (act) => {
       site.quietPhone(20); // 正在选去哪儿，电话先别响
+      if (act === 'fruit') { site.close(); openFruit(); return; }
+      if (act === 'adventure') { site.close(); openAdventure(); return; }
       askTask({
         renderer, photos,
         onAdventure: () => { site.close(); openAdventure(); },
         onFruit: () => { site.close(); openFruit(); },
         onRace: () => { site.close(); openRace(); },
-        onBakery: () => { openBakery(); },
+        onOrders: () => { site.close(); openOrders(); },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
@@ -933,7 +936,7 @@ window.__appResume = resumeSound;
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
-    get shop() { return shop; }, openShop, openBakery, openFruit, openAdventure,
+    get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, exportBackupCode, importBackupCode } };
 }

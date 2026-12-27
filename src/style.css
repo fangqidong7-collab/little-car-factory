@@ -830,22 +830,65 @@ body.factorying.gaming .tools, body.factorying.fixing .tools { display: none; }
 #bkBoard { margin: 0 0 14px; }
 .bkTruck { display: inline-block; padding: 8px 18px; font-size: 20px; font-weight: 900; background: #e6f4ff; border: 4px solid var(--ink); border-radius: 16px; }
 .bkGift { margin-top: 10px; font-size: 28px; font-weight: 900; color: #c26a00; }
-#bkCards { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
-#bkCards button { min-width: 110px; padding: 12px 20px; font-size: 36px; font-weight: 900; background: var(--paper); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); }
-#bkCards button.bkWord { font-size: 30px; letter-spacing: 1px; background: #d9efe6; }
-#bkCards button.right { background: #52d681; }
-#bkCards button.no { opacity: .3; box-shadow: none; }
-#bkCards button.bkBack { font-size: 28px; background: #52d681; }
 #taskPick .frBox { max-width: 990px; }
 .taskRow { flex-wrap: wrap; }
 .taskCard { max-width: 220px; }
+@media (max-width: 640px) { .taskCard { max-width: 150px; } }
+
+/* 镇长供货委托：来电 → 供货单 → 装车核对 → 送回店铺 */
+.ordMask { position: fixed; inset: 0; z-index: 34; padding: 10px; display: flex; align-items: center; justify-content: center; background: rgba(23, 22, 29, .44); pointer-events: auto; }
+.ordBox { position: relative; width: 100%; max-width: 640px; max-height: 100%; overflow-y: auto; padding: 22px 24px 26px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 30px; box-shadow: 0 9px 0 var(--ink); }
+.ordLoadBox { max-width: 760px; }
+.ordDoneBox { max-width: 480px; }
+.ordHead { display: flex; align-items: center; gap: 12px; text-align: left; margin-bottom: 14px; }
+.ordIcon { display: grid; place-items: center; width: 58px; height: 58px; flex: 0 0 auto; font-size: 34px; background: #fff2d2; border: 4px solid var(--ink); border-radius: 18px; }
+.ordTitle { flex: 1; }
+.ordTitle b { display: block; font-size: 26px; line-height: 1.2; }
+.ordTitle small { display: block; margin-top: 3px; font-size: 15px; color: #6c6152; }
+.ordX { width: 44px; height: 44px; flex: 0 0 auto; font-size: 26px; font-weight: 900; background: #fff; border: 4px solid var(--ink); border-radius: 14px; }
+.ordLine { margin: 0 0 14px; font-size: 22px; font-weight: 800; line-height: 1.45; }
+.ordSlip { padding: 12px 14px 14px; background: #fff8e6; border: 4px dashed #c99c57; border-radius: 20px; }
+.ordSlipTitle { margin-bottom: 10px; font-size: 18px; font-weight: 900; color: #9a6320; }
+.ordSlipItems { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.ordSlipItem { display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; }
+.ordSlipItem i { font-style: normal; font-size: 28px; line-height: 1; }
+.ordSlipItem b { font-size: 20px; letter-spacing: .3px; }
+.ordSlipItem small { font-size: 15px; color: #6c6152; }
+.ordRow { display: flex; justify-content: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+.ordRow button, .ordWays button { padding: 11px 22px; font-size: 22px; font-weight: 900; color: var(--ink); background: #fff; border: 4px solid var(--ink); border-radius: 16px; box-shadow: 0 5px 0 var(--ink); cursor: pointer; }
+.ordRow button.ordPri, .ordWays button.ordPri { background: #52d681; }
+.ordRow button.ordSec { background: #f1eee5; }
+.ordProgress { margin: 14px 0 4px; font-size: 22px; font-weight: 900; }
+.ordWays { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.ordTruck { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 14px; padding: 12px; background: #dfeef8; border: 4px solid var(--ink); border-radius: 18px; }
+.ordSlot { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: #fff; border: 3px solid var(--ink); border-radius: 12px; font-size: 19px; font-weight: 900; }
+.ordSlot b { font-size: 22px; color: #2b7a4b; }
+.ordSlot.full { background: #c9f2d6; }
+.ordGoods { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.ordGood { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 112px; padding: 10px 12px; background: var(--paper); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); cursor: pointer; }
+.ordGood i { font-style: normal; font-size: 36px; line-height: 1.05; }
+.ordGood b { font-size: 20px; }
+.ordGood small { font-size: 13px; color: #6c6152; }
+.ordGood.want { background: #fff3d6; }
+.ordGood.ok { background: #c9f2d6; animation: siteNo .35s; }
+.ordGood.no { animation: siteNo .4s; }
+.ordIconBig { font-size: 74px; line-height: 1.1; margin-bottom: 6px; }
+.ordDoneBox h2 { margin: 0 0 10px; font-size: 32px; }
+.ordDoneBox p { margin: 0; font-size: 20px; line-height: 1.5; }
+.ordGift { margin: 14px 0 2px; font-size: 30px; font-weight: 900; color: #e08b1e; }
+.frPill.frOrder { background: #fff0c9; }
 @media (max-width: 640px) {
-  #bkAsk { font-size: 20px; }
-  .bkItem { padding: 5px 12px; font-size: 18px; }
-  .bkItem b { font-size: 30px; }
-  #bkCards button { min-width: 84px; font-size: 28px; padding: 9px 12px; }
-  #bkCards button.bkWord { font-size: 22px; }
-  .taskCard { max-width: 150px; }
+  .ordBox { padding: 14px 14px 18px; border-radius: 22px; }
+  .ordIcon { width: 46px; height: 46px; font-size: 28px; }
+  .ordTitle b { font-size: 21px; }
+  .ordLine { font-size: 18px; }
+  .ordSlipItem { padding: 6px 10px; }
+  .ordSlipItem i { font-size: 22px; }
+  .ordSlipItem b { font-size: 17px; }
+  .ordRow button, .ordWays button { padding: 9px 14px; font-size: 18px; }
+  .ordGood { min-width: 94px; padding: 8px; }
+  .ordGood i { font-size: 30px; }
+  .ordGood b { font-size: 17px; }
 }
 
 /* 救援中心：门牌号 + 顺序决策 */

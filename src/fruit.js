@@ -12,6 +12,7 @@ import { say, hush, sfx, bgm } from './audio.js';
 import { bindMute } from './mute.js';
 import { snapshot } from './snap.js';
 import { FRUITS } from './edu.js';
+import { active as activeOrder, needOf, progress as orderProgress, collectGood } from './orders.js';
 
 /* ---------- 手感和规则：想调就改这里 ---------- */
 export const TUNE = {
@@ -44,7 +45,7 @@ const $ = (s) => document.querySelector(s);
 const HTML = `
 <div id="fruitUI" hidden>
   <div id="fruitTop">
-    <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span><span class="frPill frDeliv">📦<b id="fruitDelivered">0</b></span></div>
+    <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span><span class="frPill frDeliv">📦<b id="fruitDelivered">0</b></span><span class="frPill frOrder" id="fruitOrder" hidden></span></div>
     <div id="fruitTools">
       <button id="fruitMute" class="advMini" type="button" aria-label="静音">🔊</button>
       <button id="fruitExit" type="button" aria-label="退出">×</button>
@@ -359,6 +360,12 @@ export class FruitRush {
     this.level = 0;
     this.slow = 0;
     this.kinds = [...FRUIT_IDS].sort(() => Math.random() - 0.5).slice(0, TUNE.kinds);
+    // 有水果店供货单时，场上优先刷单子上要的水果
+    const o = activeOrder();
+    if (o?.shop === 'fruit' && o.stage === 'gather') {
+      const want = o.items.map((i) => i.id);
+      this.kinds = [...new Set([...want, ...this.kinds])].slice(0, TUNE.kinds);
+    }
     this.head = null;
     this.time = 0;
     for (let i = 0; i < this.wantFruits(); i++) this.addFruit();
@@ -481,6 +488,12 @@ export class FruitRush {
     } else {
       sfx.pop();
       this.picked[i.type] = (this.picked[i.type] || 0) + 1;
+      if (collectGood(i.type, 1)) {
+        const g = FRUITS[i.type];
+        const p = orderProgress();
+        if (p.done) this.toast(`供货单凑齐啦！快回小镇装车送回水果店吧！`);
+        else this.toast(`为水果店抓到 ${g?.zh || i.type}！还差 ${p.total - p.got} 件`);
+      }
       this.attach(CART, [i.type]);
       this.beat('#fruitCount');
       if (this.carts().length >= 3 && !this.merging) { this.merging = 0.45; this.openLid(); } // 先盖盖子装箱，再变成小货车
@@ -791,7 +804,14 @@ export class FruitRush {
     $('#fruitSumFruit').textContent = String(fruit);
     $('#fruitSumTruck').textContent = String(this.trucks);
     $('#fruitSumStar').textContent = String(gain);
-    this.showQuiz();
+    const o = activeOrder();
+    if (o?.shop === 'fruit' && o.stage === 'gather') {
+      $('#fruitQuiz').hidden = true; // 有供货单时不再弹结算算术题，改在装卸与送货里用知识
+      $('#fruitHome').textContent = orderProgress().done ? '📦 回小镇装车' : '回小镇';
+    } else {
+      $('#fruitHome').textContent = '回小镇';
+      this.showQuiz();
+    }
     this.hud();
   }
 
@@ -841,6 +861,14 @@ export class FruitRush {
     $('#fruitStars').textContent = String(this.stars);
     $('#fruitTime').textContent = String(this.shown);
     $('#fruitDelivered').textContent = String(this.delivered || 0);
+    const o = activeOrder();
+    const ord = $('#fruitOrder');
+    const show = !!(o && o.shop === 'fruit' && o.stage === 'gather');
+    ord.hidden = !show;
+    if (show) {
+      const p = orderProgress();
+      ord.textContent = `📋 水果店 ${p.got}/${p.total}`;
+    }
     $('.frTime').classList.toggle('hurry', this.phase === 'run' && this.shown <= 10);
   }
   beat(sel) {
@@ -1015,7 +1043,7 @@ function truckPhoto(renderer) {
 
 const starTag = (n) => `<svg class="taskNo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5l8.5 17.2 19 2.8-13.7 13.4 3.2 18.9L32 48.4 15 57.3l3.2-18.9L4.5 25l19-2.8z" fill="#ffd84d" stroke="#17161d" stroke-width="4.5" stroke-linejoin="round"/><text x="32" y="43" text-anchor="middle" font-size="25" font-weight="900" fill="#17161d" font-family="Arial Black, Arial, sans-serif">${n}</text></svg>`;
 
-export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onBakery }) {
+export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onOrders }) {
   if (!$('#taskPick')) {
     document.body.insertAdjacentHTML('beforeend', `
 <div id="taskPick" class="frMask" hidden><div class="frBox taskBox">
@@ -1025,7 +1053,7 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onBake
     <button id="taskAdv" class="taskCard" type="button"><img class="taskArt" src="art/task-adv.jpg" alt=""><b class="taskName">大冒险</b>${starTag(1)}</button>
     <button id="taskFruit" class="taskCard" type="button"><img class="taskArt" src="art/task-fruit.jpg" alt=""><b class="taskName">抓水果</b>${starTag(2)}</button>
     <button id="taskRace" class="taskCard" type="button"><img class="taskArt" src="art/task-race.jpg" alt=""><b class="taskName">赛车</b>${starTag(3)}</button>
-    <button id="taskBakery" class="taskCard" type="button"><div class="taskEmoji">🥖</div><b class="taskName">面包店订单</b>${starTag(4)}</button>
+    <button id="taskOrders" class="taskCard" type="button"><div class="taskEmoji">📋</div><b class="taskName">店铺委托</b>${starTag(4)}</button>
   </div>
 </div></div>`);
     $('#taskClose').onclick = () => { sfx.pop(); $('#taskPick').hidden = true; };
@@ -1033,6 +1061,6 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onBake
   $('#taskAdv').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onAdventure(); };
   $('#taskFruit').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onFruit(); };
   $('#taskRace').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onRace?.(); };
-  $('#taskBakery').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onBakery || onFruit)?.(); };
+  $('#taskOrders').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onOrders || onFruit)?.(); };
   $('#taskPick').hidden = false;
 }

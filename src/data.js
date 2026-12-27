@@ -396,6 +396,9 @@ const MISC = {
   adv_gear_ballast: '配重压舱块，穿上重背心，大风推不动！',
   adv_gear_defrost: '暖风除霜器，车窗吹风机，吹化小冰花！',
   adv_gear_plow: '铲雪保险杠，大推雪铲，把雪推成棉花糖！',
+  shop_welcome: '欢迎来到知识小铺！学会一个英文单词，就会上架一张会发音的词卡哦！',
+  shop_buy: '布置好啦！知识小铺变得更漂亮了！',
+  shop_badge: '哇，又解锁一枚新徽章！快去徽章墙看一看吧！',
 };
 
 // 录音清单：id → { text, voice, rate, pitch }

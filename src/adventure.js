@@ -7,7 +7,7 @@ import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStr
 import { Traffic } from './traffic.js';
 import { GATE_SETS, pickGateSet, QUIZ_TELL } from './quiz.js';
 import { pickCityEvent, pickEventGear } from './weatherEvents.js';
-import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
+import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath, logLearn, checkBadges } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
 import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, pickWordQuiz, makeMathQuiz, HAZARD_WORDS } from './edu.js';
@@ -535,6 +535,8 @@ export class Adventure {
   unlockGear(gid) {
     if (!this.save.gears.includes(gid)) {
       this.save.gears.push(gid);
+      logLearn('g', gid);
+      checkBadges();
       this.persist();
     }
   }

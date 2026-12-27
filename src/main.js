@@ -18,6 +18,7 @@ import { Rescue } from './rescue.js';
 import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
 import { snapshot } from './snap.js';
+import { KnowledgeShop, parentWeekLines } from './knowledgeShop.js';
 
 const $ = (s) => document.querySelector(s);
 const now = () => performance.now() / 1000;
@@ -63,6 +64,7 @@ let fruit = null;
 let site = null;
 let repair = null;
 let rescue = null;
+let shop = null;
 const photos = [];
 let gearIcons = {};
 let hl = null;
@@ -391,6 +393,31 @@ const place = (cls) => {
   $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
 };
 
+// 知识小铺：词卡架、徽章图鉴、星星布置与家长周报（小镇里的 3D 小铺或右上角 📚 都能打开）
+function openShop() {
+  shop ||= new KnowledgeShop({ gearIcons });
+  shop.gearIcons = gearIcons;
+  shop.shopModel = site?.shop || null;
+  shop.show();
+}
+
+// 家长备份面板顶部的「本周学习」摘要
+function renderParentWeek() {
+  const box = $('#parentWeek');
+  if (!box) return;
+  box.replaceChildren();
+  const title = document.createElement('b');
+  title.textContent = '本周学习';
+  box.append(title);
+  parentWeekLines().forEach(([k, v]) => {
+    const row = document.createElement('div');
+    const key = document.createElement('b');
+    key.textContent = `${k}：`;
+    row.append(key, document.createTextNode(v));
+    box.append(row);
+  });
+}
+
 function goTown(quiet = false) {
   leaveFactory();
   site ||= new Site({
@@ -407,6 +434,7 @@ function goTown(quiet = false) {
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
     openRescue,
+    onShop: () => openShop(),
   });
   place('building');
   site.open(quiet);
@@ -809,7 +837,8 @@ onAccountChange(syncBank);
 syncBank();
 syncSlider();
 if ($('#bankBackup')) {
-  $('#bankBackup').onclick = () => { $('#backupCode').value = exportBackupCode(); $('#backupMsg').textContent = ''; $('#backupBox').hidden = false; };
+  $('#bankBackup').onclick = () => { $('#backupCode').value = exportBackupCode(); $('#backupMsg').textContent = ''; renderParentWeek(); $('#backupBox').hidden = false; };
+  if ($('#shopBtn')) $('#shopBtn').onclick = () => openShop();
   $('#backupClose').onclick = () => { $('#backupBox').hidden = true; };
   $('#backupCopy').onclick = async () => {
     const el = $('#backupCode');
@@ -835,6 +864,8 @@ if ($('#bankBackup')) {
     if (ok) {
       $('#backupCode').value = exportBackupCode(); // 清掉粘贴时带进来的换行/脏字符，之后再复制也是干净的备份码
       syncBank();
+      renderParentWeek();
+      site?.shop?.userData?.refresh?.();
     }
     $('#backupMsg').textContent = ok ? '恢复成功！星星和车辆都回来啦！' : '备份码格式不对或没复制完整，请回旧设备重新点“复制备份码”，整段粘贴后再试。';
   };
@@ -900,5 +931,7 @@ window.__appResume = resumeSound;
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
+    get shop() { return shop; }, openShop,
+    get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, exportBackupCode, importBackupCode } };
 }

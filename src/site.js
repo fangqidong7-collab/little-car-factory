@@ -9,6 +9,7 @@ import { storyCard, faceCamera } from './road.js';
 import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, yardPath, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
+import { buildKnowledgeShopModel } from './knowledgeShop.js';
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -57,8 +58,8 @@ const TEXT = {
 };
 
 export class Site {
-  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue }) {
-    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue });
+  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop }) {
+    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop });
     this.active = false;
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 220);
     this.look = new THREE.Vector3(0, 1.6, 0);
@@ -67,6 +68,10 @@ export class Site {
     this.map = buildTown();
     this.tower = parkingTower();
     this.map.add(this.tower);
+    // 知识小铺：固定在路口西南角的一块空地上（(gx,gz)=(-2,-2)），点它可以进去看词卡、徽章和布置
+    this.shop = buildKnowledgeShopModel();
+    this.shop.position.set(-2 * CELL, 0, -2 * CELL);
+    this.map.add(this.shop);
     this.carTex = new Map();
     this.blocks = new Map(); // 当前摆在镜头附近的地块（按格子）
     this.dirty = new Set(); // 需要重摆的格子
@@ -152,6 +157,7 @@ export class Site {
     $('#siteTask').onclick = () => { sfx.ding(); this.onTask(); }; // 先问去哪儿，小镇停在后面
     $('#siteMore').onclick = () => this.openMap(false, true);
     $('#sitePhone').onclick = () => this.answer();
+    $('#siteShop').onclick = () => { sfx.click(); this.onShop?.(); };
     // 工具栏：点亮能扩张的格子，让孩子自己选
     $('#siteAdd').onclick = () => { sfx.pop(); this.beginAdd('lot'); };
     $('#siteRoad').onclick = () => { sfx.pop(); this.beginAdd('road'); };
@@ -254,6 +260,7 @@ export class Site {
     this.panned = false;
     this.setMode(null);
     this.setMoving(false);
+    this.shop.visible = !houseAt(-2, -2); // 万一老存档里这块地已经盖了房子，就不摆小铺免得穿模
     this.quietPhone(built ? RING_BUILT : RING_OPEN);
     this.clearBlocks();
     this.showStars();
@@ -373,7 +380,7 @@ export class Site {
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
   canAddLot(gx, gz) {
-    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || gridCode(gx, gz)) return false;
+    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || gridCode(gx, gz)) return false;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dz) continue;
       const x = gx + dx, z = gz + dz;
@@ -383,7 +390,7 @@ export class Site {
   }
   // 修路：空格要挨着已有的马路，修出来才连得上
   canAddRoad(gx, gz) {
-    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || gridCode(gx, gz)) return false;
+    if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || (gx === -2 && gz === -2) || gridCode(gx, gz)) return false;
     return isRoad(gx + 1, gz) || isRoad(gx - 1, gz) || isRoad(gx, gz + 1) || isRoad(gx, gz - 1);
   }
   bumpCell(gx, gz) { this.dirty.add(cellKey(gx, gz)); this.hintKey = ''; }
@@ -806,6 +813,11 @@ export class Site {
     }
     const car = this.traffic.find((c) => Math.abs(p.x - c.x) < 3.4 && Math.abs(p.z - c.z) < 2.4);
     if (car) { car.hop = 1; sfx.honk(); return; }
+    if (!this.moving && this.shop?.visible && this.ray.intersectObject(this.shop.userData.hit).length) {
+      sfx.ding();
+      this.onShop?.();
+      return;
+    }
     if (!this.moving && this.ray.intersectObject(this.tower.userData.hit).length) { sfx.ding(); this.close(); this.onFactory(); return; }
     const cell = this.cellAt(cx, cy);
     const rec = cell && this.blocks.get(cellKey(cell.gx, cell.gz));

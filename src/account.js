@@ -152,6 +152,69 @@ function readHouses(list, legacy) {
   return out;
 }
 
+// 知识小铺：用星星布置，布置好后小镇里的小铺会真的变样
+export const SHOP_DECOR = [
+  { id: 'shelf', icon: '书', color: '#e98a6b', name: '绘本架', price: 6, desc: '把学会的词卡摆得整整齐齐' },
+  { id: 'plant', icon: '绿', color: '#6fbf73', name: '小盆栽', price: 4, desc: '给小铺添一点绿色' },
+  { id: 'board', icon: '板', color: '#4f7f70', name: '小黑板', price: 8, desc: '写下今天学会的单词' },
+  { id: 'toy', icon: '熊', color: '#c78d5e', name: '小熊玩偶', price: 10, desc: '陪孩子一起认词' },
+  { id: 'lamp', icon: '灯', color: '#f2b53c', name: '彩色吊灯', price: 12, desc: '小铺亮堂堂' },
+  { id: 'flag', icon: '旗', color: '#7aa7e9', name: '开门彩旗', price: 15, desc: '欢迎来知识小铺' },
+];
+
+// 数学与英语技能徽章：条件达成自动解锁，家长和小铺都能回看
+export const BADGE_DEFS = [
+  { id: 'word3', icon: '词', color: '#e98a6b', name: '认词小达人', desc: '学会 3 个英文单词', check: (a) => learnedWordCount(a) >= 3 },
+  { id: 'word10', icon: '博', color: '#d4695c', name: '单词小博士', desc: '学会 10 个英文单词', check: (a) => learnedWordCount(a) >= 10 },
+  { id: 'math5', icon: '数', color: '#5d9bd6', name: '算数小司机', desc: '算对 5 道数学题', check: (a) => (a.mathStats?.right || 0) >= 5 },
+  { id: 'combo3', icon: '连', color: '#f2a33c', name: '连对小闪电', desc: '连续算对 3 道题', check: (a) => (a.mathStats?.best || 0) >= 3 },
+  { id: 'heart', icon: '心', color: '#8f7fd6', name: '心算小司机', desc: '升到「纯心算」等级', check: (a) => a.mathLevel >= 3 },
+  { id: 'gear5', icon: '装', color: '#6fbf73', name: '装备收藏家', desc: '收集 5 件天气装备', check: (a) => (a.gears || []).length >= 5 },
+  { id: 'gear11', icon: '全', color: '#3f9f8f', name: '全能装备师', desc: '集齐 11 件天气装备', check: (a) => (a.gears || []).length >= 11 },
+  { id: 'amb1', icon: '救', color: '#e35b5b', name: '急救小帮手', desc: '在救援中心救过 1 次伤员', check: (a) => (a.ambDone || 0) >= 1 },
+];
+
+export const learnedWordCount = (a = account) => Object.values(a.wordMastery || {}).filter((n) => Number(n) > 0).length;
+
+// 学习轨迹：紧凑记录 [天数, 类型, 标识]，类型 w=单词 m=算对 b=徽章 g=装备 d=布置 a=救护车
+const LOG_LIMIT = 120;
+export function logLearn(kind, id) {
+  const day = Math.floor(Date.now() / 86400000);
+  const log = Array.isArray(account.learnLog) ? account.learnLog.filter((x) => Array.isArray(x) && x.length === 3) : [];
+  const entry = [day, kind, String(id)];
+  // 同一天同一个单词/徽章只记一次；数学每次答对都记，方便家长看「本周算对几次」
+  if (kind !== 'm' && log.some((x) => x[0] === day && x[1] === kind && x[2] === entry[2])) return;
+  log.push(entry);
+  account.learnLog = log.slice(-LOG_LIMIT);
+}
+
+export function checkBadges() {
+  const got = new Set(Array.isArray(account.badges) ? account.badges : []);
+  let fresh = false;
+  for (const b of BADGE_DEFS) {
+    if (!got.has(b.id) && b.check(account)) {
+      got.add(b.id);
+      logLearn('b', b.id);
+      fresh = true;
+    }
+  }
+  if (fresh) {
+    account.badges = [...got];
+    persistAccount();
+  }
+  return fresh;
+}
+
+export function buyShopDecor(id) {
+  const d = SHOP_DECOR.find((x) => x.id === id);
+  if (!d || (account.shopDecor || []).includes(id)) return false;
+  if (!spendStars(d.price)) return false;
+  account.shopDecor = [...(account.shopDecor || []), id];
+  logLearn('d', id);
+  persistAccount();
+  return true;
+}
+
 function defaults() {
   return {
     driverName: '恰恰',
@@ -177,6 +240,10 @@ function defaults() {
     lastCity: -1, // 天气大冒险上次去的城市，下次进来接着去那儿
     lastWeatherEvent: '', // 上次遇到的突发事故，同城连续两局不重复
     ambDone: 0, // 在救援中心完成过几次救护车救援（与大冒险急救送医互相认得）
+    shopDecor: [], // 知识小铺里已经用星星买好的布置
+    learnLog: [], // 学习轨迹 [天数, 类型, 标识]，给知识小铺与家长周报回看
+    mathStats: { right: 0, wrong: 0, best: 0 }, // 算数累计答对/答错/最佳连对
+    mathCombo: 0, // 当前连续答对次数（升级不清零，答错才清零）
   };
 }
 
@@ -222,6 +289,14 @@ function load() {
       lastCity: Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1,
       lastWeatherEvent: typeof d.lastWeatherEvent === 'string' ? d.lastWeatherEvent : '',
       ambDone: Number.isInteger(d.ambDone) && d.ambDone >= 0 ? d.ambDone : 0,
+      shopDecor: Array.isArray(d.shopDecor) ? [...new Set(d.shopDecor.filter((x) => SHOP_DECOR.some((s) => s.id === x)))] : [],
+      learnLog: Array.isArray(d.learnLog) ? d.learnLog.filter((x) => Array.isArray(x) && x.length === 3 && Number.isFinite(x[0]) && typeof x[1] === 'string' && typeof x[2] === 'string').slice(-LOG_LIMIT) : [],
+      mathStats: {
+        right: Number.isInteger(d.mathStats?.right) && d.mathStats.right >= 0 ? d.mathStats.right : 0,
+        wrong: Number.isInteger(d.mathStats?.wrong) && d.mathStats.wrong >= 0 ? d.mathStats.wrong : 0,
+        best: Number.isInteger(d.mathStats?.best) && d.mathStats.best >= 0 ? d.mathStats.best : 0,
+      },
+      mathCombo: Number.isInteger(d.mathCombo) && d.mathCombo >= 0 ? d.mathCombo : 0,
     };
   } catch {
     return def;
@@ -388,19 +463,28 @@ export function unlockCar(id) {
 
 export function recordWord(word) {
   account.wordMastery[word] = (account.wordMastery[word] || 0) + 1;
+  logLearn('w', word);
   persistAccount();
+  checkBadges();
 }
 
 // 救援中心完成一次救护车任务：大冒险的急救送医会认得这个经历
 export function markAmbulanceHelp() {
   account.ambDone = (account.ambDone || 0) + 1;
+  logLearn('a', 'amb');
   persistAccount();
+  checkBadges();
 }
 
 export function recordMath(ok) {
+  if (!account.mathStats) account.mathStats = { right: 0, wrong: 0, best: 0 };
   if (ok) {
     account.mathStreak++;
     account.mathWrongStreak = 0;
+    account.mathStats.right++;
+    account.mathCombo = (account.mathCombo || 0) + 1;
+    account.mathStats.best = Math.max(account.mathStats.best || 0, account.mathCombo);
+    logLearn('m', 'right');
     if (account.mathStreak >= 2 && account.mathLevel < 3) {
       account.mathLevel++;
       account.mathStreak = 0;
@@ -408,6 +492,8 @@ export function recordMath(ok) {
   } else {
     account.mathStreak = 0;
     account.mathWrongStreak++;
+    account.mathStats.wrong++;
+    account.mathCombo = 0;
     const floor = account.mathStartLevel || 1;
     if (account.mathWrongStreak >= 2 && account.mathLevel > floor) {
       account.mathLevel--;
@@ -415,6 +501,7 @@ export function recordMath(ok) {
     }
   }
   persistAccount();
+  checkBadges();
 }
 
 // 家长在存档面板里指定算数起始难度（0 = 自动按表现升降）

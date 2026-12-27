@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { setStorybookStyle, canvasTex } from './kit.js';
-import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround, isOrderShopCell } from './account.js';
+import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, NEW_LOT_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround, isOrderShopCell } from './account.js';
 import { canDrive, brokenParts } from './fleet.js';
 import { say, hush, sfx, bgm, talk, isMuted } from './audio.js';
 import { storyCard, faceCamera } from './road.js';
@@ -165,7 +165,7 @@ export class Site {
     hold.addEventListener('pointerdown', () => { if (this.phase === 'play' || this.phase === 'road') { this.holding = true; this.touch(); hold.classList.add('on'); } });
     hold.addEventListener('contextmenu', (e) => e.preventDefault()); // 长按不弹系统菜单
     this.canvas.addEventListener('wheel', (e) => {
-      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
+      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
       e.preventDefault();
       this.zoomTo = clamp(this.zoomTo * (e.deltaY > 0 ? 1.1 : 0.9), ZOOM_MIN, ZOOM_MAX);
     }, { passive: false });
@@ -221,9 +221,13 @@ export class Site {
       if (!$('#siteChoose').hidden) this.closeChoose();
       else if (!$('#siteDress').hidden) this.closeDress();
       else if (!$('#siteRoadBox').hidden) { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); }
+      else if (!$('#siteLotBox').hidden) this.closeLotBox();
       else if (!$('#siteHouseBox').hidden) this.closeHouseBox();
       else if (this.mode) { this.setMode(null); sfx.pop(); }
     });
+    // 开新地块确认：花 100 颗星才开地，点 × 或外面都不扣星
+    $('#siteLotNo').onclick = () => this.closeLotBox();
+    $('#siteLotOk').onclick = () => this.confirmLot();
     // 修路确认：工程车接力 / 直接修好，星星一样按 1 颗星 = 5 米扣
     $('#siteRoadNo').onclick = () => { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); this.touch(); };
     $('#siteRoadWork').onclick = () => this.confirmRoad(false);
@@ -280,9 +284,10 @@ export class Site {
   openMap(first, built) {
     hush();
     this.clear();
-    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteHouseBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
+    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteLotBox', '#siteHouseBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
     this.dressCell = null;
     this.pendingHouse = null;
+    this.lotPick = null;
     $('#siteSteps').hidden = true;
     this.phase = 'map';
     this.at = -1;
@@ -344,7 +349,7 @@ export class Site {
   quietPhone(sec) { this.ringIn = sec; this.ringing = false; this.rings = 0; $('#sitePhone').classList.remove('ringing'); }
   phone(dt) {
     const can = (account.builtHouses.length > 0 || !!activeOrder()) && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob
-      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteHouseBox').hidden;
+      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteLotBox').hidden && $('#siteHouseBox').hidden;
     $('#sitePhone').hidden = !can;
     if (!can || this.finger != null) return;
     this.ringIn -= dt;
@@ -498,16 +503,16 @@ export class Site {
     if (this.mode && this.moving) this.setMoving(false);
     $('#siteAdd').classList.toggle('on', this.mode === 'lot');
     $('#siteRoad').classList.toggle('on', this.mode === 'road');
-    $('#siteAdd').textContent = this.mode === 'lot' ? '✓ 选好了' : '＋ 新地块';
+    $('#siteAdd').innerHTML = this.mode === 'lot' ? '✓ 选好了' : `＋ 新地块<small>⭐${NEW_LOT_STARS}</small>`;
     $('#siteRoad').textContent = this.mode === 'road' ? '✓ 选好了' : '🛣 修路';
   }
   beginAdd(mode) {
     if (this.phase !== 'map') return;
-    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
+    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
     if (this.mode === mode) { this.setMode(null); this.say('site_map', '点空地盖房子，点停车楼看车车！', null); return; }
     this.setMode(mode);
     this.touch();
-    if (mode === 'lot') this.say('site_add_pick', '亮起来的地方，点一格，就能变成新地块！', null);
+    if (mode === 'lot') this.say('site_add_pick', `亮起来的地方，点一格，花 ${NEW_LOT_STARS} 颗星就能变成新地块！`, null);
     else this.say('site_road_pick', '亮起来的地方，点一格，就能修马路！1 颗星修 5 米路，一格路要 2 颗星！', null);
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
@@ -561,13 +566,14 @@ export class Site {
       }
       c.fillStyle = '#17161d';
       c.beginPath();
-      if (c.roundRect) c.roundRect(38, 92, 54, 26, 13); else c.rect(38, 92, 54, 26);
+      if (lot) { if (c.roundRect) c.roundRect(31, 92, 66, 26, 13); else c.rect(31, 92, 66, 26); }
+      else { if (c.roundRect) c.roundRect(38, 92, 54, 26, 13); else c.rect(38, 92, 54, 26); }
       c.fill();
       c.fillStyle = '#ffe46b';
-      c.font = '900 21px "PingFang SC", "Microsoft YaHei", sans-serif';
+      c.font = `900 ${lot ? 19 : 21}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(lot ? '＋' : '⭐2', 65, 106);
+      c.fillText(lot ? `⭐${NEW_LOT_STARS}` : '⭐2', 65, 106);
     });
     this.hintMats[mode] = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 });
     return this.hintMats[mode];
@@ -875,7 +881,7 @@ export class Site {
     // 选房/装扮弹窗打开时，点面板外面就取消，不穿透到地图
     if (!$('#siteChoose').hidden) { this.closeChoose(); return; }
     if (!$('#siteDress').hidden) { this.closeDress(); return; }
-    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden) return;
+    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
     this.finger = id;
     this.touch();
     this.from = [x, y];
@@ -947,12 +953,13 @@ export class Site {
       const cell = this.cellAt(cx, cy);
       if (!cell) return;
       if (this.mode === 'lot') {
-        if (!this.canAddLot(cell.gx, cell.gz) || !addLot(cell.gx, cell.gz)) { sfx.nope(); return; }
-        this.bumpCell(cell.gx, cell.gz);
-        sfx.ding();
-        this.puff(cell.x, 1.4, cell.z, 12, 0xffe08a, 0.7);
-        this.setMode(null);
-        this.say('site_add', '哇，小镇变大啦！点一点新地块，盖一座房子吧！', null);
+        if (!this.canAddLot(cell.gx, cell.gz)) { sfx.nope(); return; }
+        if (account.totalStars < NEW_LOT_STARS) {
+          sfx.nope();
+          this.say('site_lot_no_star', `星星不够啦！开一块新地块要 ${NEW_LOT_STARS} 颗星，先去赚点星星吧！`, null);
+          return;
+        }
+        this.askLot(cell);
         return;
       }
       if (!this.canAddRoad(cell.gx, cell.gz)) { sfx.nope(); return; }
@@ -1012,6 +1019,40 @@ export class Site {
       return;
     }
     this.build({ gx: cell.gx, gz: cell.gz });
+  }
+
+  /* ---------- 新地块：先确认花 100 颗星，再开地 ---------- */
+  askLot(cell) {
+    this.lotPick = { gx: cell.gx, gz: cell.gz };
+    $('#siteLotInfo').textContent = `开一块新地块要 ${NEW_LOT_STARS} 颗星，现在有 ⭐ ${account.totalStars} 颗。开了就能盖新房子啦！`;
+    $('#siteLotOk').textContent = `✨ 花 ${NEW_LOT_STARS} 颗星开地`;
+    $('#siteLotBox').hidden = false;
+    this.touch();
+    this.say('site_lot_box', `开一块新地块要 ${NEW_LOT_STARS} 颗星，现在就开吗？`, null);
+  }
+  closeLotBox() {
+    $('#siteLotBox').hidden = true;
+    this.lotPick = null;
+    sfx.pop();
+    this.touch();
+  }
+  confirmLot() {
+    const pick = this.lotPick;
+    if (!pick) return;
+    $('#siteLotBox').hidden = true;
+    this.lotPick = null;
+    if (!this.canAddLot(pick.gx, pick.gz) || !addLot(pick.gx, pick.gz)) {
+      sfx.nope();
+      this.say('site_lot_no_star', `星星不够啦！开一块新地块要 ${NEW_LOT_STARS} 颗星，先去赚点星星吧！`, null);
+      this.touch();
+      return;
+    }
+    this.showStars();
+    this.bumpCell(pick.gx, pick.gz);
+    sfx.ding();
+    this.puff(pick.gx * CELL, 1.4, pick.gz * CELL, 12, 0xffe08a, 0.7);
+    this.setMode(null);
+    this.say('site_add', '哇，小镇变大啦！点一点新地块，盖一座房子吧！', null);
   }
 
   /* ---------- 修路：确认花星星，工程车接力或者直接修好 ---------- */
@@ -1435,7 +1476,8 @@ export class Site {
     this.finger = null;
     this.held = null;
     this.reading = null;
-    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox', '#siteHouseBox'].forEach((s) => { $(s).hidden = true; });
+    this.lotPick = null;
+    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox', '#siteLotBox', '#siteHouseBox'].forEach((s) => { $(s).hidden = true; });
   }
 
   close() {
@@ -2165,7 +2207,7 @@ export class Site {
     if (this.roadJob) { this.roadJob.frame(dt); this.drive(dt); }
     this.fly(dt);
     // 地图工具栏：选地块 / 修路时都在，弹卡片、修路接力时让开
-    const busy = this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteHouseBox').hidden;
+    const busy = this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden;
     $('#siteStreet').hidden = busy;
     $('#siteZoomBar').hidden = busy;
     $('#siteTask').hidden = busy;

@@ -52,7 +52,7 @@ const inMap = () => page.evaluate(() => document.body.classList.contains('buildi
 
 await page.goto('file://' + path.join(root, 'index.html') + '#test');
 await wait(1400);
-await font({ named: true, driverName: '恰恰', totalStars: 25 });
+await font({ named: true, driverName: '恰恰', totalStars: 400 });
 await shot('00-home');
 ok('进入小镇', await inMap());
 
@@ -71,15 +71,36 @@ ok('工厂/路口在视野内', vis.every(([x, y]) => Math.abs(x) < 1 && Math.ab
 const calls0 = await page.evaluate(() => window.__t.renderer.info.render.calls);
 console.log('默认视野 draw calls', calls0);
 
-// 2. 加新地块：点按钮亮格子 → 点一个亮格 → 网格多一格
+// 2. 加新地块：点按钮亮格子 → 点一个亮格 → 确认框 → 花 100 颗星开地
 await page.click('#siteAdd'); await wait(600);
 await shot('01-add-hint');
 const hints = await page.evaluate(() => window.__t.site.hintGroup ? window.__t.site.hintGroup.children.length : 0);
 ok('新地块高亮格', hints > 4, `高亮 ${hints} 格`);
+const lotStarsBefore = (await save()).totalStars;
 const cand = await clickHint();
-ok('新地块落位', (await page.evaluate(([gx, gz]) => JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`], [cand.gx, cand.gz])) === 'l', `${cand.gx},${cand.gz}`);
+ok('新地块先弹确认框（没确认不扣星不开地）', await page.evaluate(([gx, gz]) => {
+  const d = document.querySelector('#siteLotBox');
+  const g = JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`];
+  return !d.hidden && d.textContent.includes('100') && !g;
+}, [cand.gx, cand.gz]));
+await shot('01b-lot-box');
+await page.click('#siteLotOk'); await wait(400);
+ok('确认后新地块落位', (await page.evaluate(([gx, gz]) => JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`], [cand.gx, cand.gz])) === 'l', `${cand.gx},${cand.gz}`);
+ok('开一块新地块扣 100 颗星', lotStarsBefore - (await save()).totalStars === 100, `${lotStarsBefore} → ${(await save()).totalStars}`);
 ok('新地块后退出选地', await page.evaluate(() => window.__t.site.mode === null));
 await wait(400); await shot('02-new-lot');
+// 星星不够：点亮格只提示、不落位、不扣星
+await font({ totalStars: 60 });
+await page.click('#siteAdd'); await wait(500);
+const poor = await clickHint();
+ok('星星不够时不开地、不扣星', await page.evaluate(([gx, gz]) => {
+  const s = window.__t.site;
+  return document.querySelector('#siteLotBox').hidden && s.mode === 'lot' && !JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`]
+    && JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).totalStars === 60;
+}, [poor.gx, poor.gz]));
+await shot('02b-lot-poor');
+await page.click('#siteAdd'); await wait(250); // 退出选地
+await font({ totalStars: 400 });
 
 // 3. 修路（直接修好）：扣 2 星，格子变路
 await page.click('#siteRoad'); await wait(600);

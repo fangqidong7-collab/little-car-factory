@@ -123,6 +123,7 @@ export const ROOF_COLORS = ['red', 'blue', 'yellow'];
 export const WALL_COLORS = ['cream', 'mint', 'pink', 'sky', 'peach'];
 export const DECOR_IDS = ['flowers', 'fence', 'lamp', 'tree', 'sign'];
 export const NEW_HOUSE_STARS = 50; // 攒够 50 颗星，永久解锁 8 栋小镇设施
+export const NEW_LOT_STARS = 100; // 开一块新地块要 100 颗星
 export const DRESS_STAR = 1; // 改一次屋顶/外墙颜色或加一件装饰，花 1 颗星
 function readHouses(list, legacy) {
   const out = [];
@@ -465,9 +466,10 @@ export function autoHouseFacing(gx, gz) {
 // 最终朝向：玩家调过就用玩家的，否则按马路自动摆正
 export const houseFacing = (h) => Number.isInteger(h?.r) ? ((h.r % 4) + 4) % 4 : autoHouseFacing(h.gx, h.gz);
 
-// 开一块新地（空白格）
+// 开一块新地（空白格）：要花 100 颗星，星星不够就不开
 export function addLot(gx, gz) {
   if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || isOrderShopCell(gx, gz) || gridCode(gx, gz)) return false;
+  if (!spendStars(NEW_LOT_STARS)) return false;
   account.townGrid[cellKey(gx, gz)] = 'l';
   persistAccount();
   return true;

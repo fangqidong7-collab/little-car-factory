@@ -442,21 +442,22 @@ body.building #head, body.building #chips, body.building .tools, body.building .
 #siteStreet[hidden], #siteSteps[hidden], #sitePick[hidden] { display: none; }
 #siteStreet button { height: 52px; margin: 0 5px; padding: 0 18px; font-size: 21px; font-weight: 900; white-space: nowrap; }
 #siteStreet .on { background: var(--sun); }
+#siteStreet button small { margin-left: 3px; font-size: 13px; font-weight: 900; color: #a26400; white-space: nowrap; }
 #siteStreet button:disabled { opacity: .3; }
 #siteStreet b { margin: 0 14px; }
 #siteZoomBar { position: absolute; right: 18px; bottom: 176px; display: flex; flex-direction: column; gap: 10px; }
-#siteZoomBar[hidden], #siteRoadBox[hidden], #siteHouseBox[hidden] { display: none; }
+#siteZoomBar[hidden], #siteRoadBox[hidden], #siteLotBox[hidden], #siteHouseBox[hidden] { display: none; }
 #siteZoomBar button { width: 58px; height: 58px; padding: 0; font-size: 34px; font-weight: 900; line-height: 1; background: var(--paper); border: 4px solid var(--ink); border-radius: 50%; box-shadow: 0 5px 0 var(--ink); }
 #siteZoomBar button:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
 #siteZoomBar .rotRow { display: flex; gap: 8px; }
 #siteZoomBar .rotRow button { width: 46px; height: 46px; font-size: 24px; align-self: center; }
-#siteRoadBox, #siteHouseBox { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: 92vw; max-width: 560px; padding: 14px 20px 18px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
-#siteRoadBox h2, #siteHouseBox h2 { margin: 0 0 6px; font-size: 28px; color: var(--red); }
-#siteRoadInfo, #siteHouseInfo { margin: 0 0 12px; font-size: 21px; font-weight: 900; line-height: 1.45; }
-#siteRoadBox .row, #siteHouseBox .row { display: flex; justify-content: center; gap: 10px; }
-#siteRoadBox .row button, #siteHouseBox .row button { flex: 1; min-height: 64px; padding: 8px 10px; font-size: 22px; font-weight: 900; line-height: 1.2; background: var(--sun); border-radius: 20px; }
+#siteRoadBox, #siteLotBox, #siteHouseBox { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: 92vw; max-width: 560px; padding: 14px 20px 18px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
+#siteRoadBox h2, #siteLotBox h2, #siteHouseBox h2 { margin: 0 0 6px; font-size: 28px; color: var(--red); }
+#siteRoadInfo, #siteLotInfo, #siteHouseInfo { margin: 0 0 12px; font-size: 21px; font-weight: 900; line-height: 1.45; }
+#siteRoadBox .row, #siteLotBox .row, #siteHouseBox .row { display: flex; justify-content: center; gap: 10px; }
+#siteRoadBox .row button, #siteLotBox .row button, #siteHouseBox .row button { flex: 1; min-height: 64px; padding: 8px 10px; font-size: 22px; font-weight: 900; line-height: 1.2; background: var(--sun); border-radius: 20px; }
 #siteRoadSkip, #siteHouseSkip { background: #d9f0c4 !important; }
-#siteRoadNo, #siteHouseNo { position: absolute; top: 8px; right: 10px; min-width: 40px; height: 40px; font-size: 22px; background: var(--paper); }
+#siteRoadNo, #siteLotNo, #siteHouseNo { position: absolute; top: 8px; right: 10px; min-width: 40px; height: 40px; font-size: 22px; background: var(--paper); }
 #sitePick { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: 94vw; max-width: 760px; padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); grid-gap: 12px; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
 #sitePick.n5 { max-width: 920px; grid-template-columns: repeat(5, 1fr); }
 #sitePick button { display: block; padding: 6px 4px 8px; background: #d9efe6; font-size: 21px; font-weight: 900; text-align: center; border-radius: 20px; }
@@ -514,10 +515,10 @@ body.building #head, body.building #chips, body.building .tools, body.building .
   #siteZoomBar { right: 10px; bottom: 150px; gap: 8px; }
   #siteZoomBar button { width: 48px; height: 48px; font-size: 28px; }
   #siteZoomBar .rotRow button { width: 40px; height: 40px; font-size: 21px; }
-  #siteRoadBox, #siteHouseBox { padding: 12px 12px 14px; }
-  #siteRoadBox h2, #siteHouseBox h2 { font-size: 22px; }
-  #siteRoadInfo, #siteHouseInfo { font-size: 17px; }
-  #siteRoadBox .row button, #siteHouseBox .row button { font-size: 18px; min-height: 56px; }
+  #siteRoadBox, #siteLotBox, #siteHouseBox { padding: 12px 12px 14px; }
+  #siteRoadBox h2, #siteLotBox h2, #siteHouseBox h2 { font-size: 22px; }
+  #siteRoadInfo, #siteLotInfo, #siteHouseInfo { font-size: 17px; }
+  #siteRoadBox .row button, #siteLotBox .row button, #siteHouseBox .row button { font-size: 18px; min-height: 56px; }
 }
 
 /* 小镇首页：镇长名牌、出任务、取名字 */

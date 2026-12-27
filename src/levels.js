@@ -174,7 +174,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'gz', skyArt: 'sunny',
-      roadProfile: { highwayChance: 0.55, localEvents: ['trafficLight', 'accident', 'math', 'robot', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['overpass', 'gantry'] },
+      roadProfile: { highwayChance: 0.55, localEvents: ['trafficLight', 'accident', 'math', 'robot', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['overpass', 'gantry'] },
       sceneryType: 'south', sky: 0x8fd0f8, skyTop: '#4aa3e8', skyBot: '#d9f2ff', sunColor: '#fff6c2', fogNear: 80, fogFar: 210,
       ground: 0x76cc66, shoulder: 0xf4dfa6, road: 0x626b78, line: 0xf8fbff,
       hillA: 0x8ebad4, hillB: 0xa6cde3, leafA: 0x66c466, leafB: 0x86d973, pine: 0x4fb37c,
@@ -209,7 +209,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'nanling', skyArt: 'hills',
-      roadProfile: { highwayChance: 0.5, localEvents: ['robot', 'accident', 'math', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['tunnel', 'gantry'] },
+      roadProfile: { highwayChance: 0.5, localEvents: ['robot', 'accident', 'math', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['tunnel', 'gantry'] },
       sceneryType: 'south', sky: 0xb7d8eb, skyTop: '#6cb2db', skyBot: '#e8f5fc', sunColor: '#fff9d6', fogNear: 42, fogFar: 135,
       ground: 0x75c77e, shoulder: 0xe3e8d3, road: 0x5e6975, line: 0xfff6cf,
       hillA: 0x8ab8bf, hillB: 0xa3cbd1, leafA: 0x58bd76, leafB: 0x77d18c, pine: 0x46a67c,
@@ -244,7 +244,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'yangtze', skyArt: 'hills',
-      roadProfile: { highwayChance: 0.55, localEvents: ['trafficLight', 'robot', 'accident', 'math', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['overpass', 'gantry'] },
+      roadProfile: { highwayChance: 0.55, localEvents: ['trafficLight', 'robot', 'accident', 'math', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['overpass', 'gantry'] },
       sceneryType: 'south', sky: 0xa3c7e6, skyTop: '#619bd1', skyBot: '#e0f0fc', sunColor: '#fff7d1', fogNear: 68, fogFar: 185,
       ground: 0x7ec97a, shoulder: 0xe8e4cf, road: 0x626c7a, line: 0xf8fbff,
       hillA: 0x89a9cc, hillB: 0xa2bddb, leafA: 0x63bf72, leafB: 0x82d487, pine: 0x4da67b,
@@ -279,7 +279,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'huabei', skyArt: 'sand',
-      roadProfile: { highwayChance: 0.6, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['gantry', 'overpass'] },
+      roadProfile: { highwayChance: 0.6, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['gantry', 'overpass'] },
       sceneryType: 'north', sky: 0xf5d493, skyTop: '#e6ae5c', skyBot: '#fff0c9', sunColor: '#fff7c4', fogNear: 52, fogFar: 155,
       ground: 0xe8c97b, shoulder: 0xf5e0a8, road: 0x7c7468, line: 0xfff7df,
       hillA: 0xdcb472, hillB: 0xe8c487, leafA: 0xbac25b, leafB: 0xcfd470, pine: 0x8ead63,
@@ -314,7 +314,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'huanghuai', skyArt: 'sand',
-      roadProfile: { highwayChance: 0.55, localEvents: ['robot', 'accident', 'math', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['gantry', 'overpass'] },
+      roadProfile: { highwayChance: 0.55, localEvents: ['robot', 'accident', 'math', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['gantry', 'overpass'] },
       sceneryType: 'north', sky: 0xc9bce3, skyTop: '#8f82c4', skyBot: '#f0ebfc', sunColor: '#fff6cc', fogNear: 64, fogFar: 175,
       ground: 0xe3cf86, shoulder: 0xf5e4b0, road: 0x6f6c7a, line: 0xfff9e6,
       hillA: 0xb2a5cc, hillB: 0xc6badb, leafA: 0xc2b859, leafB: 0xd6cb72, pine: 0x8aa36b,
@@ -349,7 +349,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'shanhaiguan', skyArt: 'snow',
-      roadProfile: { highwayChance: 0.45, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['tunnel', 'overpass'] },
+      roadProfile: { highwayChance: 0.45, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['tunnel', 'overpass'] },
       sceneryType: 'snow', sky: 0xc7e6fa, skyTop: '#7cc2ed', skyBot: '#eef8ff', sunColor: '#fffbe0', fogNear: 68, fogFar: 185,
       ground: 0xe6f3fc, shoulder: 0xd0e7f7, road: 0x7d9eb8, line: 0xffffff,
       hillA: 0xa9cde6, hillB: 0xc0ddf0, leafA: 0xe8f6ff, leafB: 0xd9efff, pine: 0x5bb098,
@@ -384,7 +384,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'dongbei', skyArt: 'snow',
-      roadProfile: { highwayChance: 0.4, localEvents: ['robot', 'accident', 'math', 'hospital'], highwayEvents: ['accident', 'math', 'hospital'], scenery: ['gantry', 'tunnel'] },
+      roadProfile: { highwayChance: 0.4, localEvents: ['robot', 'accident', 'math', 'hospital', 'sign', 'color'], highwayEvents: ['accident', 'math', 'hospital', 'sign'], scenery: ['gantry', 'tunnel'] },
       sceneryType: 'snow', sky: 0xd6ebfa, skyTop: '#8ec8f0', skyBot: '#f5fbff', sunColor: '#fffbe0', fogNear: 72, fogFar: 195,
       ground: 0xf0f7fc, shoulder: 0xddebf5, road: 0x8e9eb0, line: 0xffffff,
       hillA: 0xbcd4e8, hillB: 0xcfe1f0, leafA: 0xf2f9ff, leafB: 0xe3f1fc, pine: 0x5cb38c,
@@ -420,7 +420,7 @@ export const LEVELS = [
     },
     theme: {
       region: 'forest', skyArt: 'snow',
-      roadProfile: { highwayChance: 0, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital'], highwayEvents: [], scenery: ['tunnel', 'overpass'] },
+      roadProfile: { highwayChance: 0, localEvents: ['robot', 'accident', 'math', 'trafficLight', 'hospital', 'sign', 'color'], highwayEvents: [], scenery: ['tunnel', 'overpass'] },
       sceneryType: 'snow', sky: 0x94bae0, skyTop: '#5386c4', skyBot: '#ffe7c4', sunColor: '#ffe89e', fogNear: 70, fogFar: 195,
       ground: 0xebf3fa, shoulder: 0xdae8f5, road: 0x7c8ca1, line: 0xfff0bd,
       hillA: 0x8da9c9, hillB: 0xa4bdd9, leafA: 0xedf5fc, leafB: 0xdcebf7, pine: 0x4b997d,

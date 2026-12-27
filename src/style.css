@@ -790,3 +790,82 @@ body.factorying.gaming .tools, body.factorying.fixing .tools { display: none; }
 .shopCard.locked .shopIcon { background: #cfcabb; color: #7a7568; }
 .shopSay { display: grid; place-items: center; color: var(--ink); }
 .shopSay svg { width: 18px; height: 18px; }
+
+/* ---------- M1/M3：数学符号、路牌与彩虹门、跳过装备 ---------- */
+#advGearSkip { display: block; margin: 10px auto 0; padding: 8px 18px; font-size: 16px; border-width: 3px; border-radius: 99px; background: #ece7da; }
+#advSign { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: 95vw; max-width: 760px; padding: 14px 16px 18px; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
+#advSignCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#advSignBoard { display: flex; justify-content: center; gap: 14px; margin: 0 0 12px; min-height: 64px; }
+.signTiles { display: flex; gap: 14px; }
+.signTile { min-width: 132px; padding: 8px 14px; border: 4px solid var(--ink); border-radius: 14px; background: #2f6fc0; color: #fff; text-align: center; box-shadow: 0 4px 0 var(--ink); }
+.signTile small { display: block; font-size: 14px; letter-spacing: 2px; }
+.signTile b { display: block; font-size: 34px; line-height: 1.1; }
+.signTile.signSpeed { background: #fff; color: #c0392b; border-color: #c0392b; }
+.signColorWord { font-size: 44px; font-weight: 900; letter-spacing: 2px; }
+.mathCard.mathSym span { font-size: 54px; }
+.mathCard.mathSym { font-size: 20px; }
+.robotCard.colorCard { color: #fff; border-width: 4px; }
+.robotCard.colorCard span { font-size: 32px; font-weight: 900; text-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+
+/* 水果结算的小问答：5 个苹果 + 3 个香蕉一共几个？ */
+#fruitQuiz { margin: 0 0 18px; padding: 12px 14px 16px; background: #fff7dd; border: 4px solid var(--ink); border-radius: 20px; }
+#fruitQuiz h3 { margin: 0 0 10px; font-size: 28px; line-height: 1.35; }
+#fruitQuizCards { display: flex; justify-content: center; gap: 12px; }
+#fruitQuizCards button { min-width: 92px; padding: 8px 18px; font-size: 36px; font-weight: 900; background: var(--paper); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); }
+#fruitQuizCards button.right { background: #52d681; }
+#fruitQuizCards button.no { opacity: .35; box-shadow: none; }
+#taskPick .taskEmoji { display: flex; align-items: center; justify-content: center; height: 68%; font-size: 96px; background: #ffe9b8; pointer-events: none; }
+@media (max-width: 640px) { #fruitQuiz h3 { font-size: 21px; } #fruitQuizCards button { min-width: 70px; font-size: 28px; } #taskPick .taskEmoji { font-size: 64px; } }
+
+/* 面包店订单 */
+#bakeryOrder .bkBox { max-width: 720px; }
+#bkOrder { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 auto 14px; }
+.bkItem { padding: 7px 20px; font-size: 24px; line-height: 1.1; background: #fff7dd; border: 4px solid var(--ink); border-radius: 18px; }
+.bkItem i { font-style: normal; font-size: 30px; vertical-align: -2px; }
+.bkItem b { margin: 0 4px; font-size: 40px; }
+.bkItem small { display: block; font-size: 17px; font-weight: 900; }
+.bkPlus { font-size: 40px; font-weight: 900; }
+#bkAsk { margin: 0 0 12px; font-size: 26px; font-weight: 900; }
+#bkBoard { margin: 0 0 14px; }
+.bkTruck { display: inline-block; padding: 8px 18px; font-size: 20px; font-weight: 900; background: #e6f4ff; border: 4px solid var(--ink); border-radius: 16px; }
+.bkGift { margin-top: 10px; font-size: 28px; font-weight: 900; color: #c26a00; }
+#bkCards { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+#bkCards button { min-width: 110px; padding: 12px 20px; font-size: 36px; font-weight: 900; background: var(--paper); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); }
+#bkCards button.bkWord { font-size: 30px; letter-spacing: 1px; background: #d9efe6; }
+#bkCards button.right { background: #52d681; }
+#bkCards button.no { opacity: .3; box-shadow: none; }
+#bkCards button.bkBack { font-size: 28px; background: #52d681; }
+#taskPick .frBox { max-width: 990px; }
+.taskRow { flex-wrap: wrap; }
+.taskCard { max-width: 220px; }
+@media (max-width: 640px) {
+  #bkAsk { font-size: 20px; }
+  .bkItem { padding: 5px 12px; font-size: 18px; }
+  .bkItem b { font-size: 30px; }
+  #bkCards button { min-width: 84px; font-size: 28px; padding: 9px 12px; }
+  #bkCards button.bkWord { font-size: 22px; }
+  .taskCard { max-width: 150px; }
+}
+
+/* 救援中心：门牌号 + 顺序决策 */
+.rPlate { position: absolute; right: -16px; top: -12px; padding: 4px 14px; font-size: 20px; font-weight: 900; line-height: 1.2; background: #fff7dd; border: 4px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink); white-space: nowrap; }
+.rPlate b { font-size: 32px; }
+.rAddr, .rOrder { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: 92vw; max-width: 760px; padding: 14px 16px 18px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
+.rAddr h2, .rOrder h2 { margin: 0 0 12px; font-size: 26px; }
+.rCards { display: flex; justify-content: center; align-items: stretch; gap: 14px; flex-wrap: wrap; }
+.rCards button { padding: 10px 22px; font-size: 32px; font-weight: 900; background: #d9efe6; border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); }
+.rCards button.rDoor i { display: block; font-style: normal; font-size: 26px; line-height: 1; }
+.rCards button.rDoor b { display: block; font-size: 44px; line-height: 1.1; }
+.rCards button.rDoor small { display: block; font-size: 16px; }
+.rCards button.rStep { max-width: 210px; padding: 12px 16px; font-size: 23px; line-height: 1.3; }
+.rCards button.right { background: #52d681; animation: none; }
+.rCards button.no { opacity: .3; box-shadow: none; animation: siteNo .4s; }
+@media (max-width: 640px) {
+  .rPlate { right: -10px; top: -8px; padding: 3px 10px; font-size: 16px; }
+  .rPlate b { font-size: 24px; }
+  .rAddr h2, .rOrder h2 { font-size: 21px; }
+  .rCards { gap: 10px; }
+  .rCards button { padding: 8px 14px; font-size: 26px; }
+  .rCards button.rDoor b { font-size: 34px; }
+  .rCards button.rStep { max-width: 150px; font-size: 18px; padding: 9px 10px; }
+}

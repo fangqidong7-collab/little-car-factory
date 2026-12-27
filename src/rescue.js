@@ -33,8 +33,10 @@ const HTML = `
   <div class="rTop"><span class="rStars"></span><button class="rMute advMini" type="button" aria-label="静音">🔊</button><button class="rExit advMini" type="button" aria-label="退出">×</button></div>
   <div class="rText"></div>
   <button class="rPhone" type="button" aria-label="接电话" hidden><i>${PHONE_ICON}</i></button>
-  <div class="rCall" hidden><img class="rPic" alt=""><img class="rWho" alt=""></div>
+  <div class="rCall" hidden><img class="rPic" alt=""><img class="rWho" alt=""><div class="rPlate" hidden>🏠 <b></b> 号</div></div>
   <div class="rPick" hidden></div>
+  <div class="rAddr" hidden></div>
+  <div class="rOrder" hidden></div>
   <div class="rCount" hidden></div>
   <button class="rHold" type="button" hidden></button>
   <div class="rCmd" hidden><button class="rStop" type="button" aria-label="停">✋</button><button class="rGo" type="button" aria-label="走">➜</button></div>
@@ -42,6 +44,14 @@ const HTML = `
   <div class="rHand" hidden>👆</div>
   <div class="rDone" hidden><p class="rGot"></p><button class="rBack" type="button"><i>🏠</i>回小镇</button></div>
 </div>`;
+
+// 到现场先想清楚先做什么、再做什么
+const ORDER = {
+  ambulance: ['先包绷带', '再抬上担架', '开车去医院'],
+  'police-traffic': ['请汽车停一停', '扶大家过马路', '请汽车再出发'],
+  tow: ['挂好拖车绳', '慢慢把车拖走'],
+  fire: ['接好水带', '喷水灭火', '检查火苗全灭了'],
+};
 
 export class Rescue {
   constructor({ renderer, canvas, rigOf, photos }) {
@@ -111,6 +121,10 @@ export class Rescue {
     this.streets = streets;
     this.call = this.chooseCall(mission, house);
     this.last = this.call.id;
+    this.plate = 1 + Math.floor(Math.random() * 9); // 这次来电的门牌号
+    this.$('rPlate').hidden = true;
+    this.$('rAddr').hidden = true;
+    this.$('rOrder').hidden = true;
     this.time = 0;
     this.got = 0;
     this.paid = {};
@@ -142,7 +156,8 @@ export class Rescue {
     this.drop(this.base);
     this.game = this.base = this.scene = null;
     this.$('rHold').classList.remove('on');
-    ['rPhone', 'rCall', 'rPick', 'rCount', 'rHold', 'rCmd', 'rFly', 'rHand', 'rDone'].forEach((c) => { this.$(c).hidden = true; });
+    ['rPhone', 'rCall', 'rPick', 'rAddr', 'rOrder', 'rCount', 'rHold', 'rCmd', 'rFly', 'rHand', 'rDone'].forEach((c) => { this.$(c).hidden = true; });
+    this.$('rPlate').hidden = true;
     this.ui.hidden = true;
     const leave = this.onExit;
     this.onExit = null;
@@ -206,6 +221,8 @@ export class Rescue {
       this.$('rPic').src = this.shoot(this.game.scene, this.game.photo, 480, 300);
       this.$('rWho').src = this.portrait(this.call.who);
       this.$('rCall').hidden = false;
+      this.$('rPlate').hidden = false;
+      this.$('rPlate').querySelector('b').textContent = String(this.plate);
       this.say(`resc_call_${this.call.id}`, this.call.text);
       this.whenQuiet(() => this.ask(), 2.4, 9);
     };
@@ -261,12 +278,114 @@ export class Rescue {
     const borrowed = carPrice(id) > 0 && !ownsCar(id);
     say(borrowed ? 'resc_borrow' : 'resc_go');
     this.$('rText').textContent = borrowed ? '这辆车借给你开，出发！' : '选对啦，出发！';
-    this.whenQuiet(() => {
-      this.setScene(this.game.scene);
-      this.phase = 'play';
-      this.touch();
-      this.game.start();
-    }, 1.5, 5);
+    this.whenQuiet(() => this.addrStep(), 1.5, 5);
+  }
+
+  // 先看门牌：记住电话里的门牌号，再从几块门牌里找出来
+  addrStep() {
+    if (!this.active) return;
+    this.phase = 'addr';
+    this.touch();
+    const n = this.plate;
+    const lo = n > 1 && n < 9 ? [n - 1, n + 1] : n === 1 ? [2, 3] : [7, 8];
+    const opts = mix([n, ...lo]);
+    const box = this.$('rAddr');
+    const h = document.createElement('h2');
+    h.textContent = `门牌 ${n} 号，是哪一块？`;
+    const row = document.createElement('div');
+    row.className = 'rCards';
+    opts.forEach((v) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rDoor';
+      b.dataset.n = String(v);
+      b.innerHTML = `<i>🏠</i><b>${v}</b><small>号</small>`;
+      b.onclick = () => {
+        if (this.phase !== 'addr' || b.disabled) return;
+        this.touch();
+        if (v !== n) {
+          b.disabled = true;
+          b.classList.add('no');
+          sfx.nope();
+          this.say('resc_addr_wrong', null);
+          return;
+        }
+        b.classList.add('right');
+        sfx.ding();
+        this.pay('addr', 1);
+        this.say('resc_addr_ok', null);
+        this.after(1.1, () => {
+          if (this.active && this.phase === 'addr') {
+            box.hidden = true;
+            this.orderStep();
+          }
+        });
+      };
+      row.append(b);
+    });
+    box.replaceChildren(h, row);
+    box.hidden = false;
+    this.say('resc_addr_ask', null);
+  }
+
+  // 顺序决策：先做什么、再做什么，排对顺序车才动
+  orderStep() {
+    if (!this.active) return;
+    const steps = ORDER[this.call.game];
+    if (!steps) { this.beginGame(); return; }
+    this.phase = 'order';
+    this.touch();
+    this.orderAt = 0;
+    const box = this.$('rOrder');
+    const h = document.createElement('h2');
+    h.textContent = '先做什么，再做什么？按顺序点一点！';
+    const row = document.createElement('div');
+    row.className = 'rCards';
+    const cards = mix(steps.map((text, i) => ({ text, i })));
+    cards.forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rStep';
+      b.dataset.i = String(c.i);
+      b.textContent = c.text;
+      b.onclick = () => {
+        if (this.phase !== 'order' || b.disabled) return;
+        this.touch();
+        if (c.i !== this.orderAt) {
+          sfx.nope();
+          this.say('resc_order_wrong', null);
+          row.querySelectorAll('button').forEach((el) => { el.disabled = false; el.classList.remove('right'); });
+          this.orderAt = 0;
+          return;
+        }
+        b.classList.add('right');
+        b.disabled = true;
+        sfx.ding();
+        this.orderAt++;
+        if (this.orderAt >= steps.length) {
+          this.pay('order', 1);
+          this.say('resc_order_ok', null);
+          this.after(1.1, () => {
+            if (this.active && this.phase === 'order') {
+              box.hidden = true;
+              this.beginGame();
+            }
+          });
+        }
+      };
+      row.append(b);
+    });
+    box.replaceChildren(h, row);
+    box.hidden = false;
+    this.say('resc_order_ask', null);
+  }
+
+  beginGame() {
+    if (!this.active) return;
+    this.setScene(this.game.scene);
+    this.phase = 'play';
+    this.touch();
+    this.game.start();
   }
 
   /* ---------- 完成 ---------- */

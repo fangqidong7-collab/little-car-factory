@@ -13,6 +13,7 @@ import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
 import { FruitRush, askTask } from './fruit.js';
+import { openBakery } from './bakery.js';
 import { Site } from './site.js';
 import { Rescue } from './rescue.js';
 import { buildHomeStage } from './homeStage.js';
@@ -430,6 +431,7 @@ function goTown(quiet = false) {
         onAdventure: () => { site.close(); openAdventure(); },
         onFruit: () => { site.close(); openFruit(); },
         onRace: () => { site.close(); openRace(); },
+        onBakery: () => { openBakery(); },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
@@ -931,7 +933,7 @@ window.__appResume = resumeSound;
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
-    get shop() { return shop; }, openShop,
+    get shop() { return shop; }, openShop, openBakery, openFruit, openAdventure,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, exportBackupCode, importBackupCode } };
 }

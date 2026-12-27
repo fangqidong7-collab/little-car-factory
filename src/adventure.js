@@ -7,7 +7,7 @@ import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStr
 import { Traffic } from './traffic.js';
 import { GATE_SETS, pickGateSet, QUIZ_TELL } from './quiz.js';
 import { pickCityEvent, pickEventGear } from './weatherEvents.js';
-import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath, logLearn, checkBadges } from './account.js';
+import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordWordWrong, recordMath, logLearn, checkBadges } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
 import { FRUITS, LEVEL_FRUIT, pickRobotQuiz, pickWordQuiz, makeMathQuiz, HAZARD_WORDS } from './edu.js';
@@ -204,6 +204,12 @@ export class Adventure {
     $('#advGo').onclick = () => this.startRoad();
     $('#advEvBtn').onclick = () => this.tapEvent();
     $('#advTowBtn').onclick = () => this.startTow();
+    if ($('#advGearSkip')) $('#advGearSkip').onclick = () => this.skipGear();
+    if ($('#advSignAgain')) $('#advSignAgain').onclick = () => {
+      if (!this.ask) return;
+      if (this.ask.mode === 'color') say(this.ask.gate.color === 'green' ? 'en_word_green' : 'en_word_red');
+      else say('adv_sign_ask');
+    };
     $('#advCallAmbBtn').onclick = () => this.callAmbulance();
     $('#advAgain').onclick = () => { const lv = this.levelIdx; this.ready(() => this.enterGarage(lv)); };
     $('#advNext').onclick = () => {
@@ -569,6 +575,7 @@ export class Adventure {
     $('#advTow').hidden = true;
     $('#advEv').hidden = true;
     $('#advFork').hidden = true;
+    $('#advSign').hidden = true;
     this.fork = null;
     this.forkTurn = null;
     this.shift = 0;
@@ -591,6 +598,9 @@ export class Adventure {
     this.magnetUntil = 0;
     this.boostUntil = 0;
     this.combo = 0;
+    this.hailGuard = false;
+    this.hailT = 0;
+    this._roadBase = null;
     const allFruits = Object.keys(FRUITS).sort(() => Math.random() - 0.5);
     this.runFruits = allFruits.slice(0, 2 + (Math.random() < 0.5 ? 1 : 0));
     this.fruitId = this.runFruits[0];
@@ -674,7 +684,7 @@ export class Adventure {
       return z;
     });
     // 城市突发事故：按地理映射表随机抽，位置避开车辆专属场景，同城连续两局不重复
-    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, this.zones.flatMap((z) => [z.at, z.end]));
+    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, this.zones.flatMap((z) => [z.at, z.end]), account.gears);
     account.lastWeatherEvent = this.cityEvent.id;
     persistAccount();
     const edge = LANE * 1.5 + 2.2;
@@ -816,6 +826,7 @@ export class Adventure {
     if (gate.kind === 'robot') { this.startRobot(gate); return; }
     if (gate.kind === 'math') { this.startMath(gate); return; }
     if (gate.kind === 'hospital') { this.startAmbCall(gate); return; }
+    if (gate.kind === 'sign' || gate.kind === 'color') { this.startSignGate(gate); return; }
     // 每种关卡有好几套题：每次随机换一套，同一局里不连着重复，让孩子多学几个单词
     this.quizSeen ||= {};
     if (GATE_SETS[gate.kind]) {
@@ -877,9 +888,13 @@ export class Adventure {
     this.ask = { gate: gate || { open: false }, mode: 'word', step, wait: 0 };
     let wrong = 0;
     // 0 = 初学（图 + 自动连读）；1 = 认词（看中文选词 / 看词选图轮换）；2 = 掌握（听音选词 / 看词选图 / 看中文选词轮换）
-    const mastery = account.wordMastery[q.target.word] || 0;
+    // 错过的词会把掌握度拉回来一点，连对 2 次才稳；避免点错几次也直接跳到「掌握」阶段
+    const rawMastery = account.wordMastery[q.target.word] || 0;
+    const wrongCount = account.wordWrong?.[q.target.word] || 0;
+    const streak = account.wordStreak?.[q.target.word] || 0;
+    const mastery = Math.max(0, rawMastery - wrongCount * 2);
     const turn = this.wordTurn = (this.wordTurn || 0) + 1;
-    const kind = mastery >= 4 ? ['listen', 'word2pic', 'zh2en'][turn % 3]
+    const kind = mastery >= 4 && streak >= 2 ? ['listen', 'word2pic', 'zh2en'][turn % 3]
       : mastery >= 2 ? ['zh2en', 'word2pic'][turn % 2] : 'pic2word';
     const hideIcon = kind !== 'pic2word';
     const picOnly = kind === 'word2pic';
@@ -909,6 +924,7 @@ export class Adventure {
           return;
         }
         wrong++;
+        recordWordWrong(q.target.word);
         sfx.nope();
         b.classList.add('dimmed');
         this.coolCards(cards);
@@ -971,27 +987,34 @@ export class Adventure {
 
   startMath(gate, opts = {}) {
     const bump = !!opts.bump;
-    const q = makeMathQuiz(account.mathLevel, { bump });
-    this.ask = { gate, mode: 'math', wait: 0, bump };
+    // 连错降档后先来一道熟题（1 级加法）恢复信心，答对就回到正常出题
+    const review = !!account.mathReview && !bump;
+    const q = review ? makeMathQuiz(1, { bump, forceKind: 'add' }) : makeMathQuiz(account.mathLevel, { bump });
+    this.ask = { gate, mode: 'math', wait: 0, bump, kind: q.kind, review };
     let wrong = 0;
-    $('#advMathPic').textContent = q.item.icon;
+    const ICON = { compare: '⚖️', word: '📖', make10: '🔟' };
+    $('#advMathPic').textContent = q.kind === 'add' || q.kind === 'sub' ? q.item.icon : (ICON[q.kind] || q.item.icon);
     $('#advMathText').textContent = q.prompt;
     $('#advMathEq').textContent = q.equation; // 大字算式是主角，点数只作佐证
     $('#advMathDots').innerHTML = q.dots;
     const cards = q.choices.map((val) => {
       const b = document.createElement('button');
-      b.className = 'mathCard';
+      b.className = `mathCard${q.numeric ? '' : ' mathSym'}`;
       b.dataset.ok = val === q.ans ? '1' : '';
       const s = document.createElement('span');
       s.textContent = String(val);
-      b.append(s, `${val} 个`);
+      b.append(s, q.numeric ? `${val} 个` : '');
       b.onclick = () => {
         if (this.paused || !this.ask || this.ask.wait || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
         if (val === q.ans) {
           this.ask.wait = 1.6;
           $('#advMath').hidden = true;
           sfx.ding();
-          recordMath(true);
+          recordMath(true, q.kind, q);
+          if (this.ask?.review || review) {
+            account.mathReview = false;
+            persistAccount();
+          }
           if (wrong === 0) this.mathCombo = (this.mathCombo || 0) + 1;
           else { this.mathCombo = 0; this.mathDouble = false; }
           const clean = wrong === 0;
@@ -1006,11 +1029,12 @@ export class Adventure {
           this.stars += reward;
           this.updateStarHud();
           if (!bump) this.magnetUntil = (this.time || 0) + 8;
-          this.bubble(`${wrong === 0 ? '一次算对' : '算对啦'}！奖励 ${reward} 颗星${bump ? '' : '和超级磁铁'}！`);
+          const extra = review ? '熟题找回感觉啦！' : '';
+          this.bubble(`${extra}${wrong === 0 ? '一次算对' : '算对啦'}！奖励 ${reward} 颗星${bump ? '' : '和超级磁铁'}！`);
           return;
         }
         wrong++;
-        recordMath(false);
+        recordMath(false, q.kind, q);
         this.mathCombo = 0;
         this.mathDouble = false;
         sfx.nope();
@@ -1025,7 +1049,83 @@ export class Adventure {
     $('#advMathCards').replaceChildren(...cards);
     $('#advMath').hidden = false;
     $('#advBubble').hidden = true;
-    say(bump ? 'adv_bump_math_tell' : 'adv_math_tell');
+    const line = review ? 'adv_math_review'
+      : bump ? 'adv_bump_math_tell'
+      : q.kind === 'make10' ? 'adv_math_kind_make10'
+      : q.kind === 'compare' ? 'adv_math_kind_compare'
+      : q.kind === 'word' ? 'adv_math_kind_word'
+      : 'adv_math_tell';
+    say(line);
+  }
+
+  /* ---------- 路牌/彩虹门：看路牌、认数字与颜色 ---------- */
+  startSignGate(gate) {
+    const color = gate.kind === 'color';
+    this.ask = { gate, mode: color ? 'color' : 'sign', wait: 0 };
+    let target, choices, board;
+    if (color) {
+      target = gate.color === 'green' ? 'green' : 'red';
+      choices = shuffle(['red', 'green', 'blue']);
+      board = `<div class="signColorWord">${target === 'red' ? 'Red' : 'Green'}</div>`;
+      $('#advSignIcon').textContent = '🌈';
+      $('#advSignText').textContent = `${target === 'red' ? 'Red' : 'Green'} 是哪个颜色？`;
+    } else {
+      target = gate.ask === 'road' ? gate.road : gate.speed;
+      const others = new Set([target]);
+      if (gate.ask === 'road' && gate.speed !== target) others.add(gate.speed);
+      if (gate.ask !== 'road' && gate.road !== target) others.add(gate.road);
+      while (others.size < 3) {
+        const d = target + Math.floor(Math.random() * 5) - 2;
+        if (d > 0 && d <= 9) others.add(d);
+      }
+      choices = shuffle([...others]).slice(0, 3);
+      board = `<div class="signTiles">
+        <div class="signTile signSpeed"><small>限速</small><b>${gate.speed}</b></div>
+        <div class="signTile signRoad"><small>号路口</small><b>${gate.road}</b></div>
+      </div>`;
+      $('#advSignIcon').textContent = '🚧';
+      $('#advSignText').textContent = gate.ask === 'road' ? '路牌写着：几号路口？' : '路牌写着：限速是几？';
+    }
+    $('#advSignBoard').innerHTML = board;
+    const cards = choices.map((val) => {
+      const b = document.createElement('button');
+      b.className = `robotCard${color ? ' colorCard' : ' numCard'}`;
+      b.dataset.ok = val === target ? '1' : '';
+      if (color) {
+        b.style.background = { red: '#ff6b6b', green: '#58c96b', blue: '#5b9df0' }[val];
+        b.innerHTML = `<span>${val === 'red' ? 'Red' : val === 'green' ? 'Green' : 'Blue'}</span>`;
+      } else {
+        b.append(String(val));
+      }
+      b.onclick = () => {
+        if (this.paused || !this.ask || this.ask.wait || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
+        if (val === target) {
+          this.ask.wait = color ? 0.8 : 1.4;
+          $('#advSign').hidden = true;
+          sfx.ding();
+          this.stars++;
+          this.updateStarHud();
+          if (color) recordWord(target === 'red' ? 'Red' : 'Green');
+          this.bubble(color
+            ? (target === 'red' ? '对啦！Red 就是红色，红色门打开啦！' : '对啦！Green 就是绿色，绿色门打开啦！')
+            : `对啦！${gate.ask === 'road' ? `${gate.road} 号路口` : `限速 ${gate.speed}`}，看清楚再走！`);
+          say(color ? 'adv_color_ok' : 'adv_sign_ok');
+          return;
+        }
+        if (color) recordWordWrong(target === 'red' ? 'Red' : 'Green');
+        sfx.nope();
+        b.classList.add('dimmed');
+        this.coolCards(cards);
+        this.bubble(color ? '再看清楚单词，Red 是红色，Green 是绿色！' : '再看看路牌上的数字，别着急！');
+        say(color ? 'adv_color_wrong' : 'adv_sign_wrong');
+        if (cards.filter((c) => c.classList.contains('dimmed')).length >= 2) cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
+      };
+      return b;
+    });
+    $('#advSignCards').replaceChildren(...cards);
+    $('#advSign').hidden = false;
+    $('#advBubble').hidden = true;
+    say(color ? 'adv_color_ask' : 'adv_sign_ask');
   }
 
   // 撞到路上的障碍：这次来英语单词，下次来数学题，轮着学一点再出发
@@ -1213,6 +1313,7 @@ export class Adventure {
     }
     if (a.mode === 'word') { a.gate.open = true; this.ask = null; return; }
     if (a.mode === 'math') { a.gate.open = true; this.ask = null; return; }
+    if (a.mode === 'sign' || a.mode === 'color') { a.gate.open = true; this.ask = null; return; }
   }
 
   /* ---------- 路上的小车：跟车礼让，不撞开也不说教 ---------- */
@@ -1264,6 +1365,28 @@ export class Adventure {
   }
 
   /* ---------- 途中突发天气：前兆 -> 临时换装备 -> 处置 -> 泥泞叫拖车 ---------- */
+  // 天色/天空/雾色/太阳亮度一起压暗或恢复；k=1 正常，k 越小越阴沉
+  weatherMood(k) {
+    const sc = this.road?.scene;
+    if (!sc) return;
+    if (!this._roadBase) {
+      const hemi = sc.children.find((o) => o.isHemisphereLight);
+      this._roadBase = {
+        bg: sc.background?.isColor ? sc.background.getHex() : null,
+        fog: sc.fog?.color?.getHex ? sc.fog.color.getHex() : null,
+        sun: this.road.sun ? this.road.sun.intensity : null,
+        hemi: hemi ? hemi.intensity : null,
+      };
+    }
+    const b = this._roadBase;
+    const dark = 0.58 + 0.42 * k;
+    if (b.bg != null && sc.background) sc.background.setHex(b.bg).multiplyScalar(dark);
+    if (b.fog != null && sc.fog?.color) sc.fog.color.setHex(b.fog).multiplyScalar(dark);
+    if (this.road.sun && b.sun != null) this.road.sun.intensity = b.sun * (0.66 + 0.34 * k);
+    const hemi = sc.children.find((o) => o.isHemisphereLight);
+    if (hemi && b.hemi != null) hemi.intensity = b.hemi * (0.78 + 0.22 * k);
+  }
+
   applyWeatherVisual(particle) {
     if (!this.particles?.length) return;
     const pMat = this.particles[0].material;
@@ -1274,9 +1397,11 @@ export class Adventure {
       snow: { c: 0xffffff, x: 1.6, y: 1.6, z: 1.6 },
     };
     const s = sizes[particle] || sizes.rain;
+    this._pBase = s;
+    this._pOrig ||= { color: pMat.color.getHex(), opacity: pMat.opacity };
     pMat.color.setHex(s.c);
-    pMat.opacity = 0.9;
-    for (const m of this.particles) m.scale.set(s.x, s.y, s.z);
+    pMat.opacity = 0.45; // 前兆时雨点还稀，2 秒内慢慢变密
+    for (const m of this.particles) m.scale.set(s.x * 0.5, s.y * 0.5, s.z * 0.5);
     if (this.road?.scene?.fog) {
       this._fogNear ??= this.road.scene.fog.near;
       this._fogFar ??= this.road.scene.fog.far;
@@ -1285,19 +1410,24 @@ export class Adventure {
         this.road.scene.fog.far = Math.max(65, this._fogFar * 0.62);
       }
     }
+    this.weatherMood(0.9);
   }
 
   resetWeatherVisual() {
     if (this.particles?.length) {
       const pMat = this.particles[0].material;
-      pMat.color.setHex(0xcce8ff);
-      pMat.opacity = 0.72;
+      pMat.color.setHex(this._pOrig?.color ?? 0xcce8ff);
+      pMat.opacity = this._pOrig?.opacity ?? 0.72;
       for (const m of this.particles) m.scale.set(1, 1, 1);
     }
     if (this.road?.scene?.fog && this._fogNear != null) {
       this.road.scene.fog.near = this._fogNear;
       this.road.scene.fog.far = this._fogFar;
     }
+    this.weatherMood(1);
+    this._fogNear = null;
+    this._fogFar = null;
+    this._roadBase = null;
   }
 
   startWeatherEvent() {
@@ -1305,8 +1435,9 @@ export class Adventure {
     this.eventDone = true;
     this.weatherEffectUntil = this.x + 320;
     this.weatherBuffOk = false;
+    this.hailGuard = false;
     this.applyWeatherVisual(ev.particle);
-    this.eventState = { active: true, phase: 'preview', timer: 2.1, ev, taps: 0, need: ev.taps };
+    this.eventState = { active: true, phase: 'preview', timer: 2.1, ev, taps: 0, need: ev.taps, progress: 0 };
     this.bubble(ev.warn);
     say(WARN_LINE[ev.particle] || 'wx_warn_rain');
     if (ev.buff === 'wind') sfx.gust(); else if (ev.buff === 'snow') sfx.snow(); else sfx.wind();
@@ -1316,7 +1447,17 @@ export class Adventure {
     const st = this.eventState;
     if (!st || !st.active || st.phase !== 'preview') return;
     st.timer -= dt;
-    if (st.ev.buff === 'wind') this.shift = Math.sin(this.time * 4) * 1.0;
+    // 前兆 2.1 秒：天色越压越暗、雨点由疏到密、横风越来越大
+    st.progress = Math.min(1, (st.progress || 0) + dt / 2.1);
+    const k = st.progress;
+    if (this.particles?.length && this._pBase) {
+      const pMat = this.particles[0].material;
+      const s = this._pBase;
+      pMat.opacity = 0.4 + 0.5 * k;
+      for (const m of this.particles) m.scale.set(s.x * (0.45 + 0.85 * k), s.y * (0.45 + 0.85 * k), s.z * (0.45 + 0.85 * k));
+    }
+    this.weatherMood(0.92 - 0.24 * k);
+    if (st.ev.buff === 'wind') this.shift = Math.sin(this.time * 4) * 1.15 * k;
     if (st.timer <= 0) this.showGearChoice();
   }
 
@@ -1349,6 +1490,7 @@ export class Adventure {
           return;
         }
         st.wrong++;
+        this.bump = this.time; // 选错装备车晃一下，提示这不对路
         sfx.nope();
         b.classList.add('dimmed');
         this.coolCards(cards);
@@ -1364,13 +1506,38 @@ export class Adventure {
     say('wx_gear_ask');
   }
 
+  // 不换装备也能硬着头皮开，只是路上会更费力（手点「慢行/稳住」次数更多、之后一段也慢一些）
+  skipGear() {
+    const st = this.eventState;
+    if (!st || st.phase !== 'gear') return;
+    $('#advGear').hidden = true;
+    this.weatherBuffOk = false;
+    this.bubble('不换装备也可以，不过要更用力稳住哦！');
+    say('wx_gear_skip');
+    this.startAction();
+  }
+
   installWeatherGear(gid) {
+    const ev = this.eventState?.ev;
     if (!this.installed.includes(gid)) this.installed.push(gid);
     this.unlockGear(gid);
     mountGear(this.rig, this.carMeta.id, this.installed);
     setStorybookStyle(this.rig, true);
     this.weatherBuffOk = true;
     this.shift = 0;
+    // 每件装备都真的改变眼前的天气
+    if (gid === 'fog_lamp' || ev?.buff === 'fog') {
+      if (this.road?.scene?.fog && this._fogNear != null) {
+        this.road.scene.fog.near = this._fogNear * 0.9;
+        this.road.scene.fog.far = this._fogFar * 0.92;
+      }
+      this.weatherMood(0.96);
+    }
+    if (gid === 'canopy' && ev?.buff === 'hail') {
+      this.hailGuard = true;
+      for (let i = 0; i < 8; i++) this.puff(this.x - 1 + Math.random() * 2, 2.4 + Math.random(), this.z + (Math.random() - 0.5) * 3, 1, 0xffffff);
+    }
+    if (gid === 'rain_tire' || gid === 'wing' || gid === 'ballast' || gid === 'snorkel' || gid === 'chain') this.weatherMood(0.96);
     this.bubble(GEARS[gid].demoText);
     say(`adv_gear_${gid}`);
   }
@@ -1397,7 +1564,7 @@ export class Adventure {
     st.need = need;
     $('#advEvBtn').textContent = `${ev.label} (${need})`;
     $('#advEv').hidden = false;
-    this.bubble(this.weatherBuffOk ? `${GEARS[st.gear].name}装好啦！${ev.prompt}` : ev.prompt);
+    this.bubble(this.weatherBuffOk && st.gear ? `${GEARS[st.gear].name}装好啦！${ev.prompt}` : ev.prompt);
     say(ev.line);
   }
 
@@ -1506,12 +1673,21 @@ export class Adventure {
     const ev = st?.ev || this.cityEvent;
     st.active = false;
     st.phase = null;
-    this.shift = 0;
-    this.weatherEffectUntil = 0;
-    this.resetWeatherVisual();
     $('#advGear').hidden = true;
     $('#advTow').hidden = true;
     $('#advEv').hidden = true;
+    // 装了装备/做完处置就恢复正常；没换装备硬开的话，天气还会影响接下来一段路
+    const keep = !this.weatherBuffOk && !!ev?.buff && (this.weatherEffectUntil || 0) > this.x;
+    if (!keep) {
+      this.shift = 0;
+      this.weatherEffectUntil = 0;
+      this.hailGuard = false;
+      this.resetWeatherVisual();
+    } else {
+      this.bubble('没换装备也开过来啦，接下来这段路要更小心哦！');
+      say(ev?.doneLine);
+      return;
+    }
     if (!ev?.stuck) {
       this.bubble('太棒啦，继续前进！');
       say(ev?.doneLine);
@@ -1635,12 +1811,28 @@ export class Adventure {
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
       if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
       if (this.eventState.phase === 'preview') targetV = Math.min(targetV, lv.road.speed * 0.45);
-      // 没装对装备时，暴雨路滑降速、沙尘和团雾慢行，装好了就恢复
+      // 没装对装备时，暴雨路滑降速、沙尘和团雾慢行，装好了就恢复；横风还会把车身推偏
       const evNow = this.eventState.ev;
-      if (evNow && this.x < (this.weatherEffectUntil || 0) && !this.weatherBuffOk) {
+      const inWeather = evNow && this.x < (this.weatherEffectUntil || 0);
+      if (inWeather && !this.weatherBuffOk) {
         if (evNow.buff === 'rain') targetV *= 0.72;
         else if (evNow.buff === 'sand') targetV *= 0.84;
         else if (evNow.buff === 'fog') targetV *= 0.82;
+        if (!this.forkTurn) {
+          if (evNow.buff === 'wind') this.shift = Math.sin(this.time * 4) * (this.carMeta.skill.id === 'steady' ? 0.55 : 1.15);
+          else if (evNow.buff === 'rain' || evNow.buff === 'fog') this.shift = Math.sin(this.time * 3.2) * 0.45;
+          else if (evNow.buff === 'snow') this.shift = Math.sin(this.time * 2.6) * 0.3;
+        }
+      } else if (!inWeather && this.weatherEffectUntil && !this.eventState.active) {
+        this.weatherEffectUntil = 0;
+        this.shift = 0;
+        this.hailGuard = false;
+        this.resetWeatherVisual();
+        this.bubble('天气过去啦，前面的路清楚多了！');
+      }
+      if (this.hailGuard && evNow?.buff === 'hail') {
+        this.hailT = (this.hailT || 0) - dt;
+        if (this.hailT <= 0) { this.hailT = 0.16; this.puff(this.x - 1 + Math.random() * 2, 2.6, this.z + (Math.random() - 0.5) * 2.6, 1, 0xffffff); }
       }
       // 同车道前面有小车：跟着它慢慢开，留足车距，不撞上去也不把它推开
       if (!holding && this.traffic) {
@@ -1910,6 +2102,7 @@ export class Adventure {
     $('#advUI').hidden = true;
     $('#advDex').hidden = true;
     $('#advCallAmb').hidden = true;
+    $('#advSign').hidden = true;
   }
   close() {
     this.leave();

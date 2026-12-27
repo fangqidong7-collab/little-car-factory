@@ -11,6 +11,7 @@ import { buildField, placeFruit, truckSpot, makeTrailer, makeMiniTruck } from '.
 import { say, hush, sfx, bgm } from './audio.js';
 import { bindMute } from './mute.js';
 import { snapshot } from './snap.js';
+import { FRUITS } from './edu.js';
 
 /* ---------- 手感和规则：想调就改这里 ---------- */
 export const TUNE = {
@@ -57,6 +58,10 @@ const HTML = `
     <h2>镇长真棒！</h2>
     <div class="frSum"><span>🍎<b id="fruitSumFruit"></b><small>个水果</small></span><span>🚚<b id="fruitSumTruck"></b><small>辆小货车</small></span><span><i class="star on"></i><b id="fruitSumStar"></b><small>颗星星</small></span></div>
     <p id="fruitCare" hidden><span></span><button id="fruitFix" type="button">去修车</button></p>
+    <div id="fruitQuiz" hidden>
+      <h3 id="fruitQuizQ"></h3>
+      <div id="fruitQuizCards"></div>
+    </div>
     <div class="frRow"><button id="fruitAgain" type="button">再来一局</button><button id="fruitHome" type="button">回小镇</button></div>
   </div></div>
 </div>`;
@@ -230,6 +235,11 @@ export class FruitRush {
     $('#fruitQuit').onclick = $('#fruitHome').onclick = () => { sfx.pop(); this.close(); };
     $('#fruitAgain').onclick = () => { sfx.pop(); this.ready(() => this.start(this.carIdx)); };
     $('#fruitFix').onclick = () => { sfx.pop(); this.repair(() => this.start(this.carIdx)); };
+    $('#fruitQuizCards').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b || b.disabled || this.quizDone) return;
+      this.answerQuiz(Number(b.dataset.n), b);
+    };
     $('#fruitGrid').replaceChildren(...VEHICLES.map((v, i) => {
       const b = document.createElement('button');
       const img = document.createElement('img');
@@ -370,6 +380,7 @@ export class FruitRush {
     this.dropCar();
     this.train = [];
     this.leaving = [];
+    this.mergeLid = null;
     this.items.forEach((i) => { i.m.removeFromParent(); disposeCrate(i.m); }); // 水果、星星和拖斗是共用的，只拿走不释放
     this.items = [];
     if (!this.field) return;
@@ -414,7 +425,9 @@ export class FruitRush {
     rig.root.position.x = (-(b.max.x + b.min.x) / 2) * k;
     rig.face?.update({ mood: 'happy' });
     this.scene.add(this.car);
-    Object.assign(this, { k, len: len * k, base: len * k * 0.55, left: TUNE.seconds, count: 3.6, stars: 0, starIn: 3, starsOut: 0, trucks: 0, merging: 0, inv: 0, touching: false, bump: -9, spin: 0, side: 1, hold: false });
+    Object.assign(this, { k, len: len * k, base: len * k * 0.55, left: TUNE.seconds, count: 3.6, stars: 0, starIn: 3, starsOut: 0, trucks: 0, merging: 0, mergeLid: null, inv: 0, touching: false, bump: -9, spin: 0, side: 1, hold: false, picked: {}, quizDone: false });
+    $('#fruitQuiz').hidden = true;
+    $('#fruitQuizCards').replaceChildren();
     // 轨迹：车头开过的路，后面每一节都沿着它走。先在车后面铺一段直路
     this.head = { x: -this.X * 0.25, z: 0, a: 0 };
     this.trail = [0, 80, 80].map((s) => ({ x: this.head.x - 80 + s, z: 0, s }));
@@ -467,9 +480,10 @@ export class FruitRush {
       this.beat('#fruitStars');
     } else {
       sfx.pop();
+      this.picked[i.type] = (this.picked[i.type] || 0) + 1;
       this.attach(CART, [i.type]);
       this.beat('#fruitCount');
-      if (this.carts().length >= 3 && !this.merging) this.merging = 0.45; // 让孩子先看清第三节
+      if (this.carts().length >= 3 && !this.merging) { this.merging = 0.45; this.openLid(); } // 先盖盖子装箱，再变成小货车
       if (this.items.filter((o) => o.type !== 'star').length < this.wantFruits()) this.addFruit();
     }
     this.hud();
@@ -536,9 +550,24 @@ export class FruitRush {
     for (const t of this.train) { t.goal = s + t.f; s = t.goal + t.b; }
   }
 
+  // 合体前 0.45 秒：给三节拖斗盖上一块木箱盖子，孩子看得见「装箱盖盖子」
+  openLid() {
+    const three = this.carts().slice(0, 3);
+    if (three.length < 3 || this.mergeLid) return;
+    const last = three[2].g;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.2, 1.6), new THREE.MeshLambertMaterial({ color: 0xb9855a }));
+    lid.position.set(0, 2.9, 0);
+    last.add(lid);
+    this.mergeLid = lid;
+  }
+  clearLid() {
+    if (this.mergeLid) { this.mergeLid.removeFromParent(); this.mergeLid = null; }
+  }
+
   merge() {
     const three = this.carts().slice(0, 3);
-    if (three.length < 3) return;
+    if (three.length < 3) { this.clearLid(); return; }
+    this.clearLid();
     const at = this.train.indexOf(three[0]);
     const off = three[1].off;
     three.forEach((t) => t.g.removeFromParent());
@@ -547,10 +576,10 @@ export class FruitRush {
     this.attach(TRUCK, ids, at, off);
     this.trucks++;
     sfx.boost();
-    this.toast('三个水果装箱，变成一辆小货车啦！');
+    this.toast('盖上盖子、装满箱，变成一辆小货车啦！');
     if (ids[0] === ids[1] && ids[1] === ids[2]) say(`en_yummy_${ids[0]}`); // 纯色：用大冒险已有的台词夸一句
     const list = this.train.filter((t) => t.type === 'truck');
-    if (list.length > TUNE.maxTrucks) this.sendHome(list[0]);
+    if (list.length >= TUNE.maxTrucks) this.sendHome(list[0]); // 满 6 辆就开一辆去卸货
     this.goals();
     this.hud();
   }
@@ -762,7 +791,48 @@ export class FruitRush {
     $('#fruitSumFruit').textContent = String(fruit);
     $('#fruitSumTruck').textContent = String(this.trucks);
     $('#fruitSumStar').textContent = String(gain);
+    this.showQuiz();
     this.hud();
+  }
+
+  // 水果结算顺口算一算：这一局收得最多的两种水果，加起来一共几个？答对多给 1 颗星
+  showQuiz() {
+    const top = Object.entries(this.picked || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    const [pa, pb] = top.length === 2 ? top : [['apple', 5], ['banana', 3]];
+    const a = pa[1], b = pb[1];
+    const ans = a + b;
+    const fa = FRUITS[pa[0]], fb = FRUITS[pb[0]];
+    $('#fruitQuizQ').textContent = `${a} 个${fa.icon}${fa.zh} + ${b} 个${fb.icon}${fb.zh}，一共几个？`;
+    const opts = [ans, ans + 1, ans > 1 ? ans - 1 : ans + 2].filter((v, i, l) => l.indexOf(v) === i).sort(() => Math.random() - 0.5);
+    $('#fruitQuizCards').replaceChildren(...opts.map((n) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.n = String(n);
+      el.textContent = String(n);
+      return el;
+    }));
+    this.quizAns = ans;
+    this.quizDone = false;
+    $('#fruitQuiz').hidden = false;
+    say('fruit_quiz_ask');
+  }
+
+  answerQuiz(n, b) {
+    if (n === this.quizAns) {
+      this.quizDone = true;
+      b.classList.add('right');
+      [...$('#fruitQuizCards').children].forEach((el) => { el.disabled = true; });
+      addStars(1);
+      this.gain++;
+      $('#fruitSumStar').textContent = String(this.gain);
+      sfx.ding();
+      say('fruit_quiz_ok');
+    } else {
+      b.disabled = true;
+      b.classList.add('no');
+      sfx.nope();
+      say('fruit_quiz_no');
+    }
   }
 
   hud() {
@@ -804,6 +874,11 @@ export class FruitRush {
         t.g.scale.set(1 / Math.sqrt(Math.max(p, 0.3)), Math.max(p, 0.05), 1 / Math.sqrt(Math.max(p, 0.3)));
         for (const f of t.loads) f.rotation.y = this.yaw - t.g.rotation.y;
       }
+      if (this.mergeLid) { // 盖子从高处往下盖，盖严实了才合体
+        const k = Math.max(0, Math.min(1, this.merging / 0.45));
+        this.mergeLid.position.y = 1.25 + 1.65 * k;
+        this.mergeLid.scale.setScalar(0.72 + 0.28 * (1 - k));
+      }
     }
     for (let i = this.leaving.length - 1; i >= 0; i--) {
       const l = this.leaving[i];
@@ -822,8 +897,9 @@ export class FruitRush {
           l.unloaded = true;
           l.ids.forEach((id, k) => {
             const crate = crateModel(id);
-            const col = k % 3, row = Math.floor(k / 3);
-            crate.position.set(this.dock.x + (col - 1) * 1.5, row * 1.05, this.dock.z + (row ? 0.5 : -0.4));
+            const n = this.delivered + k; // 接着之前卸下的箱子往上摞：每运回 3 箱就高一层
+            const col = n % 3, layer = Math.floor(n / 3);
+            crate.position.set(this.dock.x + (col - 1) * 1.45, layer * 1.05, this.dock.z);
             this.scene.add(crate);
           });
           this.delivered += l.ids.length;
@@ -939,7 +1015,7 @@ function truckPhoto(renderer) {
 
 const starTag = (n) => `<svg class="taskNo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5l8.5 17.2 19 2.8-13.7 13.4 3.2 18.9L32 48.4 15 57.3l3.2-18.9L4.5 25l19-2.8z" fill="#ffd84d" stroke="#17161d" stroke-width="4.5" stroke-linejoin="round"/><text x="32" y="43" text-anchor="middle" font-size="25" font-weight="900" fill="#17161d" font-family="Arial Black, Arial, sans-serif">${n}</text></svg>`;
 
-export function askTask({ renderer, photos, onAdventure, onFruit, onRace }) {
+export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onBakery }) {
   if (!$('#taskPick')) {
     document.body.insertAdjacentHTML('beforeend', `
 <div id="taskPick" class="frMask" hidden><div class="frBox taskBox">
@@ -949,6 +1025,7 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace }) {
     <button id="taskAdv" class="taskCard" type="button"><img class="taskArt" src="art/task-adv.jpg" alt=""><b class="taskName">大冒险</b>${starTag(1)}</button>
     <button id="taskFruit" class="taskCard" type="button"><img class="taskArt" src="art/task-fruit.jpg" alt=""><b class="taskName">抓水果</b>${starTag(2)}</button>
     <button id="taskRace" class="taskCard" type="button"><img class="taskArt" src="art/task-race.jpg" alt=""><b class="taskName">赛车</b>${starTag(3)}</button>
+    <button id="taskBakery" class="taskCard" type="button"><div class="taskEmoji">🥖</div><b class="taskName">面包店订单</b>${starTag(4)}</button>
   </div>
 </div></div>`);
     $('#taskClose').onclick = () => { sfx.pop(); $('#taskPick').hidden = true; };
@@ -956,5 +1033,6 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace }) {
   $('#taskAdv').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onAdventure(); };
   $('#taskFruit').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onFruit(); };
   $('#taskRace').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onRace?.(); };
+  $('#taskBakery').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onBakery || onFruit)?.(); };
   $('#taskPick').hidden = false;
 }

@@ -169,6 +169,9 @@ export const BADGE_DEFS = [
   { id: 'math5', icon: '数', color: '#5d9bd6', name: '算数小司机', desc: '算对 5 道数学题', check: (a) => (a.mathStats?.right || 0) >= 5 },
   { id: 'combo3', icon: '连', color: '#f2a33c', name: '连对小闪电', desc: '连续算对 3 道题', check: (a) => (a.mathStats?.best || 0) >= 3 },
   { id: 'heart', icon: '心', color: '#8f7fd6', name: '心算小司机', desc: '升到「纯心算」等级', check: (a) => a.mathLevel >= 3 },
+  { id: 'make10', icon: '凑', color: '#35a7a0', name: '凑十小能手', desc: '凑十来连对 2 道题', check: (a) => !!a.mathSkill?.make10?.mastered },
+  { id: 'compare', icon: '比', color: '#d98a3d', name: '比大小能手', desc: '比大小连对 2 道题', check: (a) => !!a.mathSkill?.compare?.mastered },
+  { id: 'story', icon: '用', color: '#b06bbd', name: '应用题小达人', desc: '场景应用题连对 2 道', check: (a) => !!a.mathSkill?.word?.mastered },
   { id: 'gear5', icon: '装', color: '#6fbf73', name: '装备收藏家', desc: '收集 5 件天气装备', check: (a) => (a.gears || []).length >= 5 },
   { id: 'gear11', icon: '全', color: '#3f9f8f', name: '全能装备师', desc: '集齐 11 件天气装备', check: (a) => (a.gears || []).length >= 11 },
   { id: 'amb1', icon: '救', color: '#e35b5b', name: '急救小帮手', desc: '在救援中心救过 1 次伤员', check: (a) => (a.ambDone || 0) >= 1 },
@@ -244,7 +247,28 @@ function defaults() {
     learnLog: [], // 学习轨迹 [天数, 类型, 标识]，给知识小铺与家长周报回看
     mathStats: { right: 0, wrong: 0, best: 0 }, // 算数累计答对/答错/最佳连对
     mathCombo: 0, // 当前连续答对次数（升级不清零，答错才清零）
+    mathSkill: { add: emptySkill(), sub: emptySkill(), make10: emptySkill(), compare: emptySkill(), word: emptySkill() }, // 各知识点掌握度（连对 2 道才算掌握）
+    mathWrongLog: [], // 错题记录：最近 30 道答错过的题 { k, e, d }
+    mathReview: false, // 连错降档后，下一道先做熟题恢复信心
+    wordWrong: {}, // 每个单词答错过几次，用于掌握度出题
+    wordStreak: {}, // 每个单词当前连对几次，连对 2 次才算掌握
   };
+}
+
+function emptySkill() { return { right: 0, wrong: 0, streak: 0, mastered: false }; }
+const SKILL_KINDS = ['add', 'sub', 'make10', 'compare', 'word'];
+function readMathSkill(raw) {
+  const out = {};
+  for (const k of SKILL_KINDS) {
+    const s = raw && typeof raw === 'object' ? raw[k] : null;
+    out[k] = {
+      right: Number.isInteger(s?.right) && s.right >= 0 ? s.right : 0,
+      wrong: Number.isInteger(s?.wrong) && s.wrong >= 0 ? s.wrong : 0,
+      streak: Number.isInteger(s?.streak) && s.streak >= 0 ? s.streak : 0,
+      mastered: s?.mastered === true,
+    };
+  }
+  return out;
 }
 
 function load() {
@@ -297,6 +321,11 @@ function load() {
         best: Number.isInteger(d.mathStats?.best) && d.mathStats.best >= 0 ? d.mathStats.best : 0,
       },
       mathCombo: Number.isInteger(d.mathCombo) && d.mathCombo >= 0 ? d.mathCombo : 0,
+      mathSkill: readMathSkill(d.mathSkill),
+      mathWrongLog: Array.isArray(d.mathWrongLog) ? d.mathWrongLog.filter((x) => x && typeof x === 'object').slice(-30) : [],
+      mathReview: d.mathReview === true,
+      wordWrong: d.wordWrong && typeof d.wordWrong === 'object' ? d.wordWrong : {},
+      wordStreak: d.wordStreak && typeof d.wordStreak === 'object' ? d.wordStreak : {},
     };
   } catch {
     return def;
@@ -463,9 +492,21 @@ export function unlockCar(id) {
 
 export function recordWord(word) {
   account.wordMastery[word] = (account.wordMastery[word] || 0) + 1;
+  account.wordStreak ||= {};
+  account.wordStreak[word] = (account.wordStreak[word] || 0) + 1;
   logLearn('w', word);
   persistAccount();
   checkBadges();
+}
+
+// 认错过的词单独记下来：后面出题时更容易再遇到它，连对 2 次才慢慢放回掌握
+export function recordWordWrong(word) {
+  if (!word) return;
+  account.wordWrong ||= {};
+  account.wordWrong[word] = (account.wordWrong[word] || 0) + 1;
+  account.wordStreak ||= {};
+  account.wordStreak[word] = 0;
+  persistAccount();
 }
 
 // 救援中心完成一次救护车任务：大冒险的急救送医会认得这个经历
@@ -476,15 +517,23 @@ export function markAmbulanceHelp() {
   checkBadges();
 }
 
-export function recordMath(ok) {
+// kind = add/sub/make10(凑十)/compare(比大小)/word(应用题)；q 是这道题，答错时存进错题记录
+export function recordMath(ok, kind = 'add', q = null) {
   if (!account.mathStats) account.mathStats = { right: 0, wrong: 0, best: 0 };
+  if (!SKILL_KINDS.includes(kind)) kind = 'add';
+  account.mathSkill ||= {};
+  if (!account.mathSkill[kind]) account.mathSkill[kind] = emptySkill();
+  const skill = account.mathSkill[kind];
   if (ok) {
     account.mathStreak++;
     account.mathWrongStreak = 0;
     account.mathStats.right++;
     account.mathCombo = (account.mathCombo || 0) + 1;
     account.mathStats.best = Math.max(account.mathStats.best || 0, account.mathCombo);
-    logLearn('m', 'right');
+    skill.right++;
+    skill.streak++;
+    if (skill.streak >= 2) skill.mastered = true; // 同一知识点连对 2 道才算掌握
+    logLearn('m', kind);
     if (account.mathStreak >= 2 && account.mathLevel < 3) {
       account.mathLevel++;
       account.mathStreak = 0;
@@ -494,10 +543,15 @@ export function recordMath(ok) {
     account.mathWrongStreak++;
     account.mathStats.wrong++;
     account.mathCombo = 0;
+    skill.wrong++;
+    skill.streak = 0;
+    const day = Math.floor(Date.now() / 86400000);
+    account.mathWrongLog = [...(account.mathWrongLog || []), { k: kind, e: q?.equation || '', d: day }].slice(-30); // 错题记录
     const floor = account.mathStartLevel || 1;
     if (account.mathWrongStreak >= 2 && account.mathLevel > floor) {
       account.mathLevel--;
       account.mathWrongStreak = 0;
+      account.mathReview = true; // 降档后先插一道熟题恢复信心
     }
   }
   persistAccount();

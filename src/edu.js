@@ -41,6 +41,11 @@ export const ROAD_WORDS = {
   light: word('light', 'Light', '车灯', '💡', 'en_word_light', 'en_word_light_ok', 'Light! 车灯！'),
   car: word('car', 'Car', '小汽车', '🚗', 'en_word_car', 'en_word_car_ok', 'Car! 小汽车！'),
   slow: word('slow', 'Slow', '慢慢', '🐢', 'en_word_slow', 'en_word_slow_ok', 'Slow! 慢一点！'),
+  hospital: word('hospital', 'Hospital', '医院', '🏥', 'en_word_hospital', 'en_word_hospital_ok', 'Hospital! 医院！'),
+  red_cross: word('red_cross', 'Red Cross', '红十字', '✚', 'en_word_red_cross', 'en_word_red_cross_ok', 'Red Cross! 红十字！'),
+  flour: word('flour', 'Flour', '面粉', '🌾', 'en_word_flour', 'en_word_flour_ok', 'Flour! 面粉！'),
+  milk: word('milk', 'Milk', '牛奶', '🥛', 'en_word_milk', 'en_word_milk_ok', 'Milk! 牛奶！'),
+  bread: word('bread', 'Bread', '面包', '🍞', 'en_word_bread', 'en_word_bread_ok', 'Bread! 面包！'),
 };
 export const WORD_BANK = { ...ROBOT_WORDS, ...ROAD_WORDS };
 export const HAZARD_WORDS = ['rock', 'wood', 'snow', 'water', 'sand', 'hay', 'ice'];
@@ -60,6 +65,7 @@ const CONFUSABLE = {
   snow: ['ice', 'water', 'rock'], water: ['ice', 'snow', 'sand'],
   sand: ['rock', 'wood', 'hay'], hay: ['wood', 'sand', 'snow'],
   ice: ['snow', 'water', 'rock'], slow: ['stop', 'go', 'car'],
+  flour: ['milk', 'bread', 'sand'], milk: ['flour', 'bread', 'water'], bread: ['flour', 'milk', 'hay'],
 };
 
 // 公平打乱（Fisher–Yates）：sort(random) 有偏差，正确答案容易老排在前面
@@ -102,61 +108,130 @@ const MATH_ITEMS = [
   { icon: '🪨', name: '小石头' },
 ];
 
+// 数学题型：add 加法 / sub 减法 / make10 凑十 / compare 比大小 / word 场景应用题
+// level 1 = 10 以内、2 = 10 以内加减 + 题型扩展、3 = 20 以内心算
+const WORD_SCENES = [
+  { t: '车上有 {a} 个小朋友，又上来 {b} 个，一共有几个小朋友？', op: '+' },
+  { t: '停车场有 {a} 辆车，又开来 {b} 辆，现在一共有几辆？', op: '+' },
+  { t: '树上有 {a} 只小鸟，又飞来 {b} 只，一共有几只小鸟？', op: '+' },
+  { t: '盘子里有 {a} 个苹果，吃掉 {b} 个，还剩几个？', op: '-' },
+  { t: '车上有 {a} 个乘客，下车 {b} 个，还剩几个乘客？', op: '-' },
+];
+
 export function makeMathQuiz(level = 1, opts = {}) {
   const item = MATH_ITEMS[Math.floor(Math.random() * MATH_ITEMS.length)];
-  const useSub = level >= 2 && Math.random() < 0.45;
-  let a, b, ans, op;
-  if (!useSub) {
-    op = '+';
-    if (level === 1) {
-      a = 2 + Math.floor(Math.random() * 5); // 2..6
-      b = 1 + Math.floor(Math.random() * Math.min(4, 10 - a)); // 1..4, a+b<=10
-    } else if (level === 2) {
-      a = 3 + Math.floor(Math.random() * 6); // 3..8
-      b = 2 + Math.floor(Math.random() * Math.min(6, 14 - a));
-    } else {
-      a = 5 + Math.floor(Math.random() * 9); // 5..13
-      b = 3 + Math.floor(Math.random() * Math.min(7, 18 - a)); // a+b<=20
-    }
-    ans = a + b;
-  } else {
-    op = '-';
-    if (level === 2) {
-      a = 5 + Math.floor(Math.random() * 6); // 5..10
-      b = 1 + Math.floor(Math.random() * (a - 2));
-    } else {
-      a = 10 + Math.floor(Math.random() * 10); // 10..19
-      b = 2 + Math.floor(Math.random() * Math.min(8, a - 3));
-    }
-    ans = a - b;
-  }
-  // 干扰项贴近正确答案，靠心算才能分辨，不能凭大小猜
-  const set = new Set([ans]);
-  while (set.size < 3) {
-    const delta = [1, -1, 2, -2, -3, 3][Math.floor(Math.random() * 6)];
-    const cand = ans + delta;
-    if (cand > 0 && cand <= 20) set.add(cand);
-  }
-  const choices = shuffle([...set]);
-  const sign = op === '+' ? '+' : '−';
-  const equation = `${a} ${sign} ${b} = ?`;
-  // 数字为主、点数为佐证；按等级逐步淡出点数，不逼孩子挨个数
+  // 按等级挑题型：1 级先认识数和 10 以内加减，2/3 级逐步加入凑十、比大小和应用题
+  const pool = level <= 1 ? ['add', 'sub', 'make10', 'compare']
+    : level === 2 ? ['add', 'sub', 'make10', 'compare', 'word']
+    : ['add', 'sub', 'make10', 'compare', 'word'];
+  const kind = opts.forceKind || pool[Math.floor(Math.random() * pool.length)];
   const ico = item.icon;
-  let dots = '';
-  if (level <= 1) {
-    dots = op === '+'
-      ? `${ico.repeat(a)} <i class="mathSep">＋</i> ${ico.repeat(b)}`
-      : `${ico.repeat(a - b)}<span class="mathTake">${ico.repeat(b)}</span> <i class="mathSep">拿走</i>`;
-  } else if (level === 2) {
-    dots = op === '+'
-      ? `<span class="mathHint">再加</span> ${ico.repeat(b)}`
-      : `<span class="mathHint">拿走</span> <span class="mathTake">${ico.repeat(b)}</span>`;
-  }
-  const where = opts.bump ? '碰到障碍啦！' : (op === '+' ? '补给站装货啦！' : '补给站卸货啦！');
-  const prompt = `${where}算一算：${equation}`;
-  return { a, b, op, ans, choices, item, equation, dots, level, prompt, bump: !!opts.bump };
-}
+  let a, b, c, d, op, op2, ans, equation, dots = '', prompt, numeric = true, choices = [];
 
+  if (kind === 'compare') {
+    numeric = false;
+    // 两边各一个小算式，比大小；level 1 用 10 以内，level 2+ 用 20 以内
+    const max = level <= 1 ? 9 : 15;
+    const mk = () => {
+      const sub = Math.random() < 0.35;
+      const x = 2 + Math.floor(Math.random() * Math.max(1, max - 3));
+      const y = sub ? 1 + Math.floor(Math.random() * (x - 1)) : 1 + Math.floor(Math.random() * Math.min(4, max - x));
+      return { x, y, n: sub ? x - y : x + y, op: sub ? '−' : '+' };
+    };
+    const L = mk();
+    const R = mk();
+    a = L.x; b = L.y; c = R.x; d = R.y; op = L.op; op2 = R.op;
+    ans = L.n > R.n ? '>' : L.n < R.n ? '<' : '=';
+    equation = `${a} ${op} ${b} ○ ${c} ${op2} ${d}`;
+    prompt = '比一比左右两边，中间填什么符号？';
+    dots = '';
+    choices = shuffle(['>', '=', '<']);
+  } else if (kind === 'make10') {
+    a = 1 + Math.floor(Math.random() * 9);
+    b = 10 - a;
+    op = '+'; ans = b;
+    equation = `${a} + ? = 10`;
+    prompt = '凑十小练习：还差几个就凑满 10 个？';
+    dots = level <= 1
+      ? `${ico.repeat(a)} <i class="mathSep">＋</i> ? <span class="mathHint">（凑满 10 个）</span>`
+      : `<span class="mathHint">凑满 10 个</span> ${ico.repeat(a)} <i class="mathSep">＋</i> ?`;
+  } else if (kind === 'word') {
+    // 应用题的式子在后台算，屏幕上先出场景文字；孩子读题列式再选答案
+    const base = Math.random() < 0.5 ? 'add' : 'sub';
+    const max = level <= 2 ? 10 : 20;
+    if (base === 'add') {
+      a = 2 + Math.floor(Math.random() * Math.max(1, max - 4));
+      b = 1 + Math.floor(Math.random() * Math.min(max - a, 6));
+      ans = a + b; op = '+';
+      equation = `${a} + ${b} = ?`;
+      prompt = WORD_SCENES[Math.floor(Math.random() * 3)].t.replace('{a}', a).replace('{b}', b);
+    } else {
+      a = Math.max(4, 3 + Math.floor(Math.random() * (max - 3)));
+      b = 1 + Math.floor(Math.random() * (a - 1));
+      ans = a - b; op = '−';
+      equation = `${a} − ${b} = ?`;
+      const subScenes = WORD_SCENES.filter((x) => x.op === '-');
+      prompt = subScenes[Math.floor(Math.random() * subScenes.length)].t.replace('{a}', a).replace('{b}', b);
+    }
+    dots = level <= 2
+      ? (op === '+' ? `${ico.repeat(a)} <i class="mathSep">＋</i> ${ico.repeat(b)}` : `${ico.repeat(a - b)}<span class="mathTake">${ico.repeat(b)}</span> <i class="mathSep">拿走</i>`)
+      : '';
+  } else {
+    const wantSub = kind === 'sub' || (kind === 'add' ? false : level >= 2 && Math.random() < 0.45);
+    op = wantSub ? '-' : '+';
+    if (op === '+') {
+      if (level === 1) {
+        a = 2 + Math.floor(Math.random() * 5);
+        b = 1 + Math.floor(Math.random() * Math.min(4, 10 - a));
+      } else if (level === 2) {
+        a = 3 + Math.floor(Math.random() * 6);
+        b = 2 + Math.floor(Math.random() * Math.min(6, 14 - a));
+      } else {
+        a = 5 + Math.floor(Math.random() * 9);
+        b = 3 + Math.floor(Math.random() * Math.min(7, 18 - a));
+      }
+      ans = a + b;
+    } else {
+      if (level <= 1) {
+        a = 5 + Math.floor(Math.random() * 5);
+        b = 1 + Math.floor(Math.random() * (a - 1));
+      } else if (level === 2) {
+        a = 5 + Math.floor(Math.random() * 6);
+        b = 1 + Math.floor(Math.random() * (a - 2));
+      } else {
+        a = 10 + Math.floor(Math.random() * 10);
+        b = 2 + Math.floor(Math.random() * Math.min(8, a - 3));
+      }
+      ans = a - b;
+    }
+    const sign = op === '+' ? '+' : '−';
+    equation = `${a} ${sign} ${b} = ?`;
+    prompt = opts.bump ? '碰到障碍啦！' : (op === '+' ? '补给站装货啦！' : '补给站卸货啦！');
+    prompt += `算一算：${equation}`;
+    if (level <= 1) {
+      dots = op === '+'
+        ? `${ico.repeat(a)} <i class="mathSep">＋</i> ${ico.repeat(b)}`
+        : `${ico.repeat(a - b)}<span class="mathTake">${ico.repeat(b)}</span> <i class="mathSep">拿走</i>`;
+    } else if (level === 2) {
+      dots = op === '+'
+        ? `<span class="mathHint">再加</span> ${ico.repeat(b)}`
+        : `<span class="mathHint">拿走</span> <span class="mathTake">${ico.repeat(b)}</span>`;
+    }
+  }
+
+  if (numeric) {
+    // 干扰项贴近正确答案，靠心算才能分辨，不能凭大小猜
+    const set = new Set([ans]);
+    const deltas = kind === 'make10' ? [1, -1, 2, -2, 3, -3] : [1, -1, 2, -2, 3, -3];
+    while (set.size < 3) {
+      const delta = deltas[Math.floor(Math.random() * deltas.length)];
+      const cand = ans + delta;
+      if (cand > 0 && cand <= 20) set.add(cand);
+    }
+    choices = shuffle([...set]);
+  }
+  return { a, b, c, d, op, ans, choices, item, equation, dots, level, kind, numeric, prompt, bump: !!opts.bump };
+}
 export const EDU_LINES = {
   en_yummy_apple: { text: 'Yummy! Apple!', voice: 'en-US-AnaNeural', rate: '-10%', pitch: '+6Hz' },
   en_yummy_banana: { text: 'Sweet! Banana!', voice: 'en-US-AnaNeural', rate: '-10%', pitch: '+6Hz' },
@@ -278,4 +353,31 @@ export const EDU_LINES = {
   adv_amb_coming: '救护车来啦！跟着 Hospital 路牌，把伤员送到医院！',
   adv_amb_veteran: '你已经在小镇里救过伤员啦，这次换你来给救护车带路！',
   resc_link_adv: '对了，大冒险路上也有一位脚受伤的居民哦！遇到时先叫救护车，再跟着 Hospital 路牌走！',
+  // 数学扩展题型与材料单词
+  en_word_flour: { text: 'Flour!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_milk: { text: 'Milk!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_bread: { text: 'Bread!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_flour_ok: '答对啦！Flour 就是面粉，做面包要用它！',
+  en_word_milk_ok: '答对啦！Milk 就是牛奶，香香的！',
+  en_word_bread_ok: '答对啦！Bread 就是面包，烤得香喷喷！',
+  adv_math_kind_make10: '凑十小练习来啦！还差几个就凑满 10 个？',
+  adv_math_kind_compare: '比一比左右两边，哪边大、哪边小？',
+  adv_math_kind_word: '动动脑筋，读一读这道应用题！',
+  adv_math_review: '先做一道熟悉的题，找找感觉！',
+  adv_sign_ask: '前面有路牌！看清楚上面的字，再回答问题哦！',
+  adv_sign_ok: '答对啦！看清路牌，就不会走错路！',
+  adv_sign_wrong: '再看一眼路牌，慢慢读一读哦！',
+  adv_color_ask: '彩虹门写着英语颜色，读一读，选出正确的颜色！',
+  adv_color_ok: '答对啦！读对颜色单词，钻过彩虹门！',
+  adv_color_wrong: '这个颜色单词再读一遍，看清开头字母哦！',
+  // 水果结算问答与面包店订单
+  fruit_quiz_ask: '最后一个小问题，算一算一共几个？',
+  fruit_quiz_ok: '答对啦！多送你一颗星！',
+  fruit_quiz_no: '再数一数，慢慢算哦！',
+  bakery_ask_total: '面包店来订单啦！3 袋面粉加 2 箱牛奶，一共要几样材料呢？',
+  bakery_ok_total: '答对啦！3 加 2 等于 5，一共 5 样材料！',
+  bakery_no_total: '再想一想，3 个和 2 个合起来是几个？',
+  bakery_ask_word: '装车前先认一认英语单词：哪一箱才是要的材料？',
+  bakery_no_word: '看清单词的开头字母，再选一选哦！',
+  bakery_done: '装车完成！面包店可以烤香喷喷的面包啦！',
 };

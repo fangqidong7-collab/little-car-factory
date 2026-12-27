@@ -354,7 +354,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
     if (avoid(x)) x -= 96;
     if (avoid(x) || x <= lastX + 70 || x >= lv.road.goal - 50) return;
     lastX = x;
-    const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4, hospital: 6 }[kind] || 2.5;
+    const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4, hospital: 6, sign: 4, color: 5 }[kind] || 2.5;
     blocks.push([x - room, x + room]);
 
     if (kind === 'gantry') {
@@ -492,6 +492,36 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       g.position.x = x;
       scene.add(g);
       gates.push({ kind: 'hospital', x, open: false, goodLeft });
+    } else if (kind === 'sign') {
+      // 门牌号/限速路牌：路口写「N 号路口」，旁边「限速 M」，认对数字才放行
+      const g = new THREE.Group();
+      g.add(model((b) => {
+        [-1, 1].forEach((s) => b.cyl('y', 0.28, 8.8, 0xd8dee6, 0, 4.4, s * W, { ink: 0.04 }));
+        b.box(0.45, 0.45, W * 2 + 0.6, 0xd8dee6, 0, 8.4, 0, { ink: 0.04 });
+      }));
+      const road = 3 + Math.floor(Math.random() * 6); // 3~8 号路口
+      const speed = 2 + Math.floor(Math.random() * 7); // 限速 2~8
+      const left = signFace(`${road} 号路口`, '#2f6fc0', '#ffffff');
+      left.position.set(-0.28, 7.3, -W * 0.42);
+      left.rotation.y = -Math.PI / 2 + 0.14;
+      const right = signFace(`限速 ${speed}`, '#ffffff', '#c0392b');
+      right.position.set(-0.28, 7.3, W * 0.42);
+      right.rotation.y = -Math.PI / 2 - 0.14;
+      g.add(left, right);
+      g.position.x = x;
+      scene.add(g);
+      gates.push({ kind: 'sign', x, open: false, road, speed, ask: Math.random() < 0.5 ? 'road' : 'speed' });
+    } else if (kind === 'color') {
+      // 彩虹门：红色/绿色两道拱门并排，读单词 Red / Green 选对颜色才通过
+      const g = new THREE.Group();
+      const arch = (color, xOff, r) => model((b) => {
+        const pts = Array.from({ length: 17 }, (_, i) => { const a = (i / 16) * Math.PI; return [xOff, 0.4 + Math.sin(a) * r, Math.cos(a) * (W - 0.6)]; });
+        b.tube(pts, 0.3, color, { ink: 0.05 });
+      });
+      g.add(arch(0xef5350, 0, 7.2), arch(0x58c96b, 2.6, 6.4), arch(0x5b9df0, 5.2, 5.6));
+      g.position.x = x;
+      scene.add(g);
+      gates.push({ kind: 'color', x, open: false, color: Math.random() < 0.5 ? 'red' : 'green' });
     } else if (kind === 'accident') {
       // 车祸堵车现场：两辆碰在一起的小车 + 警示三角牌 + 来救援的黄色清障车
       const g = new THREE.Group();

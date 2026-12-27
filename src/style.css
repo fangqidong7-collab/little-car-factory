@@ -341,7 +341,7 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 .robotCard, .mathCard { display: block; min-height: 118px; padding: 10px 6px; font-size: 22px; text-align: center; background: #d9f0e4; }
 .robotCard span, .mathCard span { display: block; font-size: 42px; line-height: 1.25; pointer-events: none; }
 .robotCard.noIcon span, .mathCard.noIcon span { display: none; }
-.robotCard.picOnly span { font-size: 62px; line-height: 1.45; }
+.robotCard.picOnly span { display: block; font-size: 62px; line-height: 1.45; }
 #advRobotText.wordBig { font-size: 30px; font-weight: 900; color: #1b6d4e; letter-spacing: .5px; }
 .robotCard.glow, .mathCard.glow { background: #ffe46b; box-shadow: 0 0 0 6px rgba(255, 212, 60, .65), 0 6px 0 var(--ink); animation: advGlow 1s infinite; }
 .robotCard.shake, .mathCard.shake { animation: advShake .36s; }

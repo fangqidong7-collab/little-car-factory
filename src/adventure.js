@@ -684,7 +684,8 @@ export class Adventure {
       return z;
     });
     // 城市突发事故：按地理映射表随机抽，位置避开车辆专属场景，同城连续两局不重复
-    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, this.zones.flatMap((z) => [z.at, z.end]), account.gears);
+    const eventBlock = this.zones.flatMap((z) => (sp.kind === 'stop' ? [z.at - 40, z.at, z.end] : [z.at, z.end]));
+    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, eventBlock, account.gears);
     account.lastWeatherEvent = this.cityEvent.id;
     persistAccount();
     const edge = LANE * 1.5 + 2.2;
@@ -896,8 +897,8 @@ export class Adventure {
     const turn = this.wordTurn = (this.wordTurn || 0) + 1;
     const kind = mastery >= 4 && streak >= 2 ? ['listen', 'word2pic', 'zh2en'][turn % 3]
       : mastery >= 2 ? ['zh2en', 'word2pic'][turn % 2] : 'pic2word';
-    const hideIcon = kind !== 'pic2word';
     const picOnly = kind === 'word2pic';
+    const hideIcon = !picOnly && kind !== 'pic2word';
     $('#advRobotPic').textContent = pic;
     const head = $('#advRobotText');
     head.classList.toggle('wordBig', picOnly);
@@ -1433,7 +1434,9 @@ export class Adventure {
   startWeatherEvent() {
     const ev = this.cityEvent;
     this.eventDone = true;
-    this.weatherEffectUntil = this.x + 320;
+    this.weatherEffectUntil = this.x + 350;
+    // 雪堆等现场障碍始终摆在车头前方，避免专属场景停靠或提前刹车后车已越过障碍
+    if (ev.type === 'plow' && this.snowWall) this.snowWall.position.set(this.x + 28, 0, 0);
     this.weatherBuffOk = false;
     this.hailGuard = false;
     this.applyWeatherVisual(ev.particle);
@@ -1810,7 +1813,11 @@ export class Adventure {
       let targetV = holding ? 0 : lv.road.speed * (inTunnel ? 0.58 : boosting ? 1.38 : this.gentle ? 0.8 : 1);
       if (stop && !holding) targetV = Math.min(targetV, 3 + (stop.at - this.x) * 0.9);
       if (gate && !holding) targetV = Math.min(targetV, 2.5 + (line - this.x) * 0.6);
-      if (this.eventState.phase === 'preview') targetV = Math.min(targetV, lv.road.speed * 0.45);
+      if (this.eventState.phase === 'preview') {
+        // 前兆 2.1 秒边变天边减速，稳稳停在事件点前，绝不停到雪堆后面
+        const stopX = this.cityEvent.at - 18;
+        targetV = Math.min(targetV, Math.max(0, (stopX - this.x) * 1.15));
+      }
       // 没装对装备时，暴雨路滑降速、沙尘和团雾慢行，装好了就恢复；横风还会把车身推偏
       const evNow = this.eventState.ev;
       const inWeather = evNow && this.x < (this.weatherEffectUntil || 0);
@@ -1862,7 +1869,7 @@ export class Adventure {
       if (danger) this.safeStrip.position.set(this.x + 12, 0, laneZ(this.lane === 1 ? 2 : 1));
 
       // 中途事件触发
-      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= this.cityEvent.at) {
+      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= this.cityEvent.at - 30) {
         this.startWeatherEvent();
       }
 

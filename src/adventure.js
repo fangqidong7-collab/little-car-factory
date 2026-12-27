@@ -6,6 +6,7 @@ import { GEARS, GEAR_ORDER, VEHICLE_SKILLS, LEVELS, mountGear, clearGear } from 
 import { SPECIALS, WATER_Y, makeSpecialProp, makeRiver, addLandmarks, addRoadStructures } from './specials.js';
 import { Traffic } from './traffic.js';
 import { GATE_SETS, pickGateSet, QUIZ_TELL } from './quiz.js';
+import { pickCityEvent } from './weatherEvents.js';
 import { account, persistAccount, addStars, isCarUnlocked, carPrice, unlockCar, recordWord, recordMath } from './account.js';
 import { canDrive, brokenParts, recordTrip } from './fleet.js';
 import { PARTS } from './data.js';
@@ -599,7 +600,8 @@ export class Adventure {
     this.yawNow = 0;
     this.wet = false;
     this.busy = false;
-    this.eventState = { active: false, taps: 0, need: lv.road.event.taps };
+    this.cityEvent = null; // setupZones 生成关卡设施后再按城市映射随机抽
+    this.eventState = { active: false, taps: 0, need: 3 };
     this.ask = null;
     this.quizSeen = {};
     this.gateSet = null;
@@ -633,7 +635,7 @@ export class Adventure {
     this.items = [];
     const step = lv.road.speed * lv.road.reaction;
     for (let x = 55; x < lv.road.goal - 45; x += step) {
-      if (Math.abs(x - lv.road.event.at) < 38 || this.inZone(x, 38) || this.gates.some((g) => x > g.x - 34 && x < g.x + 22)) continue;
+      if (Math.abs(x - this.cityEvent.at) < 38 || this.inZone(x, 38) || this.gates.some((g) => x > g.x - 34 && x < g.x + 22)) continue;
       const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
       const hType = lv.road.hazardTypes[Math.floor(Math.random() * lv.road.hazardTypes.length)];
       this.drop(hType, x, lanes[0]);
@@ -647,7 +649,7 @@ export class Adventure {
     for (let x = 55 + step * 0.55; x < lv.road.goal - 45; x += step) {
       if (boostCount >= 9) break;
       if (x < lv.road.goal * 0.12 || x > lv.road.goal * 0.9) continue;
-      if (Math.abs(x - lv.road.event.at) < 34 || this.inZone(x, 34)) continue;
+      if (Math.abs(x - this.cityEvent.at) < 34 || this.inZone(x, 34)) continue;
       if (this.gates.some((g) => x > g.x - 30 && x < g.x + 18)) continue;
       if (Math.random() > 0.42) continue;
       this.drop('boost', x, Math.floor(Math.random() * 3));
@@ -655,9 +657,9 @@ export class Adventure {
     }
 
     // 暴雪关中途大雪堆
-    if (lv.road.event.type === 'plow') {
+    if (this.cityEvent.type === 'plow') {
       this.snowWall = this.props.snowwall.clone();
-      this.snowWall.position.set(lv.road.event.at + 10, 0, 0);
+      this.snowWall.position.set(this.cityEvent.at + 10, 0, 0);
       this.road.scene.add(this.snowWall);
     } else {
       this.snowWall = null;
@@ -694,19 +696,31 @@ export class Adventure {
       this.road.scene.add(z.group);
       return z;
     });
+    // 城市突发事故：按地理映射表随机抽，位置避开车辆专属场景，同城连续两局不重复
+    this.cityEvent = pickCityEvent(lv.id, account.lastWeatherEvent, lv.road.goal, this.zones.flatMap((z) => [z.at, z.end]));
+    account.lastWeatherEvent = this.cityEvent.id;
+    persistAccount();
     const edge = LANE * 1.5 + 2.2;
-    const avoidAll = (x) => this.inZone(x, sp.kind === 'river' ? 24 : 28) || Math.abs(x - lv.road.event.at) < 42;
+    const avoidAll = (x) => this.inZone(x, sp.kind === 'river' ? 24 : 28) || Math.abs(x - this.cityEvent.at) < 42;
     this.structures = addRoadStructures(this.road.scene, lv, edge, avoidAll);
     this.landmarks = addLandmarks(this.road.scene, lv.theme.sceneryType, lv.road.goal, edge, (x) => this.inZone(x, sp.kind === 'river' ? 20 : 24) || this.structures.blocked(x), true, lv.theme.region, this.road.spots);
 
     this.gates = this.structures.gates;
+    // 若随机位置恰好落在红绿灯/收费站等闸口旁，在安全区间内往前或往后挪开一点
+    const evLo = Math.round(lv.road.goal * 0.32), evHi = Math.round(lv.road.goal * 0.68);
+    for (let k = 0; k < 8 && this.gates.some((g) => Math.abs(g.x - this.cityEvent.at) < 45); k++) {
+      const dir = this.cityEvent.at < lv.road.goal * 0.5 ? 1 : -1;
+      let next = this.cityEvent.at + dir * 55;
+      if (next < evLo || next > evHi) next = this.cityEvent.at - dir * 55;
+      this.cityEvent.at = Math.max(evLo, Math.min(evHi, next));
+    }
     // 路上的小车全部同方向开，会等红灯、会让路
     this.traffic = new Traffic({
       scene: this.road.scene,
       laneZ,
       speed: lv.road.speed,
       gates: this.gates,
-      hidden: (x) => this.inZone(x, 18) || Math.abs(x - lv.road.event.at) < 26 || x > lv.road.goal - 20,
+      hidden: (x) => this.inZone(x, 18) || Math.abs(x - this.cityEvent.at) < 26 || x > lv.road.goal - 20,
       blocked: (lane, x) => this.items.some((i) => !i.hit && i.type !== 'star' && i.type !== 'boost' && !FRUITS[i.type] && i.lane === lane && i.x > x - 3 && i.x < x + 16),
       bonus: (lane, x) => this.items.some((i) => !i.hit && (i.type === 'star' || !!FRUITS[i.type]) && i.lane === lane && i.x > x - 4 && i.x < x + 24),
     });
@@ -1112,7 +1126,7 @@ export class Adventure {
 
   triggerEvent() {
     const lv = LEVELS[this.levelIdx];
-    const ev = lv.road.event;
+    const ev = this.cityEvent;
     let need = ev.taps;
     const skillId = this.carMeta.skill.id;
     if (ev.type === 'plow' && skillId === 'strong') {
@@ -1140,7 +1154,7 @@ export class Adventure {
     if (!this.eventState?.active) return;
     if (this.eventState.zone) { this.tapSpecial(); return; }
     const lv = LEVELS[this.levelIdx];
-    const ev = lv.road.event;
+    const ev = this.cityEvent;
     this.eventState.taps++;
     if (ev.type === 'plow') {
       sfx.snow();
@@ -1305,7 +1319,7 @@ export class Adventure {
       if (danger) this.safeStrip.position.set(this.x + 12, 0, laneZ(this.lane === 1 ? 2 : 1));
 
       // 中途事件触发
-      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= lv.road.event.at) {
+      if (!this.eventDone && !this.eventState.active && !this.ask && this.x >= this.cityEvent.at) {
         this.triggerEvent();
       }
 

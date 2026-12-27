@@ -175,6 +175,7 @@ function defaults() {
     carCare: {},
     fruitRuns: {},
     lastCity: -1, // 天气大冒险上次去的城市，下次进来接着去那儿
+    lastWeatherEvent: '', // 上次遇到的突发事故，同城连续两局不重复
   };
 }
 
@@ -218,6 +219,7 @@ function load() {
       carCare: readCare(d.carCare),
       fruitRuns: readRuns(d.fruitRuns),
       lastCity: Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1,
+      lastWeatherEvent: typeof d.lastWeatherEvent === 'string' ? d.lastWeatherEvent : '',
     };
   } catch {
     return def;

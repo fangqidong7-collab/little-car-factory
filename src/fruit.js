@@ -43,13 +43,14 @@ const $ = (s) => document.querySelector(s);
 const HTML = `
 <div id="fruitUI" hidden>
   <div id="fruitTop">
-    <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span></div>
+    <div id="fruitHud"><span class="frPill">🍎<b id="fruitCount">0</b></span><span class="frPill frTime">⏱<b id="fruitTime">60</b></span><span class="frPill"><i class="star on"></i><b id="fruitStars">0</b></span><span class="frPill frDeliv">📦<b id="fruitDelivered">0</b></span></div>
     <div id="fruitTools">
       <button id="fruitMute" class="advMini" type="button" aria-label="静音">🔊</button>
       <button id="fruitExit" type="button" aria-label="退出">×</button>
     </div>
   </div>
   <div id="fruitBig" hidden></div>
+  <div id="fruitToast" hidden></div>
   <div id="fruitPick" hidden><h2>开哪辆车去收水果？</h2><div id="fruitGrid"></div></div>
   <div id="fruitPause" class="frMask" hidden><div class="frBox"><h2>休息一下</h2><div class="frRow"><button id="fruitResume" type="button">继续开</button><button id="fruitQuit" type="button">回小镇</button></div></div></div>
   <div id="fruitDone" class="frMask" hidden><div class="frBox">
@@ -71,6 +72,29 @@ function trailerModel(id) {
     trailers.set(id, g);
   }
   return trailers.get(id).clone();
+}
+
+// 看得见的水果箱：撞栏/追尾掉下来的散落箱，和运回卸货区堆起来的箱子都用这个
+function crateModel(id) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.0, 1.35), new THREE.MeshLambertMaterial({ color: 0xd9a45b }));
+  box.position.y = 0.5;
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.46), new THREE.MeshLambertMaterial({ color: 0xb57c3c }));
+  rim.position.y = 1.02;
+  box.userData.crateWood = rim.userData.crateWood = true;
+  g.userData.crate = true;
+  g.add(box, rim);
+  if (id) {
+    const f = placeFruit(id, 1.0);
+    f.position.y = 1.15;
+    g.add(f);
+  }
+  return g;
+}
+
+function disposeCrate(g) {
+  if (!g?.userData?.crate) return;
+  g.traverse((o) => { if (o.userData.crateWood) { o.geometry.dispose(); o.material.dispose(); } });
 }
 
 // 小货车的形状都一样，只有三道条纹的颜色不同：形状只做一次，合体时换颜色，不会卡一下
@@ -329,6 +353,16 @@ export class FruitRush {
     this.time = 0;
     for (let i = 0; i < this.wantFruits(); i++) this.addFruit();
     truckModel(['apple', 'apple', 'apple']); // 先把小货车的形状备好
+    // 场边卸货区：满 6 辆小货车就开到这里，把水果卸成一摞木箱堆
+    this.dock = { x: this.X + 2.8, z: -this.Z + 3.4 };
+    this.delivered = 0;
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 4.6), new THREE.MeshLambertMaterial({ color: 0xe7d6a8 }));
+    pad.position.set(this.dock.x, 0.06, this.dock.z);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.4, 0.32), new THREE.MeshLambertMaterial({ color: 0x9c6b3b }));
+    post.position.set(this.dock.x + 1.8, 1.2, this.dock.z - 1.8);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.12), new THREE.MeshLambertMaterial({ color: 0xffe46b }));
+    flag.position.set(this.dock.x + 1.1, 2.0, this.dock.z - 1.8);
+    this.scene.add(pad, post, flag);
   }
   wantFruits() { return TUNE.fruits - (this.small ? 2 : 0); }
 
@@ -336,7 +370,7 @@ export class FruitRush {
     this.dropCar();
     this.train = [];
     this.leaving = [];
-    this.items.forEach((i) => i.m.removeFromParent()); // 水果、星星和拖斗是共用的，只拿走不释放
+    this.items.forEach((i) => { i.m.removeFromParent(); disposeCrate(i.m); }); // 水果、星星和拖斗是共用的，只拿走不释放
     this.items = [];
     if (!this.field) return;
     this.scene.children.filter((o) => o.userData.train).forEach((o) => o.removeFromParent());
@@ -426,6 +460,7 @@ export class FruitRush {
   eat(i) {
     this.items.splice(this.items.indexOf(i), 1);
     i.m.removeFromParent();
+    disposeCrate(i.m);
     if (i.type === 'star') {
       this.stars++;
       sfx.ding();
@@ -438,6 +473,42 @@ export class FruitRush {
       if (this.items.filter((o) => o.type !== 'star').length < this.wantFruits()) this.addFruit();
     }
     this.hud();
+  }
+
+  toast(msg) {
+    const el = $('#fruitToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => { el.hidden = true; }, 1800);
+  }
+
+  addCrate(id, at, wait = 0) {
+    this.addItem(id, crateModel(id), at, wait);
+  }
+
+  // 从车尾卸下 1 个真实装过的水果，做成散落箱落在地上，开回去还能捡回来
+  dropOne(at) {
+    for (let k = this.train.length - 1; k >= 0; k--) {
+      const seg = this.train[k];
+      if (!seg.ids.length) continue;
+      const id = seg.ids.pop();
+      const f = seg.loads.pop();
+      f?.removeFromParent();
+      if (!seg.ids.length) {
+        seg.g.removeFromParent();
+        this.train.splice(k, 1);
+        if (seg.type === 'truck') this.trucks = Math.max(0, this.trucks - 1);
+        if (this.carts().length < 3) this.merging = 0;
+      }
+      const pos = at || { x: clamp(seg.g.position.x, 2 - this.X, this.X - 2), z: clamp(seg.g.position.z, 2 - this.Z, this.Z - 2) };
+      this.addCrate(id, pos, 0.55);
+      this.goals();
+      this.hud();
+      return id;
+    }
+    return null;
   }
 
   /* ---------- 车队 ---------- */
@@ -476,6 +547,7 @@ export class FruitRush {
     this.attach(TRUCK, ids, at, off);
     this.trucks++;
     sfx.boost();
+    this.toast('三个水果装箱，变成一辆小货车啦！');
     if (ids[0] === ids[1] && ids[1] === ids[2]) say(`en_yummy_${ids[0]}`); // 纯色：用大冒险已有的台词夸一句
     const list = this.train.filter((t) => t.type === 'truck');
     if (list.length > TUNE.maxTrucks) this.sendHome(list[0]);
@@ -483,25 +555,28 @@ export class FruitRush {
     this.hud();
   }
 
-  // 最早的那辆先开回小镇：自己拐向近的长边，跳过护栏开走
+  // 满 6 辆小货车：最早的那辆开到场边卸货区，把水果卸成一摞木箱堆，不再凭空开走
   sendHome(t) {
     this.train.splice(this.train.indexOf(t), 1);
     sfx.honk();
-    this.leaving.push({ g: t.g, loads: t.loads, a: -t.g.rotation.y, to: t.g.position.z > 0 ? Math.PI / 2 : -Math.PI / 2, t: 0 });
+    const to = Math.atan2(this.dock.z - t.g.position.z, this.dock.x - t.g.position.x);
+    this.leaving.push({ g: t.g, loads: t.loads, ids: [...t.ids], a: -t.g.rotation.y, to, t: 0, dock: true, unloaded: false });
   }
 
   hitTail() {
     this.inv = TUNE.safe;
     this.bump = this.time;
     const last = this.train[this.train.length - 1];
-    if (!last || last.type !== 'cart') { sfx.pop(); return; }
+    if (!last) { sfx.pop(); return; }
+    const wasTruck = last.type === 'truck';
+    if (!this.dropOne()) { sfx.pop(); return; }
     sfx.bonk();
-    this.train.pop();
-    last.g.removeFromParent();
-    if (this.carts().length < 3) this.merging = 0;
-    const p = last.g.position;
-    this.addFruit(last.ids[0], { x: clamp(p.x, 2 - this.X, this.X - 2), z: clamp(p.z, 2 - this.Z, this.Z - 2) }, 0.9);
-    this.goals();
+    if (wasTruck) {
+      this.left = Math.max(1, this.left - 1.5); // 撞上大货车：掉一箱，还耽误一点时间
+      this.toast('追尾啦！掉了一箱水果，还耽误了 1 秒多！');
+    } else {
+      this.toast('追尾啦！拖斗里掉了一箱水果，开回去捡回来！');
+    }
     this.hud();
   }
 
@@ -564,7 +639,7 @@ export class FruitRush {
     const oz = Math.abs(h.z) >= mz && Math.sin(h.a) * h.z > 0;
     h.x = clamp(h.x, -mx, mx);
     h.z = clamp(h.z, -mz, mz);
-    if (!ox && !oz) return;
+    if (!ox && !oz) return false;
     let to;
     if (ox) {
       const s = Math.abs(h.z) > mz - 1 ? -Math.sign(h.z) : Math.sign(Math.sin(h.a)) || 1; // 在角落里就往场地里面拐
@@ -576,6 +651,7 @@ export class FruitRush {
     const d = wrap(to - h.a);
     h.a = wrap(h.a + clamp(d, -7 * dt, 7 * dt));
     this.spin = 0;
+    return true;
   }
 
   /* ---------- 规则：每一小步 ---------- */
@@ -601,7 +677,13 @@ export class FruitRush {
     const z0 = h.z;
     h.x += Math.cos(h.a) * TUNE.speed * dt;
     h.z += Math.sin(h.a) * TUNE.speed * dt;
-    this.fence(dt);
+    const bumped = this.fence(dt);
+    if (bumped && !this.inv && this.dropOne({ x: clamp(h.x, 2 - this.X, this.X - 2), z: clamp(h.z, 2 - this.Z, this.Z - 2) })) {
+      this.inv = TUNE.safe;
+      this.bump = this.time;
+      sfx.bonk();
+      this.toast('哎呀！撞到护栏，掉了一箱水果，快开回去捡！');
+    }
     const moved = Math.hypot(h.x - x0, h.z - z0);
     this.run += moved;
     // 最后一点一直跟着车头，每走 0.12 米留下一个脚印
@@ -688,6 +770,7 @@ export class FruitRush {
     $('#fruitCount').textContent = String(this.total());
     $('#fruitStars').textContent = String(this.stars);
     $('#fruitTime').textContent = String(this.shown);
+    $('#fruitDelivered').textContent = String(this.delivered || 0);
     $('.frTime').classList.toggle('hurry', this.phase === 'run' && this.shown <= 10);
   }
   beat(sel) {
@@ -725,6 +808,32 @@ export class FruitRush {
     for (let i = this.leaving.length - 1; i >= 0; i--) {
       const l = this.leaving[i];
       l.t += dt;
+      if (l.dock) {
+        const p = l.g.position;
+        const dx = this.dock.x - p.x, dz = this.dock.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (!l.unloaded && d > 1.2) {
+          const want = Math.atan2(dz, dx);
+          l.a = wrap(l.a + clamp(wrap(want - l.a), -4 * dt, 4 * dt));
+          p.x += Math.cos(l.a) * Math.min(11 * dt, d);
+          p.z += Math.sin(l.a) * Math.min(11 * dt, d);
+          l.g.rotation.y = -l.a;
+        } else if (!l.unloaded) {
+          l.unloaded = true;
+          l.ids.forEach((id, k) => {
+            const crate = crateModel(id);
+            const col = k % 3, row = Math.floor(k / 3);
+            crate.position.set(this.dock.x + (col - 1) * 1.5, row * 1.05, this.dock.z + (row ? 0.5 : -0.4));
+            this.scene.add(crate);
+          });
+          this.delivered += l.ids.length;
+          this.hud();
+          this.toast(`运回 ${l.ids.length} 箱水果！场边堆起来啦！`);
+          l.g.visible = false;
+        }
+        if (l.t > 8) { l.g.removeFromParent(); this.leaving.splice(i, 1); }
+        continue;
+      }
       l.a = wrap(l.a + clamp(wrap(l.to - l.a), -3 * dt, 3 * dt));
       const p = l.g.position;
       p.x += Math.cos(l.a) * 9 * dt;

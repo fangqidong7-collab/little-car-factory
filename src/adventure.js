@@ -204,6 +204,7 @@ export class Adventure {
     $('#advGo').onclick = () => this.startRoad();
     $('#advEvBtn').onclick = () => this.tapEvent();
     $('#advTowBtn').onclick = () => this.startTow();
+    $('#advCallAmbBtn').onclick = () => this.callAmbulance();
     $('#advAgain').onclick = () => { const lv = this.levelIdx; this.ready(() => this.enterGarage(lv)); };
     $('#advNext').onclick = () => {
       const more = this.routePos + 1 < this.route.length;
@@ -806,13 +807,13 @@ export class Adventure {
   /* ---------- 红绿灯、收费站、隧道、车祸：英语启蒙小课堂 ---------- */
   // 闸口图标：让孩子一眼知道现在在哪儿
   gatePic(gate) {
-    return { trafficLight: '🚦', tollIn: '🛣️', tollOut: '🚪', tunnel: '🚇', accident: '🚓', robot: '🤖' }[gate.kind] || '🚦';
+    return { trafficLight: '🚦', tollIn: '🛣️', tollOut: '🚪', tunnel: '🚇', accident: '🚓', robot: '🤖', hospital: '🚑' }[gate.kind] || '🚦';
   }
 
   startAsk(gate) {
     if (gate.kind === 'robot') { this.startRobot(gate); return; }
     if (gate.kind === 'math') { this.startMath(gate); return; }
-    if (gate.kind === 'hospital') { this.startHospital(gate); return; }
+    if (gate.kind === 'hospital') { this.startAmbCall(gate); return; }
     // 每种关卡有好几套题：每次随机换一套，同一局里不连着重复，让孩子多学几个单词
     this.quizSeen ||= {};
     if (GATE_SETS[gate.kind]) {
@@ -873,20 +874,26 @@ export class Adventure {
   startWordQuiz(q, { gate = null, step = null, pic = '🤖', wait = 1.6, onRight = null } = {}) {
     this.ask = { gate: gate || { open: false }, mode: 'word', step, wait: 0 };
     let wrong = 0;
-    // 0 = 初学（图 + 自动连读）；1 = 认词（藏图标、自己点喇叭）；2 = 听音选词（藏图标、只念目标词）
+    // 0 = 初学（图 + 自动连读）；1 = 认词（看中文选词 / 看词选图轮换）；2 = 掌握（听音选词 / 看词选图 / 看中文选词轮换）
     const mastery = account.wordMastery[q.target.word] || 0;
-    const mode = mastery >= 4 ? 2 : mastery >= 2 ? 1 : 0;
-    const hideIcon = mode > 0;
-    if (mode === 2) q.ask = '听一听，选出正确的英语单词！';
+    const turn = this.wordTurn = (this.wordTurn || 0) + 1;
+    const kind = mastery >= 4 ? ['listen', 'word2pic', 'zh2en'][turn % 3]
+      : mastery >= 2 ? ['zh2en', 'word2pic'][turn % 2] : 'pic2word';
+    const hideIcon = kind !== 'pic2word';
+    const picOnly = kind === 'word2pic';
     $('#advRobotPic').textContent = pic;
-    $('#advRobotText').textContent = q.ask;
+    const head = $('#advRobotText');
+    head.classList.toggle('wordBig', picOnly);
+    head.textContent = picOnly ? `${q.target.word} 是哪张图？`
+      : kind === 'listen' ? '听一听，选出正确的英语单词！'
+      : kind === 'zh2en' ? (q.target.zh ? `${q.target.zh} 用英语怎么说？` : q.ask) : q.ask;
     const cards = q.choices.map((w) => {
       const b = document.createElement('button');
-      b.className = `robotCard${hideIcon ? ' noIcon' : ''}`;
+      b.className = `robotCard${hideIcon ? ' noIcon' : ''}${picOnly ? ' picOnly' : ''}`;
       b.dataset.ok = w.id === q.target.id ? '1' : '';
       const s = document.createElement('span');
       s.textContent = w.icon;
-      b.append(s, w.word);
+      b.append(...(picOnly ? [s] : [s, w.word]));
       b.onclick = () => {
         if (this.paused || !this.ask || this.ask.wait || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
         if (w.id === q.target.id) {
@@ -916,20 +923,23 @@ export class Adventure {
       };
       return b;
     });
-    // 每个选项上面一个喇叭：想听哪个点哪个
+    // 每个选项上面一个喇叭：想听哪个点哪个；「看词选图」不给选项喇叭，免得一听就知道答案
     const opts = cards.map((card, i) => {
       const box = document.createElement('div');
       box.className = 'robotOpt';
-      const ear = document.createElement('button');
-      ear.className = 'optSay';
-      ear.type = 'button';
-      ear.textContent = '🔊';
-      ear.setAttribute('aria-label', `听 ${q.choices[i].word}`);
-      ear.onclick = () => { if (!this.paused && this.ask && !this.ask.wait) read(i, false); };
-      box.append(ear, card);
+      if (!picOnly) {
+        const ear = document.createElement('button');
+        ear.className = 'optSay';
+        ear.type = 'button';
+        ear.textContent = '🔊';
+        ear.setAttribute('aria-label', `听 ${q.choices[i].word}`);
+        ear.onclick = () => { if (!this.paused && this.ask && !this.ask.wait) read(i, false); };
+        box.append(ear);
+      }
+      box.append(card);
       return box;
     });
-    // 初学自动连读三个选项；熟悉后只念题干或目标词，逼着认字 / 听音
+    // 初学自动连读三个选项；熟悉后只念题干或目标词，逼着认字 / 听音 / 看图
     const read = (i, goOn) => {
       opts.forEach((o, k) => o.classList.toggle('reading', k === i));
       say(q.choices[i].soundLine, { then: () => {
@@ -939,10 +949,12 @@ export class Adventure {
     };
     const readAll = () => {
       opts.forEach((o) => o.classList.remove('reading'));
-      if (mode === 2) {
+      if (kind === 'listen') {
         say('adv_en_listen_q', { then: () => { if (!isMuted() && this.ask?.mode === 'word' && !this.ask.wait && !this.paused) say(q.target.soundLine); } });
-      } else if (mode === 1) {
-        say(q.askLine);
+      } else if (kind === 'word2pic') {
+        say(q.target.soundLine); // 读英文词，孩子看词找对应的图
+      } else if (kind === 'zh2en') {
+        say(q.askLine || q.target.soundLine);
       } else {
         say(q.askLine, { then: () => { if (!isMuted() && this.ask && this.ask.mode === 'word' && !this.ask.wait && !this.paused) read(0, true); } });
       }
@@ -1035,13 +1047,52 @@ export class Adventure {
     });
   }
 
-  /* ---------- 急救送医：途中 3 个岔路口，看 Hospital / Red Cross 路牌选方向 ---------- */
-  startHospital(gate) {
-    this.fork = { gate, step: 0, total: 3, timeLeft: 36 };
-    this.ask = { gate, mode: 'fork', wait: 0 };
-    this.bubble('前面有居民脚受伤啦！跟着红十字路牌，把伤员送到医院！');
-    say('adv_fork_tell', { then: () => { if (this.ask?.mode === 'fork') say('adv_fork_q'); } });
-    this.renderFork();
+  /* ---------- 急救送医：先呼叫救护车，再经 3 个岔路口看 Hospital / Red Cross 路牌送医 ---------- */
+  startAmbCall(gate) {
+    this.fork = { gate, step: 0, total: 3, timeLeft: 36, phase: 'call' };
+    this.ask = { gate, mode: 'ambcall', wait: 0 };
+    $('#advFork').hidden = true;
+    const veteran = (account.ambDone || 0) > 0;
+    $('#advCallAmbText').textContent = veteran
+      ? '有居民脚受伤啦！你在小镇救过伤员，快叫救护车带路！'
+      : '有居民脚受伤啦！先打电话叫救护车吧！';
+    $('#advCallAmb').hidden = false;
+    this.bubble('前面有居民脚受伤啦！先呼叫救护车！');
+    say(veteran ? 'adv_amb_veteran' : 'adv_amb_call');
+  }
+
+  callAmbulance() {
+    const f = this.fork;
+    if (!f || f.phase !== 'call' || this.paused || this.ask?.mode !== 'ambcall') return;
+    f.phase = 'fork';
+    $('#advCallAmb').hidden = true;
+    sfx.ring();
+    this.spawnAmbulance();
+    say('adv_amb_coming');
+    this.bubble('救护车来啦！跟着 Hospital 路牌送医！');
+    this.ask.wait = 1.6;
+  }
+
+  // 用救援中心同款救护车模型演一段呼啸而过，让两个模式互相认得
+  spawnAmbulance() {
+    const v = VEHICLES.find((x) => x.id === 'ambulance');
+    if (!v || !this.road?.scene) return;
+    const rig = v.build();
+    setStorybookStyle(rig, true);
+    const amb = rig.root;
+    amb.scale.setScalar(0.85);
+    const x0 = this.x - 12;
+    amb.position.set(x0, 0, laneZ(2));
+    this.road.scene.add(amb);
+    this.ambulanceAct = { mesh: amb, t: 0, x0 };
+  }
+
+  updateAmbulance(dt) {
+    const a = this.ambulanceAct;
+    if (!a) return;
+    a.t += dt;
+    a.mesh.position.set(a.x0 + a.t * 20, Math.sin(a.t * 20) > 0 ? 0.14 : 0, laneZ(2));
+    if (a.t > 2.6) { a.mesh.removeFromParent(); this.ambulanceAct = null; }
   }
 
   renderFork() {
@@ -1112,15 +1163,31 @@ export class Adventure {
     this.fork = null;
     this.ask = null;
     $('#advFork').hidden = true;
+    $('#advCallAmb').hidden = true;
     const bonus = f.timeLeft > 0;
     if (bonus) { this.stars += 3; this.updateStarHud(); }
-    this.bubble(bonus ? '送到医院啦！按时送到，额外奖励 3 颗星！' : '送到医院啦！医生马上来帮忙，谢谢你！');
+    // 在救援中心当过救护车司机的老手，额外奖 1 颗星
+    const veteran = (account.ambDone || 0) > 0;
+    if (veteran) { this.stars += 1; this.updateStarHud(); }
+    const msg = (bonus ? '送到医院啦！按时送到，额外奖励 3 颗星！' : '送到医院啦！医生马上来帮忙，谢谢你！')
+      + (veteran ? ' 小镇救援老手再加 1 颗星！' : '');
+    this.bubble(msg);
     say(bonus ? 'adv_fork_bonus' : 'adv_fork_done');
   }
 
   updateAsk(dt) {
     const a = this.ask;
     if (!a) return;
+    if (a.mode === 'ambcall') {
+      if (!a.wait) return;
+      a.wait -= dt;
+      if (a.wait > 0) return;
+      this.fork.phase = 'fork';
+      this.ask = { gate: this.fork.gate, mode: 'fork', wait: 0 };
+      this.renderFork();
+      say('adv_fork_q');
+      return;
+    }
     if (a.mode === 'fork') {
       const f = this.fork;
       if (f && !a.wait) f.timeLeft = Math.max(0, f.timeLeft - dt);
@@ -1553,6 +1620,7 @@ export class Adventure {
       this.updateAsk(dt);
       this.updateWeatherFrame(dt);
       this.updateTow(dt);
+      this.updateAmbulance(dt);
       const holding = (this.eventState.active && this.eventState.phase !== 'preview') || !!this.ask || (stop && this.x >= stop.at - 0.3) || (gate && !gate.open && this.x >= line - 0.4);
       const inTunnel = this.gates.some((g) => g.kind === 'tunnel' && g.open && this.x >= g.x - 10 && this.x <= g.end + 4);
       if (this.beams) {
@@ -1835,8 +1903,11 @@ export class Adventure {
     hush();
     bgm.stop();
     this.active = false;
+    this.ambulanceAct?.mesh.removeFromParent();
+    this.ambulanceAct = null;
     $('#advUI').hidden = true;
     $('#advDex').hidden = true;
+    $('#advCallAmb').hidden = true;
   }
   close() {
     this.leave();

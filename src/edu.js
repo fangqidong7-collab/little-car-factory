@@ -45,12 +45,38 @@ export const ROAD_WORDS = {
 export const WORD_BANK = { ...ROBOT_WORDS, ...ROAD_WORDS };
 export const HAZARD_WORDS = ['rock', 'wood', 'snow', 'water', 'sand', 'hay', 'ice'];
 
+// 易混词：拼写、读音或场景常一起出现的词，优先拿来当干扰项，逼孩子认真认词而不是猜
+const CONFUSABLE = {
+  red: ['green', 'redlight', 'stop'], green: ['red', 'greenlight', 'go'],
+  redlight: ['greenlight', 'red', 'stop'], greenlight: ['redlight', 'green', 'go'],
+  stop: ['go', 'slow', 'redlight'], go: ['stop', 'car', 'greenlight'],
+  car: ['card', 'go', 'driver'], card: ['car', 'pay', 'light'],
+  light: ['card', 'redlight', 'greenlight'], pay: ['card', 'exit', 'highway'],
+  highway: ['tunnel', 'exit', 'pay'], tunnel: ['highway', 'exit', 'light'],
+  exit: ['highway', 'tunnel', 'pay'], police: ['doctor', 'driver', 'stop'],
+  doctor: ['police', 'driver', 'hospital'], driver: ['police', 'doctor', 'car'],
+  hospital: ['doctor', 'police', 'red_cross'], red_cross: ['hospital', 'red', 'doctor'],
+  rock: ['wood', 'snow', 'sand'], wood: ['rock', 'hay', 'sand'],
+  snow: ['ice', 'water', 'rock'], water: ['ice', 'snow', 'sand'],
+  sand: ['rock', 'wood', 'hay'], hay: ['wood', 'sand', 'snow'],
+  ice: ['snow', 'water', 'rock'], slow: ['stop', 'go', 'car'],
+};
+
 // 公平打乱（Fisher–Yates）：sort(random) 有偏差，正确答案容易老排在前面
 const shuffle = (a) => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
+// 干扰项优先挑易混词，不足再从指定范围补齐，最后整体打乱
+function pickDistractors(target, pool, count = 2) {
+  const ids = shuffle((pool || []).filter((k) => k !== target.id && WORD_BANK[k]));
+  const near = shuffle((CONFUSABLE[target.id] || []).filter((k) => ids.includes(k))).slice(0, count);
+  const rest = ids.filter((k) => !near.includes(k));
+  const picked = [...near, ...rest.slice(0, Math.max(0, count - near.length))];
+  return shuffle(picked).map((k) => WORD_BANK[k]);
+}
+
 export function pickRobotQuiz(targetId) {
   const target = ROBOT_WORDS[targetId] || ROBOT_WORDS.rock;
-  const others = shuffle(Object.values(ROBOT_WORDS).filter((w) => w.id !== target.id)).slice(0, 2);
+  const others = pickDistractors(target, Object.keys(ROBOT_WORDS));
   const choices = shuffle([target, ...others]);
   return {
     target,
@@ -63,8 +89,8 @@ export function pickRobotQuiz(targetId) {
 // 任意单词小考：target 是要找的词，pool 是干扰词范围（不给就从整个词库抽）
 export function pickWordQuiz(targetId, pool = [], ask = '') {
   const target = WORD_BANK[targetId] || WORD_BANK.rock;
-  const ids = (pool && pool.length ? pool : Object.keys(WORD_BANK)).filter((k) => k !== target.id && WORD_BANK[k]);
-  const others = shuffle(ids).slice(0, 2).map((k) => WORD_BANK[k]);
+  const ids = pool && pool.length ? pool : Object.keys(WORD_BANK);
+  const others = pickDistractors(target, ids);
   const choices = shuffle([target, ...others]);
   return { target, choices, ask };
 }
@@ -245,4 +271,11 @@ export const EDU_LINES = {
   adv_fork_wrong: '这条路绕远啦，再看看红十字路牌！',
   adv_fork_done: '送到医院啦！医生马上来帮忙，谢谢你！',
   adv_fork_bonus: '按时送到，额外奖励 3 颗星！',
+  // 英语题型轮换与救援中心世界观串联
+  adv_en_zh2en_q: '看中文，选出正确的英语单词！',
+  adv_en_word2pic_q: '读一读单词，找出对应的图片！',
+  adv_amb_call: '喂，镇长吗？路上有居民脚受伤啦，快派救护车来！',
+  adv_amb_coming: '救护车来啦！跟着 Hospital 路牌，把伤员送到医院！',
+  adv_amb_veteran: '你已经在小镇里救过伤员啦，这次换你来给救护车带路！',
+  resc_link_adv: '对了，大冒险路上也有一位脚受伤的居民哦！遇到时先叫救护车，再跟着 Hospital 路牌走！',
 };

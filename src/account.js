@@ -176,6 +176,7 @@ function defaults() {
     fruitRuns: {},
     lastCity: -1, // 天气大冒险上次去的城市，下次进来接着去那儿
     lastWeatherEvent: '', // 上次遇到的突发事故，同城连续两局不重复
+    ambDone: 0, // 在救援中心完成过几次救护车救援（与大冒险急救送医互相认得）
   };
 }
 
@@ -220,6 +221,7 @@ function load() {
       fruitRuns: readRuns(d.fruitRuns),
       lastCity: Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1,
       lastWeatherEvent: typeof d.lastWeatherEvent === 'string' ? d.lastWeatherEvent : '',
+      ambDone: Number.isInteger(d.ambDone) && d.ambDone >= 0 ? d.ambDone : 0,
     };
   } catch {
     return def;
@@ -386,6 +388,12 @@ export function unlockCar(id) {
 
 export function recordWord(word) {
   account.wordMastery[word] = (account.wordMastery[word] || 0) + 1;
+  persistAccount();
+}
+
+// 救援中心完成一次救护车任务：大冒险的急救送医会认得这个经历
+export function markAmbulanceHelp() {
+  account.ambDone = (account.ambDone || 0) + 1;
   persistAccount();
 }
 

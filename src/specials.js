@@ -354,7 +354,7 @@ export function addRoadStructures(scene, lv, edge, avoid) {
     if (avoid(x)) x -= 96;
     if (avoid(x) || x <= lastX + 70 || x >= lv.road.goal - 50) return;
     lastX = x;
-    const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4 }[kind] || 2.5;
+    const room = { tunnel: 22, overpass: 9, tollIn: 5, tollOut: 5, math: 4, hospital: 6 }[kind] || 2.5;
     blocks.push([x - room, x + room]);
 
     if (kind === 'gantry') {
@@ -473,6 +473,25 @@ export function addRoadStructures(scene, lv, edge, avoid) {
       scene.add(g);
       // 进隧道前需要减速、开车灯
       gates.push({ kind: 'tunnel', x: x - len / 2 - 2, end: x + len / 2, open: false });
+    } else if (kind === 'hospital') {
+      // 急救送医岔路口：一边红十字/医院，一边树林/池塘/冰面干扰牌
+      const g = new THREE.Group();
+      g.add(model((b) => {
+        [-1, 1].forEach((s) => b.cyl('y', 0.26, 8.4, 0xd8dee6, 0, 4.2, s * W, { ink: 0.04 }));
+        b.box(0.45, 0.45, W * 2 + 0.6, 0xd8dee6, 0, 8.2, 0, { ink: 0.04 });
+      }));
+      const goodLeft = Math.random() < 0.5;
+      const good = signFace('✚ Hospital 医院', '#e35b5b', '#ffffff');
+      good.position.set(-0.28, 7.4, (goodLeft ? -1 : 1) * W * 0.48);
+      good.rotation.y = -Math.PI / 2 + (goodLeft ? 0.22 : -0.22);
+      const decoy = ['🌳 树林', '🐟 池塘', '🧊 冰面'][Math.floor(Math.random() * 3)];
+      const other = signFace(decoy, '#4f8b57', '#ffffff');
+      other.position.set(-0.28, 7.4, (goodLeft ? 1 : -1) * W * 0.48);
+      other.rotation.y = -Math.PI / 2 + (goodLeft ? -0.22 : 0.22);
+      g.add(good, other);
+      g.position.x = x;
+      scene.add(g);
+      gates.push({ kind: 'hospital', x, open: false, goodLeft });
     } else if (kind === 'accident') {
       // 车祸堵车现场：两辆碰在一起的小车 + 警示三角牌 + 来救援的黄色清障车
       const g = new THREE.Group();

@@ -246,6 +246,12 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 #advGearCards .robotCard img { width: 56px; height: 56px; object-fit: contain; margin: 0 auto; }
 #advTow { position: absolute; left: 50%; bottom: 185px; transform: translateX(-50%); z-index: 11; }
 #advTowBtn { min-width: 220px; min-height: 96px; padding: 0 24px; border-radius: 99px; font-size: 26px; background: var(--sun); box-shadow: 0 8px 0 var(--ink); animation: advGlow .9s infinite; }
+#advFork { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); width: 94vw; max-width: 700px; padding: 16px 18px 18px; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); text-align: center; z-index: 11; }
+#advFork .askHead { justify-content: center; font-size: 18px; }
+#advForkTime { flex: 0 0 auto; margin-left: auto; padding: 4px 12px; background: #ffe46b; border: 3px solid var(--ink); border-radius: 99px; font-weight: 900; }
+#advForkSteps { display: flex; justify-content: center; gap: 8px; margin: 8px 0 12px; font-size: 22px; }
+#advForkCards { display: flex; gap: 14px; justify-content: center; }
+#advForkCards .robotCard { flex: 1; min-height: 110px; }
 
 #advDone { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: 94vw; max-width: 560px; padding: 20px 22px 24px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 30px; box-shadow: 0 9px 0 var(--ink); }
 #advDoneBadge { display: inline-block; padding: 8px 20px; background: var(--sun); border: 4px solid var(--ink); border-radius: 99px; font-size: 24px; font-weight: 900; }

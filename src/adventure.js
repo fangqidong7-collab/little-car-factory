@@ -565,6 +565,9 @@ export class Adventure {
     $('#advGear').hidden = true;
     $('#advTow').hidden = true;
     $('#advEv').hidden = true;
+    $('#advFork').hidden = true;
+    this.fork = null;
+    this.forkTurn = null;
     this.shift = 0;
     this.cine = 0;
     this.sink = 0;
@@ -809,6 +812,7 @@ export class Adventure {
   startAsk(gate) {
     if (gate.kind === 'robot') { this.startRobot(gate); return; }
     if (gate.kind === 'math') { this.startMath(gate); return; }
+    if (gate.kind === 'hospital') { this.startHospital(gate); return; }
     // 每种关卡有好几套题：每次随机换一套，同一局里不连着重复，让孩子多学几个单词
     this.quizSeen ||= {};
     if (GATE_SETS[gate.kind]) {
@@ -1031,9 +1035,104 @@ export class Adventure {
     });
   }
 
+  /* ---------- 急救送医：途中 3 个岔路口，看 Hospital / Red Cross 路牌选方向 ---------- */
+  startHospital(gate) {
+    this.fork = { gate, step: 0, total: 3, timeLeft: 36 };
+    this.ask = { gate, mode: 'fork', wait: 0 };
+    this.bubble('前面有居民脚受伤啦！跟着红十字路牌，把伤员送到医院！');
+    say('adv_fork_tell', { then: () => { if (this.ask?.mode === 'fork') say('adv_fork_q'); } });
+    this.renderFork();
+  }
+
+  renderFork() {
+    const f = this.fork;
+    if (!f) return;
+    $('#advForkText').textContent = `急救送医：第 ${f.step + 1} / ${f.total} 个岔路口`;
+    $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
+    $('#advForkSteps').textContent = '🚑 ' + '➡️'.repeat(f.step) + '🏥';
+    const word = f.step % 2 === 0 ? 'Hospital' : 'Red Cross';
+    const wordLine = f.step % 2 === 0 ? 'en_word_hospital' : 'en_word_red_cross';
+    const wordOkLine = f.step % 2 === 0 ? 'en_word_hospital_ok' : 'en_word_red_cross_ok';
+    const goodRight = Math.random() < 0.5;
+    f.goodRight = goodRight;
+    const decoy = ['🌳 树林', '🐟 池塘', '🧊 冰面'][(f.step + Math.floor(Math.random() * 3)) % 3];
+    const mk = (isGood, label) => {
+      const box = document.createElement('div');
+      box.className = 'robotOpt';
+      if (isGood) {
+        const ear = document.createElement('button');
+        ear.className = 'optSay'; ear.type = 'button'; ear.textContent = '🔊';
+        ear.setAttribute('aria-label', `听 ${word}`);
+        ear.onclick = () => say(wordLine);
+        box.append(ear);
+      }
+      const b = document.createElement('button');
+      b.className = 'robotCard';
+      b.dataset.ok = isGood ? '1' : '';
+      const s = document.createElement('span');
+      s.textContent = isGood ? '✚' : label.split(' ')[0];
+      b.append(s, label);
+      b.onclick = () => this.pickFork(isGood, word, wordOkLine);
+      box.append(b);
+      return box;
+    };
+    $('#advForkCards').replaceChildren(
+      goodRight ? mk(false, decoy) : mk(true, word),
+      goodRight ? mk(true, word) : mk(false, decoy),
+    );
+    $('#advFork').hidden = false;
+    $('#advBubble').hidden = true;
+  }
+
+  pickFork(isGood, word, wordOkLine) {
+    const f = this.fork;
+    if (!f || this.ask?.wait || this.paused) return;
+    if (!isGood) {
+      f.timeLeft = Math.max(0, f.timeLeft - 5); // 绕一段弯路，宽松不失败
+      sfx.nope();
+      this.bubble('这条路绕远啦，再看看红十字路牌！');
+      say('adv_fork_wrong');
+      $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
+      return;
+    }
+    sfx.ding();
+    recordWord(word);
+    this.forkTurn = { dir: f.goodRight ? 1 : -1, t: 0.8 }; // 车拐进选中的岔路，再回主路
+    this.bubble(`选对啦！沿着 ${word} 路牌走！`);
+    say(wordOkLine);
+    f.step++;
+    this.ask.wait = 1.1;
+    $('#advFork').hidden = true;
+  }
+
+  finishFork() {
+    const f = this.fork;
+    if (!f) return;
+    f.gate.open = true;
+    this.fork = null;
+    this.ask = null;
+    $('#advFork').hidden = true;
+    const bonus = f.timeLeft > 0;
+    if (bonus) { this.stars += 3; this.updateStarHud(); }
+    this.bubble(bonus ? '送到医院啦！按时送到，额外奖励 3 颗星！' : '送到医院啦！医生马上来帮忙，谢谢你！');
+    say(bonus ? 'adv_fork_bonus' : 'adv_fork_done');
+  }
+
   updateAsk(dt) {
     const a = this.ask;
-    if (!a || !a.wait) return;
+    if (!a) return;
+    if (a.mode === 'fork') {
+      const f = this.fork;
+      if (f && !a.wait) f.timeLeft = Math.max(0, f.timeLeft - dt);
+      if (f) $('#advForkTime').textContent = `⏱ ${Math.ceil(f.timeLeft)}`;
+      if (!a.wait) return;
+      a.wait -= dt;
+      if (a.wait > 0) return;
+      if (!f || f.step >= f.total) this.finishFork();
+      else { a.wait = 0; this.renderFork(); say('adv_fork_q'); }
+      return;
+    }
+    if (!a.wait) return;
     a.wait -= dt;
     if (a.wait > 0) return;
     if (a.mode === 'word' && a.step) {
@@ -1618,6 +1717,14 @@ export class Adventure {
     this.actQ += (this.actWant - this.actQ) * (1 - Math.exp(-dt * 3));
     this.rig.act.fn(this.actQ, this.time, dt);
     this.yawNow = (this.yawNow || 0) + ((this.yaw || 0) - (this.yawNow || 0)) * (1 - Math.exp(-dt * 4));
+
+    // 岔路选对后：车拐进选中的一侧再回主路，让选择看得见
+    if (this.forkTurn) {
+      this.forkTurn.t -= dt;
+      const k = Math.max(0, this.forkTurn.t / 0.8);
+      this.shift = Math.sin((1 - k) * Math.PI) * 2.4 * this.forkTurn.dir;
+      if (this.forkTurn.t <= 0) { this.forkTurn = null; this.shift = 0; }
+    }
 
     // 车辆姿态
     const wantZ = this.phase === 'run' ? laneZ(this.lane) + (this.shift || 0) : 0;

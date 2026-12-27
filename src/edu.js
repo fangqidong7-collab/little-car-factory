@@ -234,4 +234,15 @@ export const EDU_LINES = {
   adv_en_doctor_q: '有人受伤啦！医生用英语怎么说？听一听，选一选！',
   adv_en_driver_q: '开车的是司机！司机用英语怎么说？听一听，选一选！',
   en_gate_police_tell: '先停下来，警察叔叔马上来！',
+  // 急救送医岔路：Hospital / Red Cross 路标
+  en_word_hospital: { text: 'Hospital!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_red_cross: { text: 'Red Cross!', voice: 'en-US-AnaNeural', rate: '-14%', pitch: '+4Hz' },
+  en_word_hospital_ok: '答对啦！Hospital 就是医院，跟着红十字走！',
+  en_word_red_cross_ok: '答对啦！Red Cross 就是红十字，医院就在前面！',
+  adv_fork_tell: '前面有居民脚受伤啦！跟着红十字路牌，把伤员送到医院！',
+  adv_fork_q: '前面是岔路口，哪边能到医院？看路牌选一选！',
+  adv_fork_ok: '选对啦！车车拐进这条路！',
+  adv_fork_wrong: '这条路绕远啦，再看看红十字路牌！',
+  adv_fork_done: '送到医院啦！医生马上来帮忙，谢谢你！',
+  adv_fork_bonus: '按时送到，额外奖励 3 颗星！',
 };

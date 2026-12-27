@@ -90,7 +90,7 @@ export function makeMathQuiz(level = 1, opts = {}) {
       b = 2 + Math.floor(Math.random() * Math.min(6, 14 - a));
     } else {
       a = 5 + Math.floor(Math.random() * 9); // 5..13
-      b = 3 + Math.floor(Math.random() * Math.min(7, 20 - a)); // a+b<=20
+      b = 3 + Math.floor(Math.random() * Math.min(7, 18 - a)); // a+b<=20
     }
     ans = a + b;
   } else {
@@ -104,17 +104,31 @@ export function makeMathQuiz(level = 1, opts = {}) {
     }
     ans = a - b;
   }
+  // 干扰项贴近正确答案，靠心算才能分辨，不能凭大小猜
   const set = new Set([ans]);
   while (set.size < 3) {
-    const delta = [1, -1, 2, -2, 3][Math.floor(Math.random() * 5)];
+    const delta = [1, -1, 2, -2, -3, 3][Math.floor(Math.random() * 6)];
     const cand = ans + delta;
     if (cand > 0 && cand <= 20) set.add(cand);
   }
   const choices = shuffle([...set]);
-  const prompt = opts.bump
-    ? (op === '+' ? `碰到障碍啦！先算一算：${a} 个${item.name}，再加 ${b} 个，一共几个？` : `碰到障碍啦！先算一算：${a} 个${item.name}，拿走 ${b} 个，还剩几个？`)
-    : (op === '+' ? `补给站装货啦！${a} 个${item.name}，再加 ${b} 个，一共几个？` : `补给站卸货啦！${a} 个${item.name}，拿走 ${b} 个，还剩几个？`);
-  return { a, b, op, ans, choices, item, prompt, bump: !!opts.bump };
+  const sign = op === '+' ? '+' : '−';
+  const equation = `${a} ${sign} ${b} = ?`;
+  // 数字为主、点数为佐证；按等级逐步淡出点数，不逼孩子挨个数
+  const ico = item.icon;
+  let dots = '';
+  if (level <= 1) {
+    dots = op === '+'
+      ? `${ico.repeat(a)} <i class="mathSep">＋</i> ${ico.repeat(b)}`
+      : `${ico.repeat(a - b)}<span class="mathTake">${ico.repeat(b)}</span> <i class="mathSep">拿走</i>`;
+  } else if (level === 2) {
+    dots = op === '+'
+      ? `<span class="mathHint">再加</span> ${ico.repeat(b)}`
+      : `<span class="mathHint">拿走</span> <span class="mathTake">${ico.repeat(b)}</span>`;
+  }
+  const where = opts.bump ? '碰到障碍啦！' : (op === '+' ? '补给站装货啦！' : '补给站卸货啦！');
+  const prompt = `${where}算一算：${equation}`;
+  return { a, b, op, ans, choices, item, equation, dots, level, prompt, bump: !!opts.bump };
 }
 
 export const EDU_LINES = {
@@ -145,8 +159,10 @@ export const EDU_LINES = {
   en_robot_snow_ok: '答对啦！Snow 就是雪堆，小机器人把雪堆清走喽！',
   en_robot_water_ok: '答对啦！Water 就是水坑，小机器人把水抽干喽！',
   adv_math_tell: '前面是能量补给站！算对小题目，送你超级磁铁和星星哦！',
-  adv_math_ok: '算对啦！你真聪明！送你超级磁铁和五颗星星！',
-  adv_math_no: '差一点点，指着小图标再数一数哦！',
+  adv_math_ok: '算对啦！你真聪明！',
+  adv_math_no: '差一点点，再看一眼算式，重新算一算哦！',
+  adv_math_combo: '太棒啦！连对三题，你是小小算数家！下一题星星翻倍！',
+  adv_en_listen_q: '听一听，选出正确的英语单词！',
   adv_unlock_ok: '哇！解锁新车啦！快开出去玩吧！',
   adv_unlock_need: '星星还差一点点，再去大冒险或赛跑攒星星吧！',
   // 路标英语单词：先听英文，再听中文解释

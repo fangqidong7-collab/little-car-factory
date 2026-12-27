@@ -606,6 +606,8 @@ export class Adventure {
     this.gateStep = 0;
     this.bumpQuizN = 0;
     this.lastBumpQuiz = -9;
+    this.mathCombo = 0;
+    this.mathDouble = false;
     this.headlamp = false;
     this.magnetUntil = 0;
     this.boostUntil = 0;
@@ -833,16 +835,32 @@ export class Adventure {
     this.startWordGate(gate);
   }
 
+  // 连对横幅与点错后的短锁定，打断挨个点一遍的穷举
+  flashCombo(text) {
+    const el = $('#advCombo');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(this._comboT);
+    this._comboT = setTimeout(() => { el.hidden = true; }, 2200);
+  }
+
+  coolCards(cards, ms = 1050) {
+    cards.forEach((c) => c.classList.add('cool'));
+    clearTimeout(this._coolT);
+    this._coolT = setTimeout(() => cards.forEach((c) => c.classList.remove('cool')), ms);
+  }
+
   startRobot(gate) {
     const q = pickRobotQuiz(gate.wordId);
     q.askLine = `en_robot_ask_${q.target.id}`;
     this.startWordQuiz(q, {
       gate, pic: '🤖', wait: 1.6,
-      onRight: () => { this.stars += 2; this.updateStarHud(); },
+      onRight: (w, clean) => { this.stars += clean ? 2 : 1; this.updateStarHud(); },
     });
   }
 
-  // 闸口英语题：念完问题，再把每个单词用英语念一遍，点喇叭可以反复听
+  // 闸口英语题：按掌握度从「看图听音」逐步过渡到「认词 / 听音选词」
   startWordGate(gate) {
     const set = this.gateSet || pickGateSet(gate.kind);
     const step = set && set.steps[this.gateStep];
@@ -851,8 +869,8 @@ export class Adventure {
     q.askLine = step.askLine;
     this.startWordQuiz(q, {
       gate, step, pic: this.gatePic(gate), wait: step.wait,
-      onRight: () => {
-        this.stars++;
+      onRight: (w, clean) => {
+        if (clean) this.stars++;
         this.updateStarHud();
         if (step.card !== undefined) $('#advPass').hidden = !step.card;
         if (step.headlamp) this.headlamp = true;
@@ -862,38 +880,50 @@ export class Adventure {
     });
   }
 
-  /* ---------- 英语小考：点对了词，车车才能继续走 ---------- */
+  /* ---------- 英语小考：一次答对满星，点错分级提示、逐步从看图过渡到认字 ---------- */
   startWordQuiz(q, { gate = null, step = null, pic = '🤖', wait = 1.6, onRight = null } = {}) {
     this.ask = { gate: gate || { open: false }, mode: 'word', step, wait: 0 };
     let wrong = 0;
+    // 0 = 初学（图 + 自动连读）；1 = 认词（藏图标、自己点喇叭）；2 = 听音选词（藏图标、只念目标词）
+    const mastery = account.wordMastery[q.target.word] || 0;
+    const mode = mastery >= 4 ? 2 : mastery >= 2 ? 1 : 0;
+    const hideIcon = mode > 0;
+    if (mode === 2) q.ask = '听一听，选出正确的英语单词！';
     $('#advRobotPic').textContent = pic;
     $('#advRobotText').textContent = q.ask;
     const cards = q.choices.map((w) => {
       const b = document.createElement('button');
-      b.className = 'robotCard';
+      b.className = `robotCard${hideIcon ? ' noIcon' : ''}`;
       b.dataset.ok = w.id === q.target.id ? '1' : '';
       const s = document.createElement('span');
       s.textContent = w.icon;
       b.append(s, w.word);
       b.onclick = () => {
-        if (this.paused || !this.ask || this.ask.wait) return;
+        if (this.paused || !this.ask || this.ask.wait || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
         if (w.id === q.target.id) {
           this.ask.wait = wait;
           $('#advRobot').hidden = true;
           sfx.ding();
           recordWord(w.word);
-          this.bubble(w.okText);
+          this.bubble(wrong === 0 ? `一次答对！${w.okText}` : w.okText);
           say(w.okLine);
-          onRight?.(w);
+          onRight?.(w, wrong === 0);
           return;
         }
         wrong++;
         sfx.nope();
-        b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+        b.classList.add('dimmed');
+        this.coolCards(cards);
         opts.forEach((o) => o.classList.remove('reading'));
-        say(w.soundLine);
-        this.bubble(`那是 ${w.word}（${w.zh}），我们要找的是${q.target.zh}哦！`);
-        if (wrong >= 2) cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
+        if (wrong === 1) {
+          // 第 1 次点错：灰掉这个选项，并让孩子再听一次正确的词
+          say(q.target.soundLine);
+          this.bubble(`那是 ${w.word}（${w.zh}），再听一遍，找「${q.target.zh}」！`);
+        } else {
+          say(w.soundLine);
+          this.bubble(`那是 ${w.word}（${w.zh}），正确答案是 ${q.target.word}！`);
+          cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
+        }
       };
       return b;
     });
@@ -910,7 +940,7 @@ export class Adventure {
       box.append(ear, card);
       return box;
     });
-    // 先念问题，再一个一个念选项，念到谁谁变亮；中途点了别的，后面的就不念了
+    // 初学自动连读三个选项；熟悉后只念题干或目标词，逼着认字 / 听音
     const read = (i, goOn) => {
       opts.forEach((o, k) => o.classList.toggle('reading', k === i));
       say(q.choices[i].soundLine, { then: () => {
@@ -920,7 +950,13 @@ export class Adventure {
     };
     const readAll = () => {
       opts.forEach((o) => o.classList.remove('reading'));
-      say(q.askLine, { then: () => { if (!isMuted() && this.ask && this.ask.mode === 'word' && !this.ask.wait && !this.paused) read(0, true); } });
+      if (mode === 2) {
+        say('adv_en_listen_q', { then: () => { if (!isMuted() && this.ask?.mode === 'word' && !this.ask.wait && !this.paused) say(q.target.soundLine); } });
+      } else if (mode === 1) {
+        say(q.askLine);
+      } else {
+        say(q.askLine, { then: () => { if (!isMuted() && this.ask && this.ask.mode === 'word' && !this.ask.wait && !this.paused) read(0, true); } });
+      }
     };
     this.ask.readAll = readAll;
     $('#advRobotAgain').onclick = () => { if (!this.paused && this.ask && !this.ask.wait) readAll(); };
@@ -937,10 +973,8 @@ export class Adventure {
     let wrong = 0;
     $('#advMathPic').textContent = q.item.icon;
     $('#advMathText').textContent = q.prompt;
-    const dots = q.op === '+'
-      ? `${q.item.icon.repeat(q.a)}  ➕  ${q.item.icon.repeat(q.b)}`
-      : `${q.item.icon.repeat(q.a)}  ➖  ${q.b}个`;
-    $('#advMathDots').textContent = dots;
+    $('#advMathEq').textContent = q.equation; // 大字算式是主角，点数只作佐证
+    $('#advMathDots').innerHTML = q.dots;
     const cards = q.choices.map((val) => {
       const b = document.createElement('button');
       b.className = 'mathCard';
@@ -949,30 +983,37 @@ export class Adventure {
       s.textContent = String(val);
       b.append(s, `${val} 个`);
       b.onclick = () => {
-        if (this.paused || !this.ask || this.ask.wait) return;
+        if (this.paused || !this.ask || this.ask.wait || b.classList.contains('dimmed') || b.classList.contains('cool')) return;
         if (val === q.ans) {
           this.ask.wait = 1.6;
           $('#advMath').hidden = true;
           sfx.ding();
           recordMath(true);
-          if (bump) {
-            this.stars++;
-            this.updateStarHud();
-            this.bubble('算对啦！奖励 1 颗星！');
-          } else {
-            this.stars += 5;
-            this.magnetUntil = (this.time || 0) + 8;
-            this.updateStarHud();
-            this.bubble('算对啦！送你超级磁铁和 5 颗星星！');
+          if (wrong === 0) this.mathCombo = (this.mathCombo || 0) + 1;
+          else { this.mathCombo = 0; this.mathDouble = false; }
+          const clean = wrong === 0;
+          let reward = bump ? (clean ? 1 : 0) : (clean ? 5 : 1);
+          if (this.mathDouble && !bump && clean) { reward *= 2; this.mathDouble = false; }
+          if (!bump && this.mathCombo >= 3) {
+            this.mathCombo = 0;
+            this.mathDouble = true;
+            this.flashCombo('🔥 小小算数家！连对三题，下题星星翻倍！');
+            say('adv_math_combo');
           }
-          say('adv_math_ok');
+          this.stars += reward;
+          this.updateStarHud();
+          if (!bump) this.magnetUntil = (this.time || 0) + 8;
+          this.bubble(`${wrong === 0 ? '一次算对' : '算对啦'}！奖励 ${reward} 颗星${bump ? '' : '和超级磁铁'}！`);
           return;
         }
         wrong++;
         recordMath(false);
+        this.mathCombo = 0;
+        this.mathDouble = false;
         sfx.nope();
-        b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
-        this.bubble('差一点点，指着小图标再数一数哦！');
+        b.classList.add('dimmed');
+        this.coolCards(cards);
+        this.bubble(wrong === 1 ? '差一点点，再看一眼算式，重新算一算哦！' : '再仔细算一算，这次一定能对！');
         say('adv_math_no');
         if (wrong >= 2) cards.find((c) => c.dataset.ok === '1')?.classList.add('glow');
       };
@@ -997,10 +1038,10 @@ export class Adventure {
     const q = { ...target, ask, askLine: 'en_bump_tell' };
     this.startWordQuiz(q, {
       pic: target.target.icon, wait: 1.6,
-      onRight: () => {
-        this.stars++;
+      onRight: (w, clean) => {
+        if (clean) this.stars++;
         this.updateStarHud();
-        this.bubble(`${target.target.okText} 奖励 1 颗星！`);
+        this.bubble(clean ? `${target.target.okText} 奖励 1 颗星！` : target.target.okText);
       },
     });
   }

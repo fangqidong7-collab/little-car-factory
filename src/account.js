@@ -165,8 +165,10 @@ function defaults() {
     starPeak: 0, // 历史最高星数：攒够 50 星就永久解锁新建筑，花掉星星也不会再锁回去
     unlockedCars: [...BASE_CARS],
     wordMastery: {},
-    mathLevel: 1,
+    mathLevel: 2, // 默认「数字为主」：会 10 以内加减、认识数字，不用再靠数图标
     mathStreak: 0,
+    mathWrongStreak: 0,
+    mathStartLevel: 0, // 0 = 自动；1/2/3 = 家长指定的起始难度
     builtHouses: [],
     townGrid: freshGrid(),
     gridV: GRID_V,
@@ -208,6 +210,8 @@ function load() {
       wordMastery: d.wordMastery && typeof d.wordMastery === 'object' ? d.wordMastery : {},
       mathLevel: [1, 2, 3].includes(d.mathLevel) ? d.mathLevel : 1,
       mathStreak: Number.isInteger(d.mathStreak) && d.mathStreak >= 0 ? d.mathStreak : 0,
+      mathWrongStreak: Number.isInteger(d.mathWrongStreak) && d.mathWrongStreak >= 0 ? d.mathWrongStreak : 0,
+      mathStartLevel: [0, 1, 2, 3].includes(d.mathStartLevel) ? d.mathStartLevel : 0,
       builtHouses: houses,
       townGrid: grid,
       gridV: GRID_V,
@@ -386,13 +390,30 @@ export function recordWord(word) {
 export function recordMath(ok) {
   if (ok) {
     account.mathStreak++;
-    if (account.mathStreak >= 3 && account.mathLevel < 3) {
+    account.mathWrongStreak = 0;
+    if (account.mathStreak >= 2 && account.mathLevel < 3) {
       account.mathLevel++;
       account.mathStreak = 0;
     }
   } else {
     account.mathStreak = 0;
+    account.mathWrongStreak++;
+    const floor = account.mathStartLevel || 1;
+    if (account.mathWrongStreak >= 2 && account.mathLevel > floor) {
+      account.mathLevel--;
+      account.mathWrongStreak = 0;
+    }
   }
+  persistAccount();
+}
+
+// 家长在存档面板里指定算数起始难度（0 = 自动按表现升降）
+export function setMathStartLevel(lv) {
+  const n = [0, 1, 2, 3].includes(lv) ? lv : 0;
+  account.mathStartLevel = n;
+  account.mathLevel = n || 2; // 会 10 以内加减的孩子默认从「数字为主」起步
+  account.mathStreak = 0;
+  account.mathWrongStreak = 0;
   persistAccount();
 }
 

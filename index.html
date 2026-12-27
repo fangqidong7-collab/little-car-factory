@@ -93,6 +93,7 @@
     </div>
 
     <div id="advBubble" hidden></div>
+    <div id="advCombo" hidden>🔥 小小算数家！连对三题，下题星星翻倍！</div>
 
     <div id="advPick" hidden>
       <div class="advPickHead">
@@ -117,6 +118,7 @@
     </div>
     <div id="advMath" hidden>
       <div class="askHead"><span id="advMathPic"></span><h2 id="advMathText"></h2></div>
+      <div id="advMathEq"></div>
       <div id="advMathDots"></div>
       <div id="advMathCards"></div>
     </div>
@@ -324,6 +326,13 @@
         <button id="backupImport" type="button">恢复存档</button>
       </div>
       <p id="backupMsg"></p>
+      <div class="row mathLevelRow">
+        <span>算数难度：</span>
+        <button id="mathLv0" type="button">自动</button>
+        <button id="mathLv1" type="button">数字+点数</button>
+        <button id="mathLv2" type="button">数字为主</button>
+        <button id="mathLv3" type="button">纯心算</button>
+      </div>
       <div class="testBox">
         <button id="testToggle" type="button"></button>
         <div id="testAsk" hidden><label for="testAnswer" id="testQ"></label><input id="testAnswer" type="number" inputmode="numeric" /><button id="testOk" type="button">确定</button></div>

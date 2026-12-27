@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PARTS, INTRO } from './data.js';
 import { VEHICLES } from './vehicles.js';
-import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath } from './account.js';
+import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, setMathStartLevel } from './account.js';
 import { brokenParts, canDrive, dropMissing, recordTrip } from './fleet.js';
 import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
@@ -838,6 +838,12 @@ if ($('#bankBackup')) {
     }
     $('#backupMsg').textContent = ok ? '恢复成功！星星和车辆都回来啦！' : '备份码格式不对或没复制完整，请回旧设备重新点“复制备份码”，整段粘贴后再试。';
   };
+  const mathLvBtns = [0, 1, 2, 3].map((lv) => $(`#mathLv${lv}`));
+  const syncMathLv = () => mathLvBtns.forEach((b, lv) => b?.classList.toggle('on', (account.mathStartLevel || 0) === lv));
+  syncMathLv();
+  mathLvBtns.forEach((b, lv) => {
+    if (b) b.onclick = () => { setMathStartLevel(lv); syncMathLv(); };
+  });
   // 试车模式要先答一道乘法题，孩子不会误开
   let answer = 0;
   const syncTest = () => { $('#testToggle').textContent = isTestAll() ? '关闭试车模式' : '试车模式：打开全部车辆'; $('#testAsk').hidden = true; };

@@ -381,6 +381,40 @@
     </div>
   </div>
 
+  <div id="m10UI" hidden>
+    <header id="m10Top">
+      <button id="m10Exit" class="advMini" type="button" aria-label="回小镇">×</button>
+      <div id="m10Levels"></div>
+      <div id="m10Stars"><i class="star on"></i><b id="m10StarText">0</b></div>
+    </header>
+    <div id="m10Pick">
+      <div class="m10Hero">
+        <h2>凑十乐</h2>
+        <p>点两张牌（第 4 关起也能点三张），加起来正好是 <b>10</b> 就消掉啦！</p>
+      </div>
+      <div id="m10GridPick"></div>
+    </div>
+    <div id="m10Play" hidden>
+      <div id="m10Expr"></div>
+      <div id="m10Board"></div>
+      <div id="m10Tools">
+        <button id="m10Hint" type="button">💡 提示</button>
+        <button id="m10Retry" type="button">♻️ 重来这盘</button>
+      </div>
+    </div>
+    <div id="m10Win" hidden>
+      <div class="m10WinCard">
+        <h2 id="m10WinTitle">过关啦！</h2>
+        <p id="m10WinStars"></p>
+        <p id="m10WinAll" hidden></p>
+        <div class="row">
+          <button id="m10Next" type="button">下一关</button>
+          <button id="m10Again" type="button">再玩一次</button>
+          <button id="m10Back" type="button">选关卡</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <script src="dist/app.js"></script>
   <script>window.__ready = !document.getElementById('bootErr');</script>
 </body>

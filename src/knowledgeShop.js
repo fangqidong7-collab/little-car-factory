@@ -133,9 +133,13 @@ export function weeklySummary() {
   const week = log.filter((x) => x[0] >= day - 6);
   const words = [...new Set(week.filter((x) => x[1] === 'w').map((x) => x[2]))];
   const badges = [...new Set(week.filter((x) => x[1] === 'b').map((x) => x[2]))];
+  const mk = account.make10 || {};
+  const mkWeek = Object.entries(mk.daily || {}).reduce((sum, [d, n]) => sum + (Number(d) >= day - 6 ? (Number(n) || 0) : 0), 0);
   return {
     words,
     badges,
+    make10Week: mkWeek,
+    make10Passed: (mk.passed || []).length,
     mathRight: week.filter((x) => x[1] === 'm').length,
     totalWords: learnedWordCount(),
     totalMath: account.mathStats?.right || 0,
@@ -155,6 +159,7 @@ export function parentWeekLines() {
     ['本周单词', s.words.length ? s.words.map(wordLabel).join(' / ') : '这周还没学新词'],
     ['算数练习', `答对 ${s.mathRight} 题（累计 ${s.totalMath} 题，最佳连对 ${s.bestCombo} 题）`],
     ['算数等级', `${s.mathLevel} 级 · ${lvName}`],
+    ['凑十游戏', `本周消掉 ${s.make10Week} 组 · 已通关 ${s.make10Passed}/6 关`],
     ['学习图鉴', `词卡 ${s.totalWords}/${WORD_LIST.length} · 徽章 ${s.badgeCount}/${BADGE_DEFS.length} · 装备 ${s.gearCount}/${GEAR_ORDER.length} · 布置 ${s.decorCount}/${SHOP_DECOR.length}`],
   ];
 }
@@ -304,6 +309,7 @@ export class KnowledgeShop {
     box.append(row('新学的单词', s.words.length ? s.words.map(wordLabel).join(' / ') : '这周还没学新词，去大冒险听一听吧'));
     box.append(row('算数练习', `本周答对 ${s.mathRight} 题 · 累计 ${s.totalMath} 题 · 最佳连对 ${s.bestCombo} 题`));
     box.append(row('当前算数等级', `${s.mathLevel} 级：${lvName}（家长可在备份面板里调整）`));
+    box.append(row('凑十游戏', `本周消掉 ${s.make10Week} 组 · 已通关 ${s.make10Passed}/6 关`));
     box.append(row('学习图鉴', `词卡 ${s.totalWords}/${WORD_LIST.length} · 徽章 ${s.badgeCount}/${BADGE_DEFS.length} · 装备 ${s.gearCount}/${GEAR_ORDER.length} · 布置 ${s.decorCount}/${SHOP_DECOR.length}`));
     box.append(row('本周新徽章', s.badges.length ? s.badges.map((id) => BADGE_DEFS.find((b) => b.id === id)?.name || id).join(' / ') : '继续加油，下一枚徽章快到啦'));
     box.append(this.el('p', 'shopHint', '点「词卡架」里的喇叭可以反复听单词；家长可在右上角备份按钮里导出完整存档。'));

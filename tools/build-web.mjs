@@ -12,12 +12,12 @@ const to = (p) => path.join(web, p);
 fs.rmSync(web, { recursive: true, force: true });
 for (const d of ['src', 'dist', 'audio', 'art']) fs.mkdirSync(to(d), { recursive: true });
 const voices = fs.readdirSync(from('audio')).filter((f) => f.endsWith('.mp3')).sort();
-const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art/town-preview.jpg'];
+const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art/task-make10.jpg', 'art/town-preview.jpg'];
 const files = ['src/style.css', 'dist/app.js', ...art, ...voices.map((f) => `audio/${f}`)];
 for (const f of files) fs.copyFileSync(from(f), to(f));
 
 // 出任务三张封面直接内嵌进 app.js，部署到子路径或静态缓存不全时也不会变成空白卡
-const covers = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg'];
+const covers = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art/task-make10.jpg'];
 let appJs = fs.readFileSync(to('dist/app.js'), 'utf8');
 for (const f of covers) {
   if (!appJs.includes(f)) throw new Error(`dist/app.js 里找不到 ${f}`);

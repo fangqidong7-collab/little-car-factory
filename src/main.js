@@ -13,6 +13,7 @@ import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
 import { FruitRush, askTask } from './fruit.js';
+import { Make10 } from './make10.js';
 import * as Orders from './orders.js';
 const { openSheet: openOrders, active: activeOrder } = Orders;
 import { Site } from './site.js';
@@ -63,6 +64,7 @@ let buildGame = null;
 let race = null;
 let adventure = null;
 let fruit = null;
+let make10 = null;
 let site = null;
 let repair = null;
 let rescue = null;
@@ -393,7 +395,7 @@ function leaveFactory() {
   controls.enabled = false;
 }
 const place = (cls) => {
-  ['factorying', 'building', 'racing', 'adventuring', 'fruiting'].forEach((c) => document.body.classList.toggle(c, c === cls));
+  ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing'].forEach((c) => document.body.classList.toggle(c, c === cls));
   $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
 };
 
@@ -423,6 +425,7 @@ function renderParentWeek() {
 }
 
 function goTown(quiet = false) {
+  if (make10?.active) make10.close();
   leaveFactory();
   site ||= new Site({
     renderer, canvas, rigOf, photos,
@@ -437,6 +440,7 @@ function goTown(quiet = false) {
         onFruit: () => { site.close(); openFruit(); },
         onRace: () => { site.close(); openRace(); },
         onOrders: () => { site.close(); openOrders(); },
+        onMake10: () => { site.close(); openMake10(); },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
@@ -478,6 +482,14 @@ function openAdventure(car = state.i) {
   $('#advQuit').textContent = '回小镇';
   place('adventuring');
   adventure.open(car);
+}
+
+// 凑十乐：从小镇出发的拍牌小游戏，全屏 DOM 图层，回小镇时保存当前这盘
+function openMake10() {
+  leaveFactory();
+  make10 ||= new Make10({ onExit: () => goTown() });
+  place('make10ing');
+  make10.open();
 }
 
 // 水果大收集：从小镇去，回小镇
@@ -673,6 +685,7 @@ function frame() {
   if (adventure?.active) { adventure.frame(dt); return; }
   if (fruit?.active) { fruit.frame(dt); return; }
   if (site?.active) { site.frame(dt); return; }
+  if (make10?.active) return; // 凑十乐是全屏 DOM 小游戏，小镇先停着省电
 
   for (const n of cur.nodes) {
     const u = n.userData;
@@ -944,6 +957,7 @@ window.__appResume = resumeSound;
 if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
+    get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, exportBackupCode, importBackupCode } };
 }

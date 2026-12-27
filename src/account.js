@@ -178,6 +178,8 @@ export const BADGE_DEFS = [
   { id: 'gear5', icon: '装', color: '#6fbf73', name: '装备收藏家', desc: '收集 5 件天气装备', check: (a) => (a.gears || []).length >= 5 },
   { id: 'gear11', icon: '全', color: '#3f9f8f', name: '全能装备师', desc: '集齐 11 件天气装备', check: (a) => (a.gears || []).length >= 11 },
   { id: 'amb1', icon: '救', color: '#e35b5b', name: '急救小帮手', desc: '在救援中心救过 1 次伤员', check: (a) => (a.ambDone || 0) >= 1 },
+  { id: 'm10ten', icon: '十', color: '#f2a33c', name: '凑十小玩家', desc: '在凑十乐里消掉 10 组牌', check: (a) => (a.make10?.pairsTotal || 0) >= 10 },
+  { id: 'm10all', icon: '满', color: '#e96b5b', name: '凑十大满贯', desc: '通关凑十乐全部 6 关', check: (a) => (a.make10?.passed || []).length >= 6 },
 ];
 
 export const learnedWordCount = (a = account) => Object.values(a.wordMastery || {}).filter((n) => Number(n) > 0).length;
@@ -258,6 +260,7 @@ function defaults() {
     wordWrong: {}, // 每个单词答错过几次，用于掌握度出题
     wordStreak: {}, // 每个单词当前连对几次，连对 2 次才算掌握
     orders: { active: null, done: { fruit: 0, bakery: 0 }, lastCall: '', lastKey: '' }, // 镇长供货委托
+    make10: { unlocked: 1, passed: [], board: null, pairsTotal: 0, daily: {} }, // 凑十乐：解锁到第几关/已通关/进行中的盘/累计消除组数/每天消除数
   };
 }
 
@@ -294,6 +297,28 @@ function readOrders(raw) {
     lastCall: ['rescue', 'fruit', 'bakery', 'depot'].includes(raw.lastCall) ? raw.lastCall : '',
     lastKey: typeof raw.lastKey === 'string' ? raw.lastKey : '',
   };
+}
+
+// 凑十乐：只留下格式正确的进度，坏数据不让孩子卡死
+const M10_LVS = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'free'];
+function readMake10(raw) {
+  const def = { unlocked: 1, passed: [], board: null, pairsTotal: 0, daily: {} };
+  if (!raw || typeof raw !== 'object') return def;
+  const passed = Array.isArray(raw.passed) ? [...new Set(raw.passed.filter((x) => typeof x === 'string' && /^l[1-6]$/.test(x)))] : [];
+  let unlocked = clampInt(raw.unlocked, 1, 6);
+  for (const id of passed) unlocked = Math.max(unlocked, Math.min(6, Number(id.slice(1)) + 1));
+  let board = null;
+  const b = raw.board;
+  if (b && typeof b === 'object' && M10_LVS.includes(b.lv) && Array.isArray(b.cells) && b.cells.length >= 6 && b.cells.length <= 25
+    && b.cells.every((v) => Number.isInteger(v) && v >= 0 && v <= 9)
+    && Number.isInteger(b.cols) && Number.isInteger(b.rows) && b.cols >= 3 && b.cols <= 5 && b.rows >= 3 && b.rows <= 5 && b.cols * b.rows === b.cells.length) {
+    board = { lv: b.lv, cols: b.cols, rows: b.rows, cells: [...b.cells] };
+  }
+  const daily = {};
+  if (raw.daily && typeof raw.daily === 'object') {
+    for (const k of Object.keys(raw.daily).filter((x) => /^\d{1,6}$/.test(x)).sort().slice(-14)) daily[k] = clampInt(raw.daily[k], 0, 9999);
+  }
+  return { unlocked, passed, board, pairsTotal: clampInt(raw.pairsTotal, 0, 999999), daily };
 }
 
 function emptySkill() { return { right: 0, wrong: 0, streak: 0, mastered: false }; }
@@ -378,6 +403,7 @@ function load() {
       wordWrong: d.wordWrong && typeof d.wordWrong === 'object' ? d.wordWrong : {},
       wordStreak: d.wordStreak && typeof d.wordStreak === 'object' ? d.wordStreak : {},
       orders: readOrders(d.orders),
+      make10: readMake10(d.make10),
     };
   } catch {
     return def;

@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PARTS, INTRO } from './data.js';
 import { VEHICLES } from './vehicles.js';
-import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, setMathStartLevel } from './account.js';
-import { brokenParts, canDrive, dropMissing, recordTrip } from './fleet.js';
+import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, setMathStartLevel, buyShopDecor, townRoadPrice, NEW_LOT_STARS, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, ROAD_COST, CAR_PRICES, SHOP_DECOR } from './account.js';
+import { brokenParts, canDrive, dropMissing, recordTrip, fixPart, fixPrice, SMALL_FIX_PRICE, CORE_FIX_PRICE } from './fleet.js';
 import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
 import { say, hush, talk, sfx, pauseSound, resumeSound } from './audio.js';
@@ -956,9 +956,10 @@ window.__appResume = resumeSound;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
+  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
     get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },
-    save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, exportBackupCode, importBackupCode } };
+    save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, buyShopDecor, fixPart, exportBackupCode, importBackupCode },
+    prices: { NEW_LOT_STARS, ROAD_COST, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, SMALL_FIX_PRICE, CORE_FIX_PRICE, CAR_PRICES, SHOP_DECOR, carPrice, fixPrice, townRoadPrice } };
 }

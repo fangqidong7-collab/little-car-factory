@@ -2,22 +2,22 @@
 const SAVE_KEY = 'qiaqia_adventure_v1';
 export const GRID_V = 2;
 
-// 原有 11 台车默认免费可用；新增 9 台车用星星逐步兑换（按每局 25~35 星，约 3 轮换 1 台）
+// 原有 11 台车默认免费可用；新增 9 台车用星星逐步兑换
 export const BASE_CARS = [
   'dump', 'lowboy', 'spmt', 'excavator', 'crane', 'mixer',
   'loader', 'dozer', 'fire', 'amphibus', 'car',
 ];
 
 export const CAR_PRICES = {
-  police: 80,
-  ambulance: 90,
-  schoolbus: 100,
-  icecream: 110,
-  garbage: 120,
-  sprinkler: 130,
-  roller: 140,
-  tow: 150,
-  doublebus: 160,
+  police: 120,
+  ambulance: 130,
+  schoolbus: 140,
+  icecream: 150,
+  garbage: 160,
+  sprinkler: 170,
+  roller: 180,
+  tow: 190,
+  doublebus: 200,
 };
 
 // 会坏的零件：小件坏了还能跑，大件坏了只能趴窝
@@ -45,8 +45,7 @@ function readCare(d) {
 
 /* ---------- 小镇网格：一格 10 米见方，路和地都放在格子里 ---------- */
 export const CELL = 10; // 一格 10×10 米
-export const ROAD_PER_STAR = 5; // 1 颗星 = 5 米路
-export const ROAD_COST = CELL / ROAD_PER_STAR; // 修一格路花 2 颗星
+export const ROAD_COST = 50; // 修一格 10 米的路要 50 颗星
 export const cellKey = (gx, gz) => `${gx},${gz}`;
 const parseKey = (k) => { const m = /^(-?\d+),(-?\d+)$/.exec(k); return m ? [Number(m[1]), Number(m[2])] : null; };
 export const inGrid = (gx, gz) => Number.isInteger(gx) && Number.isInteger(gz) && Math.abs(gx) <= 70 && Math.abs(gz) <= 40;
@@ -122,9 +121,11 @@ export const HOUSE_TYPES = [...HOME_TYPES, ...CIVIC_TYPES];
 export const ROOF_COLORS = ['red', 'blue', 'yellow'];
 export const WALL_COLORS = ['cream', 'mint', 'pink', 'sky', 'peach'];
 export const DECOR_IDS = ['flowers', 'fence', 'lamp', 'tree', 'sign'];
-export const NEW_HOUSE_STARS = 50; // 攒够 50 颗星，永久解锁 8 栋小镇设施
+export const NEW_HOUSE_STARS = 50; // 历史最高攒够 50 颗星，永久解锁 8 栋小镇设施
 export const NEW_LOT_STARS = 100; // 开一块新地块要 100 颗星
-export const DRESS_STAR = 1; // 改一次屋顶/外墙颜色或加一件装饰，花 1 颗星
+export const HOUSE_BUILD_STARS = 50; // 盖一栋房子要 50 颗星（工程车接力与直接盖好同价）
+export const PAINT_STARS = 8; // 换一次屋顶或外墙颜色，花 8 颗星
+export const DECOR_STARS = 12; // 给房子加一件装饰，花 12 颗星；拆装饰和转向免费
 function readHouses(list, legacy) {
   const out = [];
   const used = new Set();
@@ -158,12 +159,12 @@ function readHouses(list, legacy) {
 
 // 知识小铺：用星星布置，布置好后小镇里的小铺会真的变样
 export const SHOP_DECOR = [
-  { id: 'shelf', icon: '书', color: '#e98a6b', name: '绘本架', price: 6, desc: '把学会的词卡摆得整整齐齐' },
-  { id: 'plant', icon: '绿', color: '#6fbf73', name: '小盆栽', price: 4, desc: '给小铺添一点绿色' },
-  { id: 'board', icon: '板', color: '#4f7f70', name: '小黑板', price: 8, desc: '写下今天学会的单词' },
-  { id: 'toy', icon: '熊', color: '#c78d5e', name: '小熊玩偶', price: 10, desc: '陪孩子一起认词' },
-  { id: 'lamp', icon: '灯', color: '#f2b53c', name: '彩色吊灯', price: 12, desc: '小铺亮堂堂' },
-  { id: 'flag', icon: '旗', color: '#7aa7e9', name: '开门彩旗', price: 15, desc: '欢迎来知识小铺' },
+  { id: 'shelf', icon: '书', color: '#e98a6b', name: '绘本架', price: 10, desc: '把学会的词卡摆得整整齐齐' },
+  { id: 'plant', icon: '绿', color: '#6fbf73', name: '小盆栽', price: 8, desc: '给小铺添一点绿色' },
+  { id: 'board', icon: '板', color: '#4f7f70', name: '小黑板', price: 14, desc: '写下今天学会的单词' },
+  { id: 'toy', icon: '熊', color: '#c78d5e', name: '小熊玩偶', price: 18, desc: '陪孩子一起认词' },
+  { id: 'lamp', icon: '灯', color: '#f2b53c', name: '彩色吊灯', price: 24, desc: '小铺亮堂堂' },
+  { id: 'flag', icon: '旗', color: '#7aa7e9', name: '开门彩旗', price: 30, desc: '欢迎来知识小铺' },
 ];
 
 // 数学与英语技能徽章：条件达成自动解锁，家长和小铺都能回看
@@ -481,12 +482,13 @@ export function addLot(gx, gz) {
   persistAccount();
   return true;
 }
-// 修好一格马路
+// 修好一格马路：花 50 颗星，星星不够就不修
 export function addRoad(gx, gz) {
   if (!inGrid(gx, gz) || isFactoryCell(gx, gz) || isOrderShopCell(gx, gz)) return false;
   const c = gridCode(gx, gz);
   if (c === 'r') return true;
   if (c) return false;
+  if (!spendStars(ROAD_COST)) return false;
   account.townGrid[cellKey(gx, gz)] = 'r';
   persistAccount();
   return true;
@@ -499,31 +501,34 @@ export function flattenLot(gx, gz) {
 export const isHouseUnlocked = (t) => !CIVIC_TYPES.includes(t) || (account.starPeak || account.totalStars || 0) >= NEW_HOUSE_STARS;
 
 export function addHouse(t, c, gx, gz) {
-  if (!HOUSE_TYPES.includes(t) || !isHouseUnlocked(t) || !ROOF_COLORS.includes(c) || !isLot(gx, gz) || houseAt(gx, gz)) return;
+  if (!HOUSE_TYPES.includes(t) || !isHouseUnlocked(t) || !ROOF_COLORS.includes(c) || !isLot(gx, gz) || houseAt(gx, gz)) return false;
+  if (!spendStars(HOUSE_BUILD_STARS)) return false;
   account.builtHouses.push({ t, c, gx, gz });
   persistAccount();
+  return true;
 }
 
-// 装扮已盖好的房子：改屋顶/外墙颜色、加一件装饰，花 1 颗星；拆掉装饰不花钱
+// 装扮已盖好的房子：换屋顶/外墙颜色花 8 颗星、加一件装饰花 12 颗星；拆装饰和转向免费
 export function paintHouse(gx, gz, patch) {
   const h = houseAt(gx, gz);
   if (!h || !patch) return false;
   let cost = 0;
+  let nextDecor;
   if (patch.c !== undefined) {
     if (!ROOF_COLORS.includes(patch.c) || patch.c === h.c) return false;
-    cost = DRESS_STAR;
+    cost = PAINT_STARS;
   } else if (patch.w !== undefined) {
     const w = patch.w || undefined;
     if (w && !WALL_COLORS.includes(w)) return false;
     if (w === h.w) return false;
-    cost = DRESS_STAR;
+    cost = PAINT_STARS;
   } else if (patch.decor !== undefined) {
     if (!DECOR_IDS.includes(patch.decor)) return false;
     const list = h.d ? [...h.d] : [];
     const i = list.indexOf(patch.decor);
     if (i >= 0) list.splice(i, 1);
-    else { list.push(patch.decor); cost = DRESS_STAR; }
-    h.d = list.length ? list : undefined;
+    else { list.push(patch.decor); cost = DECOR_STARS; }
+    nextDecor = list.length ? list : undefined;
   } else if (patch.r !== undefined) {
     if (!Number.isInteger(patch.r)) return false;
     const r = ((patch.r % 4) + 4) % 4;
@@ -533,6 +538,7 @@ export function paintHouse(gx, gz, patch) {
   if (cost && !spendStars(cost)) return false;
   if (patch.c !== undefined) h.c = patch.c;
   if (patch.w !== undefined) h.w = patch.w || undefined;
+  if (patch.decor !== undefined) h.d = nextDecor;
   persistAccount();
   return true;
 }

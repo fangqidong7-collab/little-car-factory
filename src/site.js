@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
 import { setStorybookStyle, canvasTex } from './kit.js';
-import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, NEW_LOT_STARS, DRESS_STAR, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround, isOrderShopCell } from './account.js';
+import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, houseFacing, NEW_HOUSE_STARS, NEW_LOT_STARS, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, isCarUnlocked, carPrice, unlockCar, isBumpy, moveHouse, flattenLot, houseAt, gridCode, isRoad, isLot, addLot, addRoad, townRoadPrice, cellKey, CELL, inGrid, isFactoryGround, isOrderShopCell } from './account.js';
 import { canDrive, brokenParts } from './fleet.js';
 import { say, hush, sfx, bgm, talk, isMuted } from './audio.js';
 import { storyCard, faceCamera } from './road.js';
@@ -15,9 +15,7 @@ import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openL
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
-const TASK_STARS = 2; // 每完成一个任务马上得到
-const HOUSE_STARS = 6; // 房子盖好再送
-const HOUSE_SKIP_STARS = 5; // 不想等工程车，花 5 颗星直接盖好
+const TASK_STARS = 1; // 每完成一个工程任务拿 1 颗星，盖房和修路的小额回哺
 const HINT_AFTER = 5; // 几秒没动就用小手演示一次
 const MAX_CRUISE = 5; // 小镇里同时逛街的车最多几辆
 const CAR_GAP = 14; // 上路时和已有车至少隔这么远
@@ -228,7 +226,7 @@ export class Site {
     // 开新地块确认：花 100 颗星才开地，点 × 或外面都不扣星
     $('#siteLotNo').onclick = () => this.closeLotBox();
     $('#siteLotOk').onclick = () => this.confirmLot();
-    // 修路确认：工程车接力 / 直接修好，星星一样按 1 颗星 = 5 米扣
+    // 修路确认：工程车接力 / 直接修好，星星一样按 addRoad 的 50 颗/格扣
     $('#siteRoadNo').onclick = () => { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); this.touch(); };
     $('#siteRoadWork').onclick = () => this.confirmRoad(false);
     $('#siteRoadSkip').onclick = () => this.confirmRoad(true);
@@ -513,7 +511,7 @@ export class Site {
     this.setMode(mode);
     this.touch();
     if (mode === 'lot') this.say('site_add_pick', `亮起来的地方，点一格，花 ${NEW_LOT_STARS} 颗星就能变成新地块！`, null);
-    else this.say('site_road_pick', '亮起来的地方，点一格，就能修马路！1 颗星修 5 米路，一格路要 2 颗星！', null);
+    else this.say('site_road_pick', `亮起来的地方，点一格，就能修马路！修一格路要 ${townRoadPrice(1)} 颗星！`, null);
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
   canAddLot(gx, gz) {
@@ -573,7 +571,7 @@ export class Site {
       c.font = `900 ${lot ? 19 : 21}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(lot ? `⭐${NEW_LOT_STARS}` : '⭐2', 65, 106);
+      c.fillText(lot ? `⭐${NEW_LOT_STARS}` : `⭐${townRoadPrice(1)}`, 65, 106);
     });
     this.hintMats[mode] = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 });
     return this.hintMats[mode];
@@ -1064,7 +1062,7 @@ export class Site {
       return;
     }
     this.roadPick = { gx, gz };
-    $('#siteRoadInfo').textContent = `1 颗星 = 5 米路，一格 10 米要 ${price} 颗星。现在有 ⭐ ${account.totalStars} 颗。工程车来修或者直接修好，花一样的星星。`;
+    $('#siteRoadInfo').textContent = `修一格 10 米的路要 ${price} 颗星。现在有 ⭐ ${account.totalStars} 颗。工程车来修或者直接修好，花一样的星星。`;
     $('#siteRoadBox').hidden = false;
     this.touch();
     this.say('site_road_box', `修这一格路要 ${price} 颗星。想让工程车来修，还是直接修好呀？`, null);
@@ -1075,11 +1073,11 @@ export class Site {
     $('#siteRoadBox').hidden = true;
     this.roadPick = null;
     const price = townRoadPrice(1);
-    if (!spendStars(price)) { sfx.nope(); this.say('site_road_no_star', `星星不够啦！修一格路要 ${price} 颗星，先去赚点星星吧！`, null); return; }
-    this.showStars();
+    if (account.totalStars < price) { sfx.nope(); this.say('site_road_no_star', `星星不够啦！修一格路要 ${price} 颗星，先去赚点星星吧！`, null); return; }
     this.setMode(null);
     if (skip) {
-      addRoad(pick.gx, pick.gz);
+      if (!addRoad(pick.gx, pick.gz)) { sfx.nope(); this.say('site_road_no_star', `星星不够啦！修一格路要 ${price} 颗星，先去赚点星星吧！`, null); return; }
+      this.showStars();
       this.bumpRoad(pick.gx, pick.gz);
       sfx.ding();
       sfx.whoosh();
@@ -1125,14 +1123,14 @@ export class Site {
     this.chooseShape(lot);
   }
 
-  // 选好房子后先问：工程车来盖（免费），还是花星星直接盖好
+  // 选好房子后先问：工程车来盖（50 星，做任务能拿回几颗），还是花同样的星星直接盖好
   askHouse(kind) {
     this.pendingHouse = kind;
-    $('#siteHouseInfo').textContent = `盖「${HOUSES[kind].name}」：工程车来盖免费，还能拿星星；花 ${HOUSE_SKIP_STARS} 颗星，直接盖好。现在有 ⭐ ${account.totalStars} 颗。`;
-    $('#siteHouseSkip').textContent = `✨ 花 ${HOUSE_SKIP_STARS} 颗星直接盖好`;
+    $('#siteHouseInfo').textContent = `盖「${HOUSES[kind].name}」要 ${HOUSE_BUILD_STARS} 颗星：工程车来盖，做任务还能拿回几颗星；直接盖好也是 ${HOUSE_BUILD_STARS} 颗星。现在有 ⭐ ${account.totalStars} 颗。`;
+    $('#siteHouseSkip').textContent = `✨ 花 ${HOUSE_BUILD_STARS} 颗星直接盖好`;
     $('#siteHouseBox').hidden = false;
     this.touch();
-    this.say('site_house_box', `盖「${HOUSES[kind].name}」：让工程车来盖，还是花 ${HOUSE_SKIP_STARS} 颗星直接盖好呀？`, null);
+    this.say('site_house_box', `盖「${HOUSES[kind].name}」要 ${HOUSE_BUILD_STARS} 颗星。想让工程车来盖，还是直接盖好呀？`, null);
   }
   closeHouseBox() {
     $('#siteHouseBox').hidden = true;
@@ -1144,16 +1142,14 @@ export class Site {
   confirmHouse(skip) {
     const kind = this.pendingHouse;
     if (!kind) return;
-    if (skip && account.totalStars < HOUSE_SKIP_STARS) {
+    if (account.totalStars < HOUSE_BUILD_STARS) {
       sfx.nope();
-      $('#siteHouseInfo').textContent = `星星不够啦！直接盖好要 ${HOUSE_SKIP_STARS} 颗星（现在有 ${account.totalStars} 颗），让工程车来盖免费哦！`;
-      this.say('site_house_no_star', `星星不够啦！直接盖好要 ${HOUSE_SKIP_STARS} 颗星，先让工程车来盖吧！`, null);
+      $('#siteHouseInfo').textContent = `星星不够啦！盖一栋房子要 ${HOUSE_BUILD_STARS} 颗星（现在有 ${account.totalStars} 颗），先去赚点星星吧！`;
+      this.say('site_house_no_star', `星星不够啦！盖一栋房子要 ${HOUSE_BUILD_STARS} 颗星，先去赚点星星吧！`, null);
       return;
     }
     $('#siteHouseBox').hidden = true;
     if (skip) {
-      if (!spendStars(HOUSE_SKIP_STARS)) { sfx.nope(); return; }
-      this.showStars();
       sfx.ding();
       this.skipBuild(kind);
       return;
@@ -1203,7 +1199,8 @@ export class Site {
     const house = fullHouse(kind, this.color);
     this.deco = house;
     this.round.add(house);
-    addHouse(kind, this.color, this.lot.gx, this.lot.gz);
+    if (!addHouse(kind, this.color, this.lot.gx, this.lot.gz)) { sfx.nope(); return; }
+    this.showStars();
     this.bumpCell(this.lot.gx, this.lot.gz);
     this.family = residents(kind);
     this.family.forEach((m, i) => { m.position.set(6.4 + i * 2.2, 0, 4.7); this.round.add(m); });
@@ -1214,11 +1211,11 @@ export class Site {
     $('#siteDone').hidden = true;
     $('#siteText').textContent = `${HOUSES[kind].name}盖好啦！`;
     $('#siteDoneTitle').textContent = `${HOUSES[kind].name}盖好啦！`;
-    $('#siteDoneStars').textContent = `花 ${HOUSE_SKIP_STARS} 颗星星，直接盖好啦！`;
+    $('#siteDoneStars').textContent = `花 ${HOUSE_BUILD_STARS} 颗星星，直接盖好啦！`;
     $('#siteDoneTip').textContent = '房子会一直留在小镇里！';
     sfx.badge();
     this.confetti(60);
-    this.say('site_house_skip', `好的，花 ${HOUSE_SKIP_STARS} 颗星，${HOUSES[kind].name}直接盖好了！`, null);
+    this.say('site_house_skip', `好的，花 ${HOUSE_BUILD_STARS} 颗星，${HOUSES[kind].name}直接盖好了！`, null);
   }
 
   // 房子的小照片，只拍一次
@@ -1323,14 +1320,15 @@ export class Site {
     }));
   }
 
-  // 点已盖好的房子：1 星换屋顶/外墙颜色、加一件装饰
+  // 点已盖好的房子：8 星换屋顶/外墙颜色、12 星加一件装饰
+  dressPrice(patch) { return patch.decor !== undefined ? DECOR_STARS : PAINT_STARS; }
   openDress(cell, keepCell) {
     if (!keepCell) this.dressCell = { gx: cell.gx, gz: cell.gz };
     const h = this.dressCell && houseAt(this.dressCell.gx, this.dressCell.gz);
     if (!h) { $('#siteDress').hidden = true; this.dressCell = null; return; }
     const hex = (c) => '#' + c.toString(16).padStart(6, '0');
     $('#siteDressTitle').textContent = `${HOUSES[h.t].name} · 装扮`;
-    $('#siteDressTip').textContent = `换一次颜色或加一件装饰，花 ${DRESS_STAR} 颗星 ⭐（现在有 ${account.totalStars} 颗）`;
+    $('#siteDressTip').textContent = `换一次颜色 ${PAINT_STARS} 颗星、加一件装饰 ${DECOR_STARS} 颗星 ⭐（拆装饰和转向免费，现在有 ${account.totalStars} 颗）`;
     const opt = (label, color, on, fn) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -1355,7 +1353,7 @@ export class Site {
     if (!paintHouse(cell.gx, cell.gz, patch)) {
       if (patch.r === undefined) {
         sfx.nope();
-        $('#siteDressTip').textContent = `星星不够啦！换一次颜色或加一件装饰要 ${DRESS_STAR} 颗星 ⭐`;
+        $('#siteDressTip').textContent = `星星不够啦！这次装扮要 ${this.dressPrice(patch)} 颗星 ⭐`;
       }
       return;
     }
@@ -1625,16 +1623,21 @@ export class Site {
     this.deco.scale.setScalar(0.01);
     this.round.add(this.deco);
     this.lamps.forEach((l) => { l.visible = true; });
-    addHouse(this.kind, this.color, this.lot.gx, this.lot.gz);
+    if (!addHouse(this.kind, this.color, this.lot.gx, this.lot.gz)) {
+      sfx.nope();
+      this.say('site_house_no_star', `星星不够啦！盖一栋房子要 ${HOUSE_BUILD_STARS} 颗星，先去赚点星星吧！`, null);
+      this.openMap();
+      return;
+    }
+    this.showStars();
     this.bumpCell(this.lot.gx, this.lot.gz);
-    this.reward(HOUSE_STARS);
     this.family = residents(this.kind);
     this.family.forEach((m, i) => { m.position.set(17 + i * 2.4, 0, 4.7); this.round.add(m); });
     sfx.badge();
     this.confetti(60);
     $('#siteText').textContent = `${HOUSES[this.kind].name}盖好啦！`;
     $('#siteDoneTitle').textContent = `${HOUSES[this.kind].name}盖好啦！`;
-    $('#siteDoneStars').textContent = `这次一共得到 ${this.got} 颗星星`;
+    $('#siteDoneStars').textContent = `盖房子花了 ${HOUSE_BUILD_STARS} 颗星，做工程任务拿回 ${this.got} 颗`;
     $('#siteDoneTip').textContent = '房子会一直留在小镇里！';
     say(`site_done_${['school', 'bakery'].includes(this.kind) ? this.kind : 'home'}`);
   }

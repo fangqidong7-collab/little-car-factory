@@ -35,9 +35,15 @@ const bandaidProp = () => model((b) => {
   b.box(0.42, 0.1, 0.46, 0xffffff, 0, 0.13, 0, { r: 0.03, ink: 0.025 });
   b.box(0.16, 0.11, 0.1, 0xf6b0b0, 0, 0.14, 0, { r: 0.02, ink: 0 });
 });
+// 冰袋：做大、加粗描边，顶面和正面都有白色雪花，竖屏横屏都一眼看得出是冰块
 const icePackProp = () => model((b) => {
-  b.box(0.75, 0.26, 0.55, 0x9fd8f2, 0, 0.2, 0, { r: 0.12, ink: 0.04, shade: 0.04 });
-  b.box(0.5, 0.1, 0.36, 0xffffff, 0, 0.34, 0, { r: 0.06, ink: 0.025 });
+  b.box(1.15, 0.4, 0.85, 0x6ec6f0, 0, 0.26, 0, { r: 0.15, ink: 0.055, shade: 0.05 });
+  b.box(0.86, 0.1, 0.6, 0xe8f8ff, 0, 0.49, 0, { r: 0.08, ink: 0.03 });
+  b.box(0.52, 0.06, 0.11, 0xffffff, 0, 0.55, 0, { r: 0.02, ink: 0 });
+  b.box(0.11, 0.06, 0.52, 0xffffff, 0, 0.55, 0, { r: 0.02, ink: 0 });
+  [-1, 1].forEach((s) => b.box(0.36, 0.05, 0.07, 0xffffff, s * 0.16, 0.55, s * 0.16, { rot: [0, Math.PI / 4, 0], r: 0.02, ink: 0 }));
+  b.box(0.5, 0.1, 0.04, 0xffffff, 0, 0.26, 0.44, { r: 0.02, ink: 0 });
+  b.box(0.1, 0.24, 0.04, 0xffffff, 0, 0.26, 0.44, { r: 0.02, ink: 0 });
 });
 const waterBowl = () => model((b) => {
   b.cyl('y', 0.5, 0.34, 0x5aa6d6, 0, 0.17, 0, { r1: 0.32, ink: 0.04 });
@@ -371,7 +377,7 @@ class CareBase {
     if (c.x > 0.1 && !this.over) { this.over = true; this.r.finish(...this.fin); }
   }
   // 拖着一个小东西跟着手指走
-  dragTo(item, dt, px, py, speed = 12) {
+  dragTo(item, dt, py, speed = 12) {
     item.position.x = lerp(item.position.x, this.to.x, ease(dt, speed));
     item.position.z = lerp(item.position.z, this.to.z, ease(dt, speed));
     item.position.y = py;
@@ -501,7 +507,7 @@ class AmbIce extends CareBase {
     this.pet.position.set(-5.2, 0, 1.7);
     s.add(this.pet);
     this.ice = icePackProp();
-    this.ice.position.set(-8.6, 0.12, 3.4);
+    this.ice.position.set(-8.0, 0.14, 3.3);
     s.add(this.ice);
     this.roll = bandageRoll();
     this.roll.position.set(-8, 0.02, 3.6);
@@ -514,6 +520,8 @@ class AmbIce extends CareBase {
   start() {
     super.start();
     this.step = 'ice';
+    this.ice.visible = true;
+    this.ice.scale.setScalar(1);
     this.r.tell('resc_ice_put', '小鹿扭到脚啦！把冰块拖到脚上，冰一冰！');
     this.ringAt(this.ice.position.clone().add(V(0, 0.2, 0)), 1.2);
   }
@@ -534,8 +542,10 @@ class AmbIce extends CareBase {
     if (this.step === 'send') { this.send(dt); }
     if (this.step === 'chill') {
       this.t += dt;
-      this.ice.position.copy(this.ankle(0.25));
-      if (Math.random() < dt * 8) r.puff(this.ankle(0.5).x, 0.6, 0.7, 1, 0xd6f2ff, 0.4, 1.8);
+      // 敷在小鹿脚前外侧，避开白色肚皮，让孩子看清冰块真的贴到脚上了
+      this.ice.position.lerp(this.ankle(0.18).add(V(0.35, 0, 0.42)), ease(dt, 12));
+      this.ice.scale.setScalar(1.08);
+      if (Math.random() < dt * 8) r.puff(this.ankle(0.5).x, 0.6, 1.0, 1, 0x9fdcff, 0.4, 1.8);
       if (this.t > 1.5) {
         this.ice.visible = false;
         this.roll.visible = true;

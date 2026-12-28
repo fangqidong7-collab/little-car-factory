@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PARTS } from './data.js';
 import { account } from './account.js';
-import { brokenParts, fixPart, FIX_PRICE } from './fleet.js';
+import { brokenParts, fixPart, fixPrice } from './fleet.js';
 import { say, sfx } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -39,11 +39,13 @@ export class Repair {
   after(sec, fn) { this.wait = sec; this.then = fn; }
   text(t) {
     $('#fixText').textContent = t;
-    $('#fixStars').textContent = this.free ? '免费修！' : `⭐ ${account.totalStars}（每个 ${FIX_PRICE} 颗）`;
+    const next = this.todo[0];
+    $('#fixStars').textContent = this.free ? '免费修！'
+      : next ? `⭐ ${account.totalStars}（${PARTS[next].name} ${fixPrice(next)} 颗）` : `⭐ ${account.totalStars}`;
   }
 
   begin() {
-    if (!this.free && account.totalStars < FIX_PRICE) this.wash();
+    if (!this.free && this.todo.length && account.totalStars < fixPrice(this.todo[0])) this.wash();
     else this.take();
   }
 

@@ -1,7 +1,9 @@
 // 车况：出几次任务会坏、坏哪里、还能不能跑。规则都集中在这里
-import { account, persistAccount, SMALL_PARTS, CORE_PARTS } from './account.js';
+import { account, persistAccount, spendStars, SMALL_PARTS, CORE_PARTS } from './account.js';
 
-export const FIX_PRICE = 5; // 换一个配件要几颗星
+export const SMALL_FIX_PRICE = 12; // 换一个小件要几颗星
+export const CORE_FIX_PRICE = 30; // 换一个大件（趴窝）要几颗星
+export const fixPrice = (part) => CORE_PARTS.includes(part) ? CORE_FIX_PRICE : SMALL_FIX_PRICE;
 const SMALL_AT = [3, 5]; // 从上次全部修好算起，第几次出车坏一个小件
 const CORE_AT = 7; // 第几次出车坏大件，只能趴窝
 const any = (list) => list[Math.floor(Math.random() * list.length)];
@@ -31,8 +33,7 @@ export function fixPart(id, part, free = false) {
   const care = account.carCare[id];
   if (!care || !care.broken.includes(part)) return false;
   if (!free) {
-    if (account.totalStars < FIX_PRICE) return false;
-    account.totalStars -= FIX_PRICE;
+    if (!spendStars(fixPrice(part))) return false;
   }
   care.broken = care.broken.filter((p) => p !== part);
   if (!care.broken.length) care.trips = 0;

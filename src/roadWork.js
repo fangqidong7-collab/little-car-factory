@@ -1,9 +1,9 @@
 // 修路工程：压路机压路基 → 自卸车倒石子 → 推土机推平 → 搅拌车浇水泥，四辆工程车接力。
-// 星星在选「工程车来修」或「直接修好」时都已经按 1 颗星 = 5 米扣好了，这里只管把路修出来。
+// 星星在 addRoad 落位时统一按 50 颗/格扣，中途退出不扣星。
 // 这个类只通过 host（Site）的方法跟场景打交道，不直接碰 site.js 内部的东西。
 import * as THREE from 'three';
 import { VEHICLES } from './vehicles.js';
-import { CELL, isCarUnlocked, addRoad } from './account.js';
+import { CELL, isCarUnlocked, addRoad, townRoadPrice } from './account.js';
 import { sfx, say } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -232,7 +232,11 @@ export class RoadWork {
 
   finish() {
     const h = this.host;
-    addRoad(this.gx, this.gz);
+    if (!addRoad(this.gx, this.gz)) {
+      sfx.nope();
+      h.say('site_road_no_star', `星星不够啦！修一格路要 ${townRoadPrice(1)} 颗星，先去赚点星星吧！`, null);
+      return this.abort();
+    }
     h.bumpRoad(this.gx, this.gz);
     if (this.root) { h.drop(this.root); this.root = null; }
     h.phase = 'map';

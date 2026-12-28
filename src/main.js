@@ -12,6 +12,7 @@ import { bindMute, applyMute } from './mute.js';
 import { BuildGame } from './games.js';
 import { Race } from './race.js';
 import { Adventure } from './adventure.js';
+import { LEVELS } from './levels.js';
 import { FruitRush, askTask } from './fruit.js';
 import { Make10 } from './make10.js';
 import * as Orders from './orders.js';
@@ -955,7 +956,7 @@ window.__appResume = resumeSound;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown, rigOf, photos, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
+  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
     get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },

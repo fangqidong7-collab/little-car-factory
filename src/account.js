@@ -249,7 +249,7 @@ function defaults() {
     lastCity: -1, // 天气大冒险上次去的场景（LEVELS 索引）
     lastWeatherEvent: '', // 上次遇到的突发事故，同城连续两局不重复
     lastWeather: '', // 上次抽到的主天气，下一局尽量换一个
-    advV: 2, // 大冒险场景结构版本：2 = 广州拆成 3 个场景
+    advV: 3, // 大冒险场景结构版本：3 = 8 个地点各 3 个场景（共 24 个）
     ambDone: 0, // 在救援中心完成过几次救护车救援（与大冒险急救送医互相认得）
     shopDecor: [], // 知识小铺里已经用星星买好的布置
     learnLog: [], // 学习轨迹 [天数, 类型, 标识]，给知识小铺与家长周报回看
@@ -346,13 +346,20 @@ function load() {
     const d = JSON.parse(raw);
     if (!d || typeof d !== 'object') return def;
     const legacy = d.gridV !== GRID_V || !d.townGrid || typeof d.townGrid !== 'object';
-    // 大冒险旧档（8 城单场景）→ 广州拆成 3 个场景后的新顺序，旧城市索引/解锁进度映射过来不丢
-    const legacyAdv = d.advV !== 2;
+    // 大冒险旧档：v1（8 城各 1 景）、v2（广州 3 景 + 其余 7 城各 1 景）→ v3（8 城各 3 景，24 个场景）
+    const advV = Number.isInteger(d.advV) ? d.advV : 0;
+    const legacyAdv = advV < 3;
     const rawUnlocked = Number.isInteger(d.unlocked) && d.unlocked >= 1 ? d.unlocked : 1;
-    const advUnlocked = legacyAdv ? Math.min(24, rawUnlocked <= 1 ? 3 : rawUnlocked + 2) : Math.min(24, rawUnlocked);
-    const oldCityMap = [0, 3, 4, 5, 6, 7, 8, 9];
+    const advUnlocked = legacyAdv ? Math.min(24, rawUnlocked <= 1 ? 3 : Math.min(24, rawUnlocked + 2)) : Math.min(24, rawUnlocked);
     const rawCity = Number.isInteger(d.lastCity) && d.lastCity >= 0 ? d.lastCity : -1;
-    const lastCity = legacyAdv && rawCity >= 0 && rawCity < oldCityMap.length ? oldCityMap[rawCity] : rawCity;
+    // v1 城市索引（广州/南岭/长江边/华北/黄淮/山海关/东北/大兴安岭）→ 新 24 场景里各城首景索引
+    const v1Map = [0, 3, 6, 9, 12, 15, 18, 21];
+    // v2 场景索引（广州 3 + 其余 7 城各 1，共 10 个）→ 新 24 场景里对应首景索引
+    const v2Map = [0, 1, 2, 3, 6, 9, 12, 15, 18, 21];
+    const map = advV === 0 ? v1Map : legacyAdv ? v2Map : null;
+    let lastCity = rawCity;
+    if (legacyAdv) lastCity = rawCity >= 0 && rawCity < map.length ? map[rawCity] : -1;
+    // 旧档星级按场景 id 存，不变；只是同一个 id 现在归属到对应城市
     const grid = legacy ? legacyGrid(d) : cleanGrid(d.townGrid);
     // 盖好的房子脚下一定要有一块地；旧档按 p 换到新格子
     const houses = readHouses(d.builtHouses, legacy).filter((h) => {
@@ -388,7 +395,7 @@ function load() {
       lastCity,
       lastWeatherEvent: typeof d.lastWeatherEvent === 'string' ? d.lastWeatherEvent : '',
       lastWeather: typeof d.lastWeather === 'string' ? d.lastWeather : '',
-      advV: 2,
+      advV: 3,
       ambDone: Number.isInteger(d.ambDone) && d.ambDone >= 0 ? d.ambDone : 0,
       shopDecor: Array.isArray(d.shopDecor) ? [...new Set(d.shopDecor.filter((x) => SHOP_DECOR.some((s) => s.id === x)))] : [],
       learnLog: Array.isArray(d.learnLog) ? d.learnLog.filter((x) => Array.isArray(x) && x.length === 3 && Number.isFinite(x[0]) && typeof x[1] === 'string' && typeof x[2] === 'string').slice(-LOG_LIMIT) : [],

@@ -366,7 +366,7 @@ export function buildRoadScene({
   if (storybook) {
     // 8 关因地制宜：每一站的路边树、房子和小景都贴合当地风貌
     const REGION_PROPS = {
-      gz: { tree: ['palm', 8.2], pine: ['tree', 7.2], decor: ['postbox', 3.4], houses: [['arcade', 8.4], ['bakery', 6.4], ['house', 7.2]] },
+      gz: { tree: ['banyan', 8.4], pine: ['palm', 7.6], decor: ['busStop', 3.4], houses: [['cbdTower', 9.4], ['modernShop', 6.6], ['apartment', 8.0]], lamp: ['lampCity', 6.2], far: ['cbdTower', 12.0] },
       nanling: { tree: ['bamboo', 8.0], pine: ['pine', 7.8], decor: ['postbox', 3.2], houses: [['tulou', 7.8], ['house', 6.8], ['tulou', 7.2]] },
       yangtze: { tree: ['willow', 7.6], pine: ['tree', 7.0], decor: ['postbox', 3.3], houses: [['jiangnan', 7.4], ['bakery', 6.2], ['jiangnan', 7.0]] },
       huabei: { tree: ['poplar', 9.2], pine: ['tree', 6.8], decor: ['sunflower', 3.2], houses: [['courtyard', 7.2], ['house', 6.6], ['courtyard', 6.8]] },
@@ -374,17 +374,35 @@ export function buildRoadScene({
       shanhaiguan: { tree: ['snowPine', 7.6], pine: ['birch', 8.0], decor: ['snowman', 3.4], houses: [['snowHouse', 6.8], ['courtyard', 6.8], ['snowHouse', 6.4]] },
       dongbei: { tree: ['snowPine', 7.8], pine: ['snowPine', 8.4], decor: ['snowman', 3.6], houses: [['snowHouse', 7.2], ['snowHouse', 6.5], ['snowHouse', 7.0]] },
       forest: { tree: ['birch', 8.6], pine: ['snowPine', 8.4], decor: ['snowman', 3.2], houses: [['station', 6.8], ['snowHouse', 6.4], ['station', 7.0]] },
-      // 广州三景各自一套路边风物：广州塔（棕榈+骑楼/面包店）、西关老街（榕树+茶楼/骑楼/老屋）、白云山（松树+山景/山屋）
-      gz_arcade: { tree: ['tree', 7.4], pine: ['palm', 7.0], decor: ['postbox', 3.2], houses: [['teahouse', 7.0], ['arcade', 8.6], ['house', 6.8]] },
-      gz_baiyun: { tree: ['pine', 8.2], pine: ['tree', 7.0], decor: ['sunflower', 3.0], houses: [['baiyun', 7.4], ['house', 6.4], ['house', 6.9]] },
+      // 广州三景各自一套全新的路边风物（房屋 / 路灯 / 树木 / 小装饰 / 远景都按场景换）
+      // 广州塔：现代 CBD——玻璃高楼、公寓、街边小店；大榕树+棕榈；带花篮的现代路灯；公交站牌
+      // 西关：西关大屋、茶楼、骑楼；大榕树+竹子；宫灯街灯；大茶壶；远处花塔
+      // 白云山：索道站房、山间木屋、山顶凉亭；迎客松；石灯笼；登山路标
+      gz_arcade: { tree: ['banyan', 8.8], pine: ['bamboo', 7.4], decor: ['teapot', 2.8], houses: [['teahouse', 7.2], ['xiguan', 7.4], ['arcade', 8.6]], lamp: ['lampLantern', 5.8], far: ['pagoda', 9.0] },
+      gz_baiyun: { tree: ['cloudPine', 8.8], pine: ['pine', 7.8], decor: ['signpost', 3.4], houses: [['cableStation', 8.4], ['mountainHut', 7.2], ['hillPavilion', 7.4]], lamp: ['lampStone', 5.8], far: ['cloudPine', 11.5] },
+      // 其余 7 城各自补到 3 个场景，每个场景一套房屋 / 路灯 / 树 / 小装饰 / 远景
+      nanling_terrace: { tree: ['bamboo', 8.2], pine: ['cloudPine', 7.4], decor: ['teabasket', 3.0], houses: [['terraceHouse', 7.6], ['tulou', 7.6], ['house', 6.6]], lamp: ['lampLantern', 5.6], far: ['cloudPine', 11] },
+      nanling_gully: { tree: ['cloudPine', 8.4], pine: ['pine', 7.8], decor: ['signpost', 3.2], houses: [['stiltHouse', 7.6], ['mountainHut', 7.0], ['tulou', 7.4]], lamp: ['lampWood', 6.0], far: ['baiyun', 10.5] },
+      yangtze_bridge: { tree: ['willow', 7.8], pine: ['palm', 7.4], decor: ['busStop', 3.2], houses: [['dockHouse', 7.2], ['jiangnan', 7.2], ['modernShop', 6.4]], lamp: ['lampCity', 6.0], far: ['bridgePylon', 14] },
+      yangtze_water: { tree: ['willow', 8.2], pine: ['bamboo', 7.4], decor: ['teapot', 2.8], houses: [['boatHouse', 7.2], ['jiangnan', 7.2], ['teahouse', 7.0]], lamp: ['lampLantern', 5.8], far: ['stoneBridge', 11.5] },
+      huabei_wheat: { tree: ['poplar', 8.6], pine: ['tree', 6.8], decor: ['sunflower', 3.2], houses: [['barn', 7.4], ['farmHouse', 7.0], ['silo', 7.4]], lamp: ['lampFarm', 6.0], far: ['windmill', 11.5] },
+      huabei_wall: { tree: ['poplar', 8.8], pine: ['tree', 7.0], decor: ['postbox', 3.2], houses: [['hutongGate', 7.2], ['courtyard', 7.2], ['house', 6.6]], lamp: ['lampPalace', 5.8], far: ['cityWall', 12] },
+      huanghuai_peony: { tree: ['poplar', 8.4], pine: ['tree', 6.8], decor: ['peonyBed', 2.6], houses: [['flowerShop', 7.0], ['bakery', 6.4], ['courtyard', 6.8]], lamp: ['lampFlower', 5.8], far: ['pagoda', 10.5] },
+      huanghuai_orchard: { tree: ['fruitTree', 8.4], pine: ['poplar', 8.4], decor: ['sunflower', 3.0], houses: [['orchardHouse', 7.2], ['house', 6.8], ['silo', 7.4]], lamp: ['lampOrchard', 5.8], far: ['windmill', 11.5] },
+      shanhaiguan_sea: { tree: ['snowPine', 7.8], pine: ['birch', 8.0], decor: ['snowman', 3.4], houses: [['fisherHut', 7.0], ['snowHouse', 6.8], ['courtyard', 6.8]], lamp: ['lampHarbor', 6.0], far: ['lighthouse', 13] },
+      shanhaiguan_town: { tree: ['snowPine', 7.8], pine: ['birch', 7.8], decor: ['postbox', 3.2], houses: [['oldShop', 7.0], ['snowHouse', 6.8], ['courtyard', 6.8]], lamp: ['lampRed', 6.0], far: ['passGate', 11] },
+      dongbei_snow: { tree: ['snowPine', 7.6], pine: ['birch', 7.8], decor: ['snowman', 3.5], houses: [['snowMushroom', 7.2], ['woodCabin', 7.0], ['snowHouse', 6.8]], lamp: ['lampRed', 5.8], far: ['snowMushroom', 11] },
+      dongbei_ice: { tree: ['snowPine', 7.8], pine: ['birch', 7.6], decor: ['snowman', 3.4], houses: [['snowHouse', 7.2], ['woodCabin', 7.0], ['railCabin', 7.0]], lamp: ['iceLamp', 5.8], far: ['iceCastle', 13] },
+      forest_train: { tree: ['birch', 8.6], pine: ['snowPine', 8.4], decor: ['postbox', 3.2], houses: [['railCabin', 7.0], ['station', 6.8], ['snowHouse', 6.6]], lamp: ['lampWood', 6.0], far: ['steamLoco', 10.5] },
+      forest_deer: { tree: ['birch', 8.6], pine: ['snowPine', 8.2], decor: ['deer', 3.0], houses: [['lavvu', 7.4], ['railCabin', 7.0], ['snowHouse', 6.6]], lamp: ['lampStone', 5.8], far: ['totem', 9] },
     };
     const rp = REGION_PROPS[th.region] || (th.sceneryType === 'snow' ? REGION_PROPS.dongbei : REGION_PROPS.gz);
     tree = card(...rp.tree);
     pine = card(...rp.pine);
     decor = card(...rp.decor);
     houses = rp.houses.map(([k, h]) => card(k, h));
-    windmill = card('windmill', 11.5);
-    lamp = card('lamp', 5.8);
+    windmill = card(...(rp.far || ['windmill', 11.5])); // 远景（广州各景换成高楼/花塔/高山松）
+    lamp = card(...(rp.lamp || ['lamp', 5.8])); // 每个场景自己的路灯
   } else {
   // 路边风景（简约明媚插画风：柔和配色 + 极轻描边，不脏不笨重）
   const trunkColor = th.sceneryType === 'snow' ? 0xf2f6fa : 0xb5845a;

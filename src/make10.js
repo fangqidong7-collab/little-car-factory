@@ -1,6 +1,6 @@
 // 凑十乐：点牌凑成 10 就消掉。给孩子的版本：不限时、不惩罚、可退出续玩，关卡从 8 张牌慢慢加到 25 张
 import { account, addStars, persistAccount, checkBadges, onAccountChange } from './account.js';
-import { say, hush, sfx } from './audio.js';
+import { hush, sfx } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const rand = Math.random;
@@ -12,14 +12,14 @@ export const PAIRS = [[5, 5], [4, 6], [3, 7], [2, 8], [1, 9]];
 export const TRIPLES = [[1, 1, 8], [1, 2, 7], [1, 3, 6], [1, 4, 5], [2, 2, 6], [2, 3, 5], [2, 4, 4], [3, 3, 4]];
 // pool：可用两数对；coverAll：先把 pool 里每种好朋友各出一对，够数后再随机补
 export const LEVELS = [
-  { id: 'l1', n: 1, name: '第 1 关', sub: '九宫格里找朋友', cols: 3, rows: 3, pairs: 4, triples: 0, pool: [0, 1, 2, 3], coverAll: true, tip: '点两张牌，加起来是 10 就消掉！' },
-  { id: 'l2', n: 2, name: '第 2 关', sub: '1 和 9 也来啦', cols: 3, rows: 4, pairs: 6, triples: 0, pool: [0, 1, 2, 3, 4], coverAll: true, tip: '五对好朋友都到齐啦！' },
-  { id: 'l3', n: 3, name: '第 3 关', sub: '数字变多了', cols: 4, rows: 4, pairs: 8, triples: 0, pool: [0, 1, 2, 3, 4], coverAll: true, tip: '1 到 9 全都出现啦！' },
-  { id: 'l4', n: 4, name: '第 4 关', sub: '三张也能凑十', cols: 4, rows: 4, pairs: 5, triples: 2, pool: [0, 1, 2, 3, 4], coverAll: false, tip: '新玩法：三张牌也能凑成 10 哦！' },
-  { id: 'l5', n: 5, name: '第 5 关', sub: '三张牌变多啦', cols: 4, rows: 5, pairs: 4, triples: 4, pool: [0, 1, 2, 3, 4], coverAll: false, tip: '点 2 张或 3 张，凑成 10 就能消！' },
-  { id: 'l6', n: 6, name: '第 6 关', sub: '最后的挑战', cols: 5, rows: 5, pairs: 5, triples: 5, pool: [0, 1, 2, 3, 4], coverAll: false, tip: '最后一关，25 张牌！' },
+  { id: 'l1', n: 1, name: '第 1 关', sub: '九宫格里找朋友', cols: 3, rows: 3, pairs: 4, triples: 0, pool: [0, 1, 2, 3], coverAll: true },
+  { id: 'l2', n: 2, name: '第 2 关', sub: '1 和 9 也来啦', cols: 3, rows: 4, pairs: 6, triples: 0, pool: [0, 1, 2, 3, 4], coverAll: true },
+  { id: 'l3', n: 3, name: '第 3 关', sub: '数字变多了', cols: 4, rows: 4, pairs: 8, triples: 0, pool: [0, 1, 2, 3, 4], coverAll: true },
+  { id: 'l4', n: 4, name: '第 4 关', sub: '三张也能凑十', cols: 4, rows: 4, pairs: 5, triples: 2, pool: [0, 1, 2, 3, 4], coverAll: false },
+  { id: 'l5', n: 5, name: '第 5 关', sub: '三张牌变多啦', cols: 4, rows: 5, pairs: 4, triples: 4, pool: [0, 1, 2, 3, 4], coverAll: false },
+  { id: 'l6', n: 6, name: '第 6 关', sub: '最后的挑战', cols: 5, rows: 5, pairs: 5, triples: 5, pool: [0, 1, 2, 3, 4], coverAll: false },
 ];
-export const FREE = { id: 'free', n: 0, name: '自由练习', sub: '随便玩', cols: 5, rows: 5, pairs: 5, triples: 5, pool: [0, 1, 2, 3, 4], coverAll: false, tip: '自由练习，想怎么凑就怎么凑！' };
+export const FREE = { id: 'free', n: 0, name: '自由练习', sub: '随便玩', cols: 5, rows: 5, pairs: 5, triples: 5, pool: [0, 1, 2, 3, 4], coverAll: false };
 export const ALL_LEVELS = [...LEVELS, FREE];
 export const lvById = (id) => ALL_LEVELS.find((l) => l.id === id) || null;
 export const allowTripleOf = (lv) => !!lv && (lv.triples || 0) > 0;
@@ -173,7 +173,6 @@ export class Make10 {
     this.busy = false;
     this.timers = [];
     $('#m10Exit').onclick = () => this.exit();
-    $('#m10Hint').onclick = () => this.hint();
     $('#m10Retry').onclick = () => this.retry();
     $('#m10Again').onclick = () => this.again();
     $('#m10Next').onclick = () => this.next();
@@ -203,7 +202,6 @@ export class Make10 {
     }
     if (m.board) { m.board = null; persistAccount(); }
     this.showPick();
-    say('m10_pick');
   }
 
   exit() {
@@ -287,7 +285,7 @@ export class Make10 {
   }
 
   /* ---------- 开一盘 / 读回上一盘 ---------- */
-  startLevel(id, quiet = false) {
+  startLevel(id) {
     const lv = lvById(id);
     if (!lv) return;
     this.clearTimers();
@@ -298,11 +296,6 @@ export class Make10 {
     this.saveBoard();
     this.showPlay();
     this.renderBoard();
-    if (!quiet) {
-      if (lv.id === 'free') say('m10_free');
-      else if (allowTripleOf(lv)) say('m10_triple');
-      else if (lv.id === 'l1') say('m10_intro');
-    }
   }
 
   loadSaved(b) {
@@ -314,7 +307,6 @@ export class Make10 {
     $('#m10Win').hidden = true;
     this.showPlay();
     this.renderBoard();
-    say('m10_resume');
   }
 
   showPlay() {
@@ -364,17 +356,15 @@ export class Make10 {
     if (!b) return;
     const vals = this.picked.map((i) => b.cells[i]);
     if (!vals.length) {
-      box.innerHTML = `<span class="m10Tip">${this.curLv?.tip || '点两张牌，凑成 10！'}</span>`;
+      box.innerHTML = '<span class="m10Tip">凑 10</span>';
       return;
     }
     if (vals.length === 1) {
-      box.innerHTML = `<b>${vals[0]}</b> + <b>?</b> = 10<span class="m10Need">还差 ${10 - vals[0]}</span>`;
+      box.innerHTML = `<b>${vals[0]}</b> + <b>?</b>`;
       return;
     }
     if (vals.length === 2 && this.allowTriple) {
-      const need = 10 - vals[0] - vals[1];
-      const has = b.cells.some((v, i) => v === need && !this.picked.includes(i));
-      box.innerHTML = `<b>${vals[0]}</b> + <b>${vals[1]}</b> + <b>?</b> = 10<span class="m10Need">还差 ${need}${has ? '' : `（盘上没有 ${need} 了）`}</span>`;
+      box.innerHTML = `<b>${vals[0]}</b> + <b>${vals[1]}</b> + <b>?</b>`;
       return;
     }
     box.innerHTML = `<b>${vals.join('</b> + <b>')}</b>`;
@@ -400,31 +390,18 @@ export class Make10 {
     sfx.pop();
     const j = judge(b.cells, this.picked, allow);
     this.renderBoard();
-    if (j.kind === 'first') {
-      say(`m10_need_${j.need}`);
-    } else if (j.kind === 'clear') {
+    if (j.kind === 'clear') {
       this.clearPicked();
-    } else if (j.kind === 'over') {
-      say('m10_over');
-      const vals = this.picked.map((p) => b.cells[p]);
-      this.failPicked(`${vals.join(' + ')} = ${j.sum}，超过 10 啦！`);
-    } else if (j.kind === 'short') {
-      say(`m10_need_${j.need}`);
-      const vals = this.picked.map((p) => b.cells[p]);
-      const sum = vals.reduce((a, c) => a + c, 0);
-      this.failPicked(`${vals.join(' + ')} = ${sum}，还差 ${j.need} 才到 10`);
-    } else if (j.kind === 'third') {
-      say(`m10_need_${j.need}`);
+    } else if (j.kind === 'over' || j.kind === 'short') {
+      this.failPicked();
     } else if (j.kind === 'nomore') {
-      say('m10_nomore');
       this.shakePicked();
     }
   }
 
-  // 选错不惩罚：牌轻抖、弹回，提示一下，不扣星
-  failPicked(text) {
+  // 选错不惩罚：牌轻抖、弹回，不提示、不扣星
+  failPicked() {
     this.busy = true;
-    this.renderExpr(text);
     this.shakePicked();
     this.later(() => {
       if (!this.active || !this.board) return;
@@ -461,7 +438,7 @@ export class Make10 {
     addStars(1);
     this.saveBoard();
     this.refreshStars();
-    if (checkBadges()) { sfx.badge(); say('shop_badge'); }
+    if (checkBadges()) sfx.badge();
     this.later(() => {
       if (!this.active || !this.board) return;
       this.busy = false;
@@ -493,7 +470,6 @@ export class Make10 {
     b.cells = res.cells;
     this.picked = [];
     sfx.whoosh();
-    say('m10_shuffle');
     this.saveBoard();
     this.renderBoard();
     $('#m10Board').querySelectorAll('.m10Card:not(.empty)').forEach((el) => el.classList.add('magic'));
@@ -509,24 +485,11 @@ export class Make10 {
     }, 460);
   }
 
-  /* ---------- 提示 / 重来 ---------- */
-  hint() {
-    if (this.busy || !this.board || !$('#m10Win').hidden) return;
-    const combo = findCombo(this.board.cells, this.allowTriple);
-    if (!combo) { this.magic(); return; }
-    if (this.picked.length) { this.picked = []; this.renderBoard(); }
-    sfx.wind();
-    say('m10_hint');
-    combo.forEach((i) => this.cardEl(i)?.classList.add('hint'));
-    this.later(() => { if (this.active && this.board) this.renderBoard(); }, 2400);
-  }
-
+  /* ---------- 重来 ---------- */
   retry() {
     if (!this.board || !$('#m10Win').hidden) return;
     sfx.click();
-    const id = this.board.lv;
-    this.startLevel(id, true);
-    say('m10_retry');
+    this.startLevel(this.board.lv);
   }
 
   again() {
@@ -572,7 +535,6 @@ export class Make10 {
     $('#m10Again').textContent = lv.id === 'free' ? '再玩一盘' : '再玩一次';
     $('#m10Win').hidden = false;
     this.renderLevels();
-    say(all ? 'm10_all' : first ? 'm10_pass' : 'm10_pass');
   }
 
   /* ---------- 消除时冒的小星星 ---------- */

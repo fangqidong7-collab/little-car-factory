@@ -30,6 +30,27 @@ const SAVE_KEY = 'qiaqia_adventure_v1';
 const $ = (s) => document.querySelector(s);
 const lvName = (lv) => lv.scene || lv.place;
 const lvNode = (lv) => (lv.scene ? lv.scene.split('·')[0] : lv.place);
+// 选关只按「地点」分组：8 个城市，每个城市 3 个场景，进场时随机抽一个场景
+const CITIES = (() => {
+  const out = [];
+  LEVELS.forEach((lv, idx) => {
+    const key = lv.city || lv.place;
+    let g = out.find((x) => x.key === key);
+    if (!g) {
+      g = { key, name: lv.cityName || lv.place, icon: lv.weatherIcon || '📍', items: [] };
+      out.push(g);
+    }
+    g.items.push(idx);
+  });
+  return out;
+})();
+const cityOfIndex = (idx) => CITIES.find((c) => c.items.includes(idx)) || CITIES[0];
+// 同一个地点随机换一个场景：尽量不重复上一次玩的那个
+const pickSceneOfCity = (city, avoidIdx = -1) => {
+  const ids = city.items.filter((i) => i !== avoidIdx);
+  const pool = ids.length ? ids : city.items;
+  return pool[Math.floor(Math.random() * pool.length)];
+};
 // 公平打乱（Fisher–Yates）：sort(random) 会偏向原顺序，正确答案容易老排在第一个
 const shuffle = (a) => { const r = a.slice(); for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 
@@ -239,7 +260,7 @@ export class Adventure {
     $('#advAgain').onclick = () => { const lv = this.levelIdx; this.ready(() => this.enterGarage(lv)); };
     $('#advNext').onclick = () => {
       const more = this.routePos + 1 < this.route.length;
-      const lv = more ? this.route[this.routePos + 1] : (this.levelIdx + 1) % LEVELS.length;
+      let lv = more ? this.route[this.routePos + 1] : pickSceneOfCity(cityOfIndex(this.levelIdx), this.levelIdx);
       if (more) this.routePos++;
       this.levelIdx = lv;
       this.route = [lv];
@@ -275,9 +296,13 @@ export class Adventure {
   open(carIdx = 0) {
     this.active = true;
     this.carIdx = carIdx;
-    // 不固定去广州：接着上次去的城市，第一次进来随机挑一站
+    // 不固定去广州：接着上次去过的场景；第一次进来随机挑一个地点、再随机抽该地点的一个场景
     const last = this.save.lastCity;
-    this.levelIdx = Number.isInteger(last) && last >= 0 && last < LEVELS.length ? last : Math.floor(Math.random() * LEVELS.length);
+    if (Number.isInteger(last) && last >= 0 && last < LEVELS.length) this.levelIdx = last;
+    else {
+      const city = CITIES[Math.floor(Math.random() * CITIES.length)];
+      this.levelIdx = pickSceneOfCity(city);
+    }
     this.route = [this.levelIdx];
     this.routePos = 0;
     $('#advUI').hidden = false;
@@ -401,60 +426,37 @@ export class Adventure {
       }));
     };
 
-    // 按城市分组选场景：广州有 3 个场景，其余城市目前各 1 个场景
-    const groups = [];
-    for (let idx = 0; idx < LEVELS.length; idx++) {
-      const lv = LEVELS[idx];
-      const key = lv.city || lv.id;
-      let g = groups.find((x) => x.key === key);
-      if (!g) { g = { key, name: lv.cityName || lv.place, items: [] }; groups.push(g); }
-      g.items.push(idx);
-    }
+    // 选关面板只显示 8 个地点；点一个地点，随机抽该地点 3 个场景里的一个来加载
     const renderRoute = () => {
       const cur = LEVELS[this.levelIdx];
       const t = cur.task || {};
       $('#advRouteBar').innerHTML = `<b>${cur.weatherIcon} ${cur.scene || cur.place} · ${t.name || cur.title}</b><span>${t.who || ''}</span>`;
       $('#advCarHint').textContent = t.cars ? '所有车车都能出这单任务！带「拿手」的更合适：' : '所有车车都能出这单任务，想开哪辆点哪辆：';
-      $('#advLevels').replaceChildren(...groups.map((g) => {
-        const wrap = document.createElement('div');
-        wrap.className = `advCity${g.items.length > 1 ? ' wide' : ''}`;
-        if (g.items.length > 1) {
-          const head = document.createElement('div');
-          head.className = 'advCityHead';
-          head.textContent = `${g.name} · ${g.items.length} 个场景`;
-          wrap.append(head);
-        }
-        const row = document.createElement('div');
-        row.className = 'advCityRow';
-        g.items.forEach((idx) => {
-          const lv = LEVELS[idx];
-          const b = document.createElement('button');
-          const st = this.save.stars[lv.id] || 0;
-          const on = idx === this.levelIdx;
-          const tk = lv.task || {};
-          b.className = `advLv${on ? ' picked on' : ''}`;
-          b.dataset.id = lv.id;
-          b.innerHTML = `<span><i class="lvCheck">${on ? '✓' : ''}</i>${lv.weatherIcon} ${lv.scene || lv.place}</span><small>${tk.name || lv.weather}</small>${st ? `<i class="lvStars">${'★'.repeat(st)}</i>` : ''}`;
-          b.title = tk.desc || lv.title;
-          b.onclick = () => {
-            if (idx === this.levelIdx) return;
-            sfx.pop();
-            this.levelIdx = idx;
-            this.route = [idx];
-            this.routePos = 0;
-            this.save.lastCity = idx;
-            this.persist();
-            this.fitCar();
-            this.buildPreviewRoad(LEVELS[idx]);
-            this.attachCar(this.carIdx, []);
-            renderRoute();
-            renderCars();
-            say(`adv_task_${lv.id}`);
-          };
-          row.append(b);
-        });
-        wrap.append(row);
-        return wrap;
+      const city = cityOfIndex(this.levelIdx);
+      $('#advLevels').replaceChildren(...CITIES.map((g) => {
+        const b = document.createElement('button');
+        const on = g.key === city.key;
+        const done = g.items.filter((i) => (this.save.stars[LEVELS[i].id] || 0) > 0).length;
+        b.className = `advCityCard${on ? ' picked on' : ''}`;
+        b.dataset.city = g.key;
+        b.innerHTML = `<span class="advCityName">${g.icon} ${g.name}</span><small class="advCityMeta">${done}/${g.items.length} 个场景</small>`;
+        b.title = `去${g.name}，随机探索一个场景`;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.onclick = () => {
+          this.levelIdx = pickSceneOfCity(g, on ? this.levelIdx : -1);
+          this.route = [this.levelIdx];
+          this.routePos = 0;
+          this.save.lastCity = this.levelIdx;
+          this.persist();
+          this.fitCar();
+          this.buildPreviewRoad(LEVELS[this.levelIdx]);
+          this.attachCar(this.carIdx, []);
+          sfx.pop();
+          renderRoute();
+          renderCars();
+          say(`adv_task_${LEVELS[this.levelIdx].id}`);
+        };
+        return b;
       }));
     };
     renderRoute();

@@ -195,7 +195,12 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 .advPickHead h2 { margin: 0; font-size: 24px; }
 .advNameWrap { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
 .advNameWrap input { width: 112px; padding: 6px 10px; font-size: 16px; font-weight: 800; border: 3px solid var(--ink); border-radius: 14px; background: #fff; }
-#advLevels { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-bottom: 10px; }
+#advLevels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.advCityCard { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 58px; padding: 7px 6px; border: 2.5px solid #b9d6cb; border-radius: 16px; background: #e6f2ec; box-shadow: 0 3px 0 #b9d6cb; font-size: 17px; cursor: pointer; touch-action: manipulation; }
+.advCityCard .advCityName { font-weight: 900; white-space: nowrap; }
+.advCityCard .advCityMeta { font-size: 11.5px; font-weight: 800; color: #3f6b62; }
+.advCityCard.on { background: var(--sun); border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
+@media (max-width: 620px) { #advLevels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .advCity { flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px; padding: 5px; border: 2px solid #cfe2da; border-radius: 14px; background: #eef7f2; }
 .advCity.wide { flex: 1 1 100%; }
 .advCityHead { font-size: 13px; font-weight: 900; color: #2d5c55; text-align: center; }
@@ -974,7 +979,6 @@ body.make10ing > :not(#scene):not(#m10UI) { visibility: hidden; }
 #m10Play { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 0 10px 12px; box-sizing: border-box; }
 #m10Expr { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .24em; min-height: 64px; padding: 6px 22px; font-size: clamp(24px, 4.6vw, 40px); font-weight: 900; line-height: 1.1; text-align: center; background: var(--paper); border: 4px solid var(--ink); border-radius: 22px; box-shadow: 0 5px 0 var(--ink); }
 #m10Expr b { color: #d8434f; font-size: 1.12em; }
-#m10Expr .m10Need { margin-left: 10px; font-size: .78em; color: #2f7a55; }
 #m10Expr .m10Tip { font-size: .66em; color: #5a4a35; }
 #m10Board {
   --cols: 3; --rows: 3;
@@ -991,11 +995,6 @@ body.make10ing > :not(#scene):not(#m10UI) { visibility: hidden; }
 .m10Card:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
 .m10Card.empty { background: rgba(255, 255, 255, .36); border: 3px dashed rgba(23, 22, 29, .22); box-shadow: none; pointer-events: none; }
 .m10Card.on { z-index: 1; transform: translateY(-5px) scale(1.04); box-shadow: 0 10px 0 var(--ink), 0 0 0 5px var(--sun); }
-.m10Card.hint { z-index: 1; animation: m10Hint .62s ease-in-out infinite alternate; }
-@keyframes m10Hint {
-  from { transform: scale(1); box-shadow: 0 5px 0 var(--ink), 0 0 0 0 rgba(249, 181, 43, .25); }
-  to { transform: scale(1.07); box-shadow: 0 5px 0 var(--ink), 0 0 0 8px rgba(249, 181, 43, .95); }
-}
 .m10Card.pop { pointer-events: none; animation: m10Pop .42s forwards; }
 @keyframes m10Pop { 20% { transform: scale(1.16) rotate(-6deg); } 100% { transform: scale(.1) rotate(18deg); opacity: 0; } }
 .m10Card.shake { animation: m10Shake .32s; }
@@ -1004,7 +1003,6 @@ body.make10ing > :not(#scene):not(#m10UI) { visibility: hidden; }
 @keyframes m10Magic { 0% { transform: rotateY(0); } 50% { transform: rotateY(180deg) scale(.84); } 100% { transform: rotateY(360deg); } }
 #m10Tools { display: flex; justify-content: center; gap: 14px; }
 #m10Tools button { min-height: 54px; padding: 8px 26px; font-size: clamp(18px, 3vw, 24px); border-radius: 99px; background: var(--paper); }
-#m10Hint { background: #ffe9a8; }
 
 #m10Win { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 6; display: grid; place-items: center; padding: 14px; background: rgba(23, 22, 29, .42); }
 .m10WinCard { width: min(92vw, 520px); padding: 22px 22px 24px; text-align: center; background: var(--paper); border: 5px solid var(--ink); border-radius: 30px; box-shadow: 0 9px 0 var(--ink); }

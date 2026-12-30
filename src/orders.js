@@ -196,16 +196,15 @@ export function accept() {
   takeOrder(shop);
 }
 
-// 主动接单（点小镇店铺或「店里有事」按钮）
-export function takeOrder(shop) {
-  if (active()) { openSheet(); return; }
+// 主动接单（点小镇店铺或「店里有事」按钮）；3D 供货模式用 silent 避免再弹静态供货单
+export function takeOrder(shop, silent = false) {
+  if (active()) { if (!silent) openSheet(); return; }
   const o = makeOrder(SHOPS[shop] ? shop : 'fruit');
   account.orders.active = o;
   account.orders.lastCall = o.shop;
   save();
   emit('accepted');
-  say('ord_accept');
-  openSheet();
+  if (!silent) { say('ord_accept'); openSheet(); }
 }
 
 export function openSheet() {
@@ -311,7 +310,8 @@ function loadOne(id, btn) {
 }
 
 // 由小镇的送货小车到达店门口时调用：卸货上架，店铺变亮，结算星星
-export function markDelivered() {
+// silent 给 3D 供货模式用：星星、词卡和存档照常，结算画面与台词交给 3D 现场
+export function markDelivered(silent = false) {
   const o = active();
   if (!o || o.stage !== 'deliver') return false;
   const s = SHOPS[o.shop];
@@ -323,13 +323,15 @@ export function markDelivered() {
   addStars(4);
   save();
   emit('delivered', o.shop);
-  hideAll();
-  show('ordDone');
-  $('#ordDoneIcon').textContent = s.icon;
-  $('#ordDoneTitle').textContent = `${s.name}收到货啦！`;
-  $('#ordDoneText').textContent = `${s.who}把货一箱箱摆上货架，${s.name}亮起灯，开门营业啦！`;
-  sfx.badge();
-  say(`ord_thanks_${o.shop}`);
+  if (!silent) {
+    hideAll();
+    show('ordDone');
+    $('#ordDoneIcon').textContent = s.icon;
+    $('#ordDoneTitle').textContent = `${s.name}收到货啦！`;
+    $('#ordDoneText').textContent = `${s.who}把货一箱箱摆上货架，${s.name}亮起灯，开门营业啦！`;
+    sfx.badge();
+    say(`ord_thanks_${o.shop}`);
+  }
   return true;
 }
 
@@ -340,6 +342,7 @@ export function statusText() {
   const s = SHOPS[o.shop];
   if (o.stage === 'deliver') return `🚚 送到${s.name}`;
   const p = progress();
+  if (p.done && o.stage === 'gather') return '📦 货齐啦，去装车！';
   return `${s.icon} ${p.got}/${p.total}`;
 }
 

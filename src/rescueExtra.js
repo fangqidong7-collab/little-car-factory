@@ -647,7 +647,7 @@ class AmbHeat extends CareBase {
         r.tell('resc_heat_fan', '到树荫下啦！按住大按钮，给它扇扇风！');
       }
     } else if (this.held === this.bowl) {
-      this.dragTo(this.bowl, dt, 0, 4);
+      this.dragTo(this.bowl, dt, 0, 12);
       if (Math.hypot(this.bowl.position.x - this.pet.position.x, this.bowl.position.z - this.pet.position.z - 0.9) < 0.9) {
         this.held = null;
         this.bowl.position.set(this.pet.position.x + 0.2, 0, this.pet.position.z + 1.0);

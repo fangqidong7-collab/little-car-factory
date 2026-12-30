@@ -19,6 +19,7 @@ import * as Orders from './orders.js';
 const { openSheet: openOrders, active: activeOrder } = Orders;
 import { Site } from './site.js';
 import { Rescue } from './rescue.js';
+import { Delivery } from './delivery.js';
 import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
 import { snapshot } from './snap.js';
@@ -69,6 +70,7 @@ let make10 = null;
 let site = null;
 let repair = null;
 let rescue = null;
+let delivery = null;
 let shop = null;
 const photos = [];
 let gearIcons = {};
@@ -428,6 +430,15 @@ function renderParentWeek() {
 function goTown(quiet = false) {
   if (make10?.active) make10.close();
   leaveFactory();
+  delivery ||= new Delivery({
+    renderer, canvas,
+    onTask: (act) => {
+      site?.quietPhone(20);
+      if (act === 'fruit') { site?.close(); openFruit(); }
+      else if (act === 'adventure') { site?.close(); openAdventure(); }
+    },
+    onExit: () => site?.syncOrderShops?.(),
+  });
   site ||= new Site({
     renderer, canvas, rigOf, photos,
     onFactory: () => { goFactory(); say('town_garage'); },
@@ -440,16 +451,23 @@ function goTown(quiet = false) {
         onAdventure: () => { site.close(); openAdventure(); },
         onFruit: () => { site.close(); openFruit(); },
         onRace: () => { site.close(); openRace(); },
-        onOrders: () => { site.close(); openOrders(); },
+        onOrders: () => {
+          const o = activeOrder();
+          delivery.open({ shop: o?.shop || (Math.random() < 0.5 ? 'fruit' : 'bakery'), stage: o && Orders.progress().done ? 'load' : 'ask' });
+        },
         onMake10: () => { site.close(); openMake10(); },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
     openRescue,
+    onDelivery: (opt) => delivery.open(opt),
     onShop: () => openShop(),
   });
   place('building');
   site.open(quiet);
+  // 从抓水果 / 大冒险弄齐货回来，直接进 3D 搬箱上车，不再弹供货单
+  const o = activeOrder();
+  if (o && o.stage === 'gather' && Orders.progress().done) delivery.open({ stage: 'load' });
 }
 // 车车工厂：停车楼里的支线任务，右上角叉回小镇（风格和天气大冒险一致）
 function goFactory(i = state.i, ev = state.ev, speak = false) {
@@ -682,6 +700,7 @@ function frame() {
   const dt = Math.min(t - last, 0.05);
   last = t;
   if (rescue?.active) { rescue.frame(dt); return; } // 从小镇里打开时，小镇先停在后面
+  if (delivery?.active) { delivery.frame(dt); return; }
   if (race?.active) { race.frame(dt); return; }
   if (adventure?.active) { adventure.frame(dt); return; }
   if (fruit?.active) { fruit.frame(dt); return; }
@@ -956,7 +975,7 @@ window.__appResume = resumeSound;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
+  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
     get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },

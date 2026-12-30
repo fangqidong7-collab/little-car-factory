@@ -11,7 +11,7 @@ import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
 import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
-import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
+import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, progress, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -58,8 +58,8 @@ const TEXT = {
 };
 
 export class Site {
-  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop }) {
-    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop });
+  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery }) {
+    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery });
     this.active = false;
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 220);
     this.look = new THREE.Vector3(0, 1.6, 0);
@@ -173,7 +173,14 @@ export class Site {
     $('#siteMore').onclick = () => this.openMap(false, true);
     $('#sitePhone').onclick = () => this.answer();
     $('#siteShop').onclick = () => { sfx.click(); this.onShop?.(); };
-    $('#siteOrder').onclick = () => { sfx.ding(); openSheet(); };
+    $('#siteOrder').onclick = () => {
+      sfx.ding();
+      const o = activeOrder();
+      this.onDelivery?.({
+        shop: o?.shop || (Math.random() < 0.5 ? 'fruit' : 'bakery'),
+        stage: o && progress().done ? 'load' : 'ask',
+      });
+    };
     onGo((act) => {
       if (act === 'fruit') this.onTask?.('fruit');
       else if (act === 'adventure') this.onTask?.('adventure');
@@ -370,7 +377,7 @@ export class Site {
       const done = account.orders?.done?.[id] || 0;
       s.userData.setStock(done > 0 ? 6 : 0);
       s.userData.setGlow(done > 0 || (o && o.shop === id));
-      s.userData.setRing(!!(o && o.shop === id && o.stage === 'deliver' && !this.delivery));
+      s.userData.setRing(!!(o && o.shop === id && o.stage === 'gather' && progress().done && !this.delivery));
     }
     const btn = $('#siteOrder');
     if (btn) btn.textContent = statusText();
@@ -429,7 +436,7 @@ export class Site {
       account.orders.lastCall = call;
       this.quietPhone(RING_AGAIN);
       this.parkCruise();
-      startCall(call);
+      this.onDelivery?.({ shop: call, stage: 'ask' });
       return;
     }
     account.orders.lastCall = 'rescue';
@@ -982,8 +989,7 @@ export class Site {
         else { this.say('ord_depot_tip', '先接下面包店的供货单，再来货站领材料吧！', null); openSheet(); }
         return;
       }
-      if (o?.shop === os) openSheet();
-      else startCall(os);
+      this.onDelivery?.({ shop: os, stage: o?.shop === os && progress().done ? 'load' : 'ask' });
       return;
     }
     const cell = this.cellAt(cx, cy);

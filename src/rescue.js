@@ -8,6 +8,7 @@ import { say, hush, sfx, bgm, talk } from './audio.js';
 import { bindMute } from './mute.js';
 import { HOUSES, ROOFS } from './siteProps.js';
 import { CALLS, MISSIONS, SELF } from './rescueData.js';
+import { recordRescue, toastRescueBadges } from './rescueBook.js';
 import { place, station, animal, tree, road } from './rescueProps.js';
 import { faceScene } from './road.js';
 import { GAMES } from './rescueGames.js';
@@ -401,13 +402,15 @@ export class Rescue {
     this.say(ok, text, who);
     const isAmb = this.call.car === 'ambulance';
     if (isAmb) markAmbulanceHelp();
+    const fresh = recordRescue(this.call); // 档案送回总局，点亮图鉴并颁勋章
     this.pay('done', DONE_STARS + (ownsCar(this.call.car) ? OWN_STARS : 0));
     this.whenQuiet(() => {
       this.phase = 'done';
       this.confetti(40);
-      this.$('rGot').textContent = `⭐ × ${this.got}`;
+      this.$('rGot').textContent = `⭐ × ${this.got}` + (fresh.length ? `  🏅 +${fresh.length}` : '');
       this.$('rDone').hidden = false;
       this.say('resc_done', '救援成功，谢谢镇长！', null);
+      toastRescueBadges(fresh);
       // 和大冒险的急救送医互相认得：完成救护车任务后提一句
       if (isAmb) this.after(2.8, () => {
         if (this.active && this.phase === 'done') {

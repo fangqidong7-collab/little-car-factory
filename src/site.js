@@ -12,6 +12,7 @@ import { snapshot } from './snap.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
 import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
 import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, progress, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
+import { HQ_NAMES, ensureHQ, grantBadges, hqHouse, openRescueBook, rescueBookOpen, closeRescueBook, rescueProgress, toastRescueBadges } from './rescueBook.js';
 
 const $ = (s) => document.querySelector(s);
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
@@ -85,6 +86,20 @@ export class Site {
     this.orderShops = buildOrderShops();
     Object.values(this.orderShops).forEach((s) => this.map.add(s));
     this.delivery = null; // 送货车沿街开到店门口的动画
+    // 救援总局门前的金色徽章：图鉴和勋章册就收在这栋楼里
+    this.hqMark = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: canvasTex(256, 256, (c) => {
+        c.beginPath(); c.arc(128, 128, 108, 0, 7); c.fillStyle = '#ffd24c'; c.fill();
+        c.lineWidth = 14; c.strokeStyle = '#17161d'; c.stroke();
+        c.font = '900 116px "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = '#17161d'; c.fillText('★', 128, 138);
+      }),
+      transparent: true, depthTest: false,
+    }));
+    this.hqMark.scale.set(2.6, 2.6, 1);
+    this.hqMark.visible = false;
+    this.map.add(this.hqMark);
+    this.syncHQ();
     this.syncOrderShops();
     onOrderChange(() => this.syncOrderShops());
     this.carTex = new Map();
@@ -173,6 +188,12 @@ export class Site {
     $('#siteMore').onclick = () => this.openMap(false, true);
     $('#sitePhone').onclick = () => this.answer();
     $('#siteShop').onclick = () => { sfx.click(); this.onShop?.(); };
+    $('#siteHQ').onclick = () => {
+      sfx.ding();
+      this.touch();
+      const h = hqHouse();
+      this.openRescueBookFrom(h ? { gx: h.gx, gz: h.gz } : null);
+    };
     $('#siteOrder').onclick = () => {
       sfx.ding();
       const o = activeOrder();
@@ -223,7 +244,8 @@ export class Site {
     };
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !this.active) return;
-      if (!$('#siteChoose').hidden) this.closeChoose();
+      if (rescueBookOpen()) closeRescueBook();
+      else if (!$('#siteChoose').hidden) this.closeChoose();
       else if (!$('#siteDress').hidden) this.closeDress();
       else if (!$('#siteRoadBox').hidden) { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); }
       else if (!$('#siteLotBox').hidden) this.closeLotBox();
@@ -289,6 +311,7 @@ export class Site {
   openMap(first, built) {
     hush();
     this.clear();
+    closeRescueBook(true);
     ['#siteDone', '#siteLock', '#siteRoadBox', '#siteLotBox', '#siteHouseBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
     this.dressCell = null;
     this.pendingHouse = null;
@@ -306,6 +329,7 @@ export class Site {
     this.clearBlocks();
     this.showStars();
     this.parkCars();
+    this.syncHQ();
     $('#siteExit').hidden = true; // 小镇就是家，不用退出
     $('#townName').hidden = false;
     $('#townName').textContent = `${account.driverName.trim() || '小'}镇长`;
@@ -353,7 +377,7 @@ export class Site {
   // 每次只响一回；不接也没关系，电话一直等着，不催也不罚
   quietPhone(sec) { this.ringIn = sec; this.ringing = false; this.rings = 0; $('#sitePhone').classList.remove('ringing'); }
   phone(dt) {
-    const can = (account.builtHouses.length > 0 || !!activeOrder()) && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob
+    const can = (account.builtHouses.length > 0 || !!activeOrder()) && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob && !rescueBookOpen()
       && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteLotBox').hidden && $('#siteHouseBox').hidden;
     $('#sitePhone').hidden = !can;
     if (!can || this.finger != null) return;
@@ -368,6 +392,32 @@ export class Site {
     } else if (this.rings++ < 2) sfx.ring();
     this.ringIn = 2.6;
   }
+  /* ---------- 救援总局：图鉴与勋章册收在小镇自己的市政大楼里 ---------- */
+  syncHQ() {
+    const hq = ensureHQ();
+    const h = hqHouse();
+    const p = rescueProgress();
+    const btn = $('#siteHQ');
+    if (btn) {
+      btn.hidden = !hq;
+      btn.textContent = `📖 ${p.got}/${p.total}`;
+      btn.title = hq ? `${HQ_NAMES[hq]} · 救援档案室` : '救援档案室';
+    }
+    this.hqMark.visible = !!h;
+    if (h) this.hqMark.position.set(h.gx * CELL, 5.6, h.gz * CELL);
+  }
+  openRescueBookFrom(cell) {
+    openRescueBook({
+      onDress: () => {
+        const h = hqHouse();
+        if (h) this.openDress({ gx: h.gx, gz: h.gz });
+        else if (cell) this.openDress(cell);
+      },
+      onClose: () => { this.touch(); this.syncHQ(); },
+      onHQChange: () => this.syncHQ(),
+    });
+  }
+
   /* ---------- 镇长供货委托：固定店铺、门口堆货亮灯、送货小车 ---------- */
   syncOrderShops() {
     const o = activeOrder();
@@ -452,6 +502,7 @@ export class Site {
     this.openRescue({ house, streets: Math.max(1, Math.round(roads / 9)), answered: true, onExit: ({ done, house: home }) => {
       bgm.start();
       this.showStars();
+      this.syncHQ();
       this.touch();
       if (!done) { this.say('site_map2', '点一块空地，盖一座房子！', null); return; }
       if (home && Number.isInteger(home.gx)) this.lookAtCell(home.gx, home.gz, Math.min(this.zoomTo, 1)); // 帮的是谁家，就去看看谁
@@ -995,11 +1046,15 @@ export class Site {
     const cell = this.cellAt(cx, cy);
     const rec = cell && this.blocks.get(cellKey(cell.gx, cell.gz));
     if (!rec) return;
-    if (rec.h) { // 点一点盖好的房子：小动物跳起来，顺手可以给它换颜色、加装饰
+    if (rec.h) { // 点一点盖好的房子：市政楼进救援档案室，普通房子换颜色加装饰
       sfx.pop();
       rec.hop = 1;
       this.puff(cell.x + 3.2, 2.4, cell.z + 2.6, 6, 0xf28b82, 0.6);
-      this.openDress(cell);
+      const house = houseAt(cell.gx, cell.gz);
+      if (house && HQ_NAMES[house.t]) {
+        this.touch();
+        this.openRescueBookFrom(cell);
+      } else this.openDress(cell);
       return;
     }
     if (this.moving) return;
@@ -1646,6 +1701,9 @@ export class Site {
     $('#siteDoneStars').textContent = `盖房子花了 ${HOUSE_BUILD_STARS} 颗星，做工程任务拿回 ${this.got} 颗`;
     $('#siteDoneTip').textContent = '房子会一直留在小镇里！';
     say(`site_done_${['school', 'bakery'].includes(this.kind) ? this.kind : 'home'}`);
+    ensureHQ();
+    this.syncHQ();
+    toastRescueBadges(grantBadges());
   }
 
   /* ---------- 工具 ---------- */
@@ -2203,6 +2261,7 @@ export class Site {
       if (b.sign) b.sign.position.y = 3 + Math.sin(this.time * 2.4 + b.x) * 0.22;
       if (b.h) b.g.rotation.z = this.moving ? Math.sin(this.time * 7 + b.x) * 0.018 : 0;
     }
+    if (this.hqMark.visible) this.hqMark.position.y = 5.6 + Math.sin(this.time * 2.4) * 0.22;
     this.walkResidents(dt);
     if (this.thanks > 0) { // 救援回来，居民一起跳起来谢谢镇长
       this.thanks -= dt;
@@ -2216,7 +2275,7 @@ export class Site {
     if (this.roadJob) { this.roadJob.frame(dt); this.drive(dt); }
     this.fly(dt);
     // 地图工具栏：选地块 / 修路时都在，弹卡片、修路接力时让开
-    const busy = this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden;
+    const busy = this.phase !== 'map' || rescueBookOpen() || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden;
     $('#siteStreet').hidden = busy;
     $('#siteZoomBar').hidden = busy;
     $('#siteTask').hidden = busy;

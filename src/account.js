@@ -263,6 +263,25 @@ function defaults() {
     wordStreak: {}, // 每个单词当前连对几次，连对 2 次才算掌握
     orders: { active: null, done: { fruit: 0, bakery: 0 }, lastCall: '', lastKey: '' }, // 镇长供货委托
     make10: { unlocked: 1, passed: [], board: null, pairsTotal: 0, daily: {} }, // 凑十乐：解锁到第几关/已通关/进行中的盘/累计消除组数/每天消除数
+    rescue: readRescue(undefined), // 救援总局：选定的总局建筑、图鉴、救援勋章
+  };
+}
+
+// 救援档案室：只留下干净的总局、图鉴与勋章，坏档不让孩子卡住
+export function readRescue(raw) {
+  const seen = {};
+  if (raw && typeof raw.seen === 'object') {
+    for (const k of Object.keys(raw.seen)) {
+      if (typeof k === 'string' && k.length > 0 && k.length <= 48) seen[k] = clampInt(raw.seen[k], 0, 9999);
+    }
+  }
+  return {
+    hq: CIVIC_TYPES.includes(raw?.hq) ? raw.hq : '',
+    picked: raw?.picked === true,
+    seen,
+    badges: Array.isArray(raw?.badges) ? [...new Set(raw.badges.filter((x) => typeof x === 'string' && x.startsWith('rb_')))] : [],
+    total: clampInt(raw?.total, 0, 99999),
+    last: typeof raw?.last === 'string' ? raw.last.slice(0, 48) : '',
   };
 }
 
@@ -413,6 +432,7 @@ function load() {
       wordStreak: d.wordStreak && typeof d.wordStreak === 'object' ? d.wordStreak : {},
       orders: readOrders(d.orders),
       make10: readMake10(d.make10),
+      rescue: readRescue(d.rescue),
     };
   } catch {
     return def;

@@ -69,7 +69,8 @@ ok('点面板外取消选房', s.chooseHidden && s.lot === null && s.phase === '
 await openChoose(); await wait(100);
 await page.click('#siteChooseGrid button[data-id="cabin"]'); await wait(200);
 s = await state();
-ok('取消后可重新选房开工', s.chooseHidden && s.phase !== 'map' && s.lot?.gx === 1, JSON.stringify({ phase: s.phase, lot: s.lot }));
+const houseBox = await page.evaluate(() => ({ box: !document.querySelector('#siteHouseBox').hidden, kind: window.__t.site.pendingHouse }));
+ok('取消后可重新选房开工', s.chooseHidden && s.lot?.gx === 1 && houseBox.box && houseBox.kind === 'cabin', JSON.stringify({ phase: s.phase, lot: s.lot, ...houseBox }));
 
 // 6) 装扮面板也能一键关闭
 await page.evaluate(() => { const s = window.__t.site; s.phase = 'map'; s.openDress({ gx: 0, gz: 1 }); });

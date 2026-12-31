@@ -17,7 +17,7 @@ await wait(1200); await page.evaluate(() => { const k = 'qiaqia_adventure_v1'; l
 await page.reload(); await wait(1200);
 await page.click('#start'); await page.evaluate(() => window.__t.goFactory()); await wait(2200); await shot('home-portrait');
 const play = async (name, i, smart) => {
-  await page.click('[data-act=race]'); await wait(900); await shot(name + '-0pick');
+  await page.evaluate(() => { document.querySelector('#siteTask').click(); document.querySelector('#taskRace').click(); }); await wait(900); await shot(name + '-0pick');
   await page.locator('#pickGrid button').nth(i).click(); await wait(500); await shot(name + '-1count');
   await wait(6500); await shot(name + '-2run');
   let n = 0, clash = 0, minFps = 99; const t0 = Date.now();

@@ -242,7 +242,7 @@ export function buildYard() {
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
   sun.position.set(-9, 26, 14);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024); // 柔影 1024 足够，省 4 倍阴影填充
   Object.assign(sun.shadow.camera, { left: -30, right: 26, top: 22, bottom: -22, near: 1, far: 70 });
   scene.add(sun);
 
@@ -388,7 +388,7 @@ export function buildTown() {
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
   sun.position.set(-14, 52, 20);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024); // 柔影 1024 足够，省 4 倍阴影填充
   Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 48, bottom: -48, near: 1, far: 130 });
   scene.add(sun, sun.target);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1200), new THREE.MeshBasicMaterial({ color: 0xd6dfae }));

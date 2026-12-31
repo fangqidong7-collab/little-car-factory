@@ -135,7 +135,6 @@ svg .line { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap:
 
 body.booting { background: #cfe5d9 url(../art/town-preview.jpg) center / cover no-repeat; }
 body.booting::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(143, 200, 220, .55); pointer-events: none; }
-body.booting::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(143, 200, 220, .55); pointer-events: none; }
 /* 首屏等小镇第一帧画出来再露出封面，避免标题先浮在纯色背景上 */
 #cover, .tools, #bankBar, .garage, #garageBar, #power { transition: opacity .25s ease; }
 body.booting #cover, body.booting .tools, body.booting #bankBar, body.booting .garage, body.booting #garageBar, body.booting #power { opacity: 0; pointer-events: none; }
@@ -881,6 +880,12 @@ body.factorying.gaming .tools, body.factorying.fixing .tools { display: none; }
 .taskRow { flex-wrap: wrap; }
 .taskCard { max-width: 220px; }
 @media (max-width: 640px) { .taskCard { max-width: 150px; } }
+/* 7 张任务卡在小屏横屏下排两行，避免挤成一条窄缝、孩子点不准 */
+@media (max-height: 560px) {
+  #taskPick .taskRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  #taskPick .taskCard { max-width: none; height: 140px; }
+  #taskPick .taskEmoji { font-size: 64px; }
+}
 
 /* 镇长供货委托：来电 → 供货单 → 装车核对 → 送回店铺 */
 .ordMask { position: fixed; inset: 0; z-index: 34; padding: 10px; display: flex; align-items: center; justify-content: center; background: rgba(23, 22, 29, .44); pointer-events: auto; }

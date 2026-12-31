@@ -17,7 +17,7 @@ await page.waitForFunction(() => !document.body.classList.contains('booting'), n
 
 // 复现加载态：booting 时用小镇静帧兜底，封面 UI 不抢先出现
 await page.evaluate(() => document.body.classList.add('booting'));
-await page.waitForTimeout(350);
+await page.waitForFunction(() => getComputedStyle(document.querySelector('#cover')).opacity === '0', null, { timeout: 3000 }).catch(() => {});
 const early = await page.evaluate(() => ({
   bg: getComputedStyle(document.body).backgroundImage,
   coverOpacity: getComputedStyle(document.querySelector('#cover')).opacity,

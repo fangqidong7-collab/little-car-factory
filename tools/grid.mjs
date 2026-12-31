@@ -116,11 +116,11 @@ await page.click('#siteRoadSkip'); await wait(500);
 const g2 = await page.evaluate(([gx, gz]) => JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`], [rc.gx, rc.gz]);
 const starsAfter = (await save()).totalStars;
 ok('跳过修路成路', g2 === 'r', `${rc.gx},${rc.gz} → ${g2}`);
-ok('扣星 1 星=5 米（一格 2 星）', starsBefore - starsAfter === 2, `${starsBefore} → ${starsAfter}`);
+ok('跳过修路按 50 星/格扣', starsBefore - starsAfter === 50, `${starsBefore} → ${starsAfter}`);
 await shot('05-road-skip');
 
 // 4. 修路（工程车接力）：四步选车 + 按住
-await font({ totalStars: 20 });
+await font({ totalStars: 120 });
 await page.click('#siteRoad'); await wait(500);
 const rc2 = await clickHint();
 ok('修路确认框出现', await page.evaluate(() => !document.querySelector('#siteRoadBox').hidden));
@@ -146,11 +146,12 @@ for (let st = 0; st < 4; st++) {
   const btn = await page.locator('#siteHold').boundingBox();
   await page.mouse.move(btn.x + btn.width / 2, btn.y + btn.height / 2);
   await page.mouse.down();
-  await until(() => page.evaluate(() => window.__t.site.roadJob?.state !== 'work'), 15000);
+  await until(() => page.evaluate(() => window.__t.site.roadJob?.state !== 'work'), 45000);
   await page.mouse.up();
   await wait(200);
   await shot(`08-road-done-${st}`);
-  await until(() => page.evaluate(() => window.__t.site.phase === 'map' || window.__t.site.roadJob?.state === 'ask'), 8000);
+  // 软件 WebGL 慢帧下 dt 被钳到 0.05s，车辆退场 1.15s 会拉长，给足等待时间
+  await until(() => page.evaluate(() => window.__t.site.phase === 'map' || window.__t.site.roadJob?.state === 'ask'), 30000);
 }
 ok('修路接力结束回地图', await inMap());
 const g3 = await page.evaluate(([gx, gz]) => JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).townGrid[`${gx},${gz}`], [rc2.gx, rc2.gz]);

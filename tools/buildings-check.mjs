@@ -90,7 +90,8 @@ const dressed = await page.evaluate(() => {
   const h = window.__t.account.builtHouses.find((x) => x.gx === -2 && x.gz === -2);
   return { stars: window.__t.account.totalStars, c: h.c, w: h.w, d: h.d };
 });
-ok('1 星换屋顶/外墙/装饰', dressed.stars === before - 3 && dressed.c === 'blue' && dressed.w === 'mint' && dressed.d?.includes('flowers'), JSON.stringify(dressed));
+const dressCost = await page.evaluate(() => window.__t.prices.PAINT_STARS * 2 + window.__t.prices.DECOR_STARS);
+ok('按定价换屋顶/外墙/装饰', dressed.stars === before - dressCost && dressed.c === 'blue' && dressed.w === 'mint' && dressed.d?.includes('flowers'), JSON.stringify({ ...dressed, cost: dressCost }));
 await page.screenshot({ path: path.join(root, 'tools/buildings-dress.png') });
 
 // 5) 新楼能进入盖房子施工流程（墙/门面/细节 + 屋顶选色）

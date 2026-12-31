@@ -43,9 +43,10 @@ await page.click('#siteTask'); await wait(500);
 await shot('01-task-pick');
 const cards = await page.evaluate(() => [...document.querySelectorAll('#taskPick .taskCard')].map((c) => { const r = c.getBoundingClientRect(); const img = c.querySelector('img'); const no = c.querySelector('.taskNo'); return { id: c.id, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom), img: img && img.getAttribute('src'), loaded: img ? img.complete && img.naturalWidth > 0 : false, nat: img ? img.naturalWidth : 0, no: no ? no.textContent.trim() : '' }; }));
 console.log('任务卡片', JSON.stringify(cards));
-ok('出任务三张卡片', cards.length === 3 && cards.every((c) => c.loaded && c.w > 80 && c.h > 80));
-ok('三张卡片都在画面内', cards.every((c) => c.x >= 0 && c.r <= W && c.y >= 0 && c.b <= H));
-ok('三张卡片互不重叠', !overlap(cards[0], cards[1]) && !overlap(cards[1], cards[2]) && !overlap(cards[0], cards[2]));
+const withImg = cards.filter((c) => c.img);
+ok('出任务七张卡片', cards.length === 7 && cards.every((c) => c.w > 80 && c.h > 80) && withImg.length === 6 && withImg.every((c) => c.loaded));
+ok('七张卡片都在画面内', cards.every((c) => c.x >= 0 && c.r <= W && c.y >= 0 && c.b <= H));
+ok('七张卡片互不重叠', cards.every((c, i) => cards.slice(i + 1).every((d) => !overlap(c, d))));
 const tb = await box('#taskPick .taskBox'), tc = await box('#taskClose');
 ok('出任务关闭按钮在弹窗右上角', !!tb && !!tc && tc.y < tb.y + 60 && tc.r > tb.r - 80 && tc.r <= tb.r, JSON.stringify({ tb, tc }));
 

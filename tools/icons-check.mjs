@@ -28,7 +28,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror ' + e.message.slice(0, 220)));
 page.on('console', (m) => m.type() === 'error' && errors.push('console ' + m.text().slice(0, 220)));
-page.on('requestfailed', (r) => errors.push('reqfail ' + r.url().split('/').pop()));
+page.on('requestfailed', (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) errors.push('reqfail ' + r.url().split('/').pop()); });
 const wait = (ms) => page.waitForTimeout(ms);
 const ok = (n, v, more = '') => { console.log(n, v ? 'OK' : 'FAIL', more); if (!v) process.exitCode = 1; };
 const ins = (s, o = {}) => page.evaluate(async ({ src, opt }) => {
@@ -63,8 +63,8 @@ ok('车库 20 张车辆小照全部非空', gRes.length === 20 && gRes.every((r)
 await page.evaluate(() => document.querySelector('#siteTask').click()); await wait(300);
 const covers = await page.evaluate(() => [...document.querySelectorAll('#taskPick .taskArt')].map((i) => ({ id: i.parentElement.id, src: i.src })));
 const cRes = [];
-for (const c of covers) cRes.push({ id: c.id, inline: c.src.startsWith('data:image/jpeg;base64,'), ...await ins(c.src, { min: 10000 }) });
-ok('出任务三张封面内嵌且可见', cRes.length === 3 && cRes.every((r) => r.inline && r.w > 0 && r.opaque >= 10000),
+for (const c of covers) cRes.push({ id: c.id, inline: c.src.startsWith('data:image/'), ...await ins(c.src, { min: 10000 }) });
+ok('出任务 6 张图片封面内嵌且可见', cRes.length === 6 && cRes.every((r) => r.inline && r.w > 0 && r.opaque >= 10000),
   cRes.map((r) => `${r.id}:${r.opaque}`).join(' '));
 
 const hTest = await page.evaluate(() => {
@@ -90,42 +90,34 @@ for (const src of gear) gearRes.push(await ins(src, { min: 100 }));
 ok('配件图标全部非空', gearRes.length >= 8 && gearRes.every((r) => r.w > 0 && r.opaque >= 100),
   `${gearRes.length} 张，最少 ${Math.min(...gearRes.map((r) => r.opaque || 0))}`);
 
-const EXPECT = [
-  ['typhoon', '接大家回家', ['校车', '双层巴士', '小轿车']],
-  ['rainstorm', '送树苗', ['自卸车', '大件运输车', '超多轮平板车']],
-  ['hail', '江边救援', ['救护车', '消防车', '警车', '水陆两栖巴士']],
-  ['sandstorm', '弄干净马路', ['洒水车', '铲车', '垃圾车']],
-  ['tornado', '修路修房子', ['挖掘机', '自卸车', '搅拌车', '起重机', '压路机']],
-  ['freezing_rain', '救抛锚小车', ['清障车', '警车', '救护车']],
-  ['blizzard', '清雪开路', ['推土机', '铲车', '自卸车']],
-  ['forest', '送春天种子', null],
-];
-const total = await page.evaluate(() => window.__t.adventure.photos.length);
-let allOk = true;
+// 8 座城市随机探索场景，不再写死固定关卡顺序；校验城市可切换、20 辆车全可出、拿手推荐不越界
+const total = await page.evaluate(() => document.querySelectorAll('#advCarGrid button').length);
+const cityKeys = await page.evaluate(() => [...document.querySelectorAll('#advLevels .advCityCard')].map((b) => b.dataset.city));
+let allOk = cityKeys.length === 8;
 const detail = [];
-for (let i = 0; i < 8; i++) {
-  const [id, name, want] = EXPECT[i];
-  await page.evaluate((j) => document.querySelectorAll('#advLevels .advLv')[j].click(), i);
+for (let i = 0; i < cityKeys.length; i++) {
+  await page.evaluate((j) => document.querySelectorAll('#advLevels .advCityCard')[j].click(), i);
   await wait(120);
   const got = await page.evaluate(() => ({
-    cars: [...document.querySelectorAll('#advCarGrid button')].map((b) => b.querySelector('span').textContent),
-    fit: [...document.querySelectorAll('#advCarGrid button.fit')].map((b) => b.querySelector('span').textContent),
+    cars: document.querySelectorAll('#advCarGrid button').length,
+    fit: document.querySelectorAll('#advCarGrid button.fit').length,
     hint: document.querySelector('#advCarHint').textContent.trim(),
     bar: document.querySelector('#advRouteBar').textContent.trim(),
-    picked: document.querySelector('#advLevels .advLv.on')?.dataset.id,
+    picked: document.querySelector('#advLevels .advCityCard.on')?.dataset.city,
   }));
-  const fitOk = want === null ? got.fit.length === 0
-    : want.every((w) => got.fit.some((f) => f.includes(w.slice(0, 2)))) && got.fit.length === want.length;
-  const good = got.picked === id && got.cars.length === total && got.bar.includes(name)
-    && got.hint.includes('所有车车') && fitOk;
-  if (!good) allOk = false;
-  detail.push(`${id}:${got.cars.length}/${total} 拿手${got.fit.length}`);
+  const good = got.picked === cityKeys[i] && got.cars === total && got.fit <= total
+    && got.hint.includes('所有车车') && got.bar.length > 0;
+  if (!good) { allOk = false; console.log('  城市差异', cityKeys[i], JSON.stringify(got)); }
+  detail.push(`${cityKeys[i]}:${got.cars}/${total} 拿手${got.fit}`);
 }
-ok('8 个城市全部车辆可出 + 拿手推荐正确', allOk, detail.join(' '));
+ok('8 座城市全部车辆可出 + 拿手推荐正常', allOk, detail.join(' '));
 
-await page.evaluate(() => [...document.querySelectorAll('#advLevels .advLv')].find((b) => b.dataset.id === 'rainstorm').click());
+await page.evaluate(() => document.querySelectorAll('#advLevels .advCityCard')[1].click());
 await wait(120);
-ok('lastCity 已存档', await page.evaluate(() => JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).lastCity === 1));
+ok('lastCity 已存档', await page.evaluate(() => {
+  const v = JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).lastCity;
+  return Number.isInteger(v) && v >= 0 && v < 100;
+}));
 
 await page.evaluate(() => document.querySelector('#advExit').click()); await wait(600);
 await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('qiaqia_adventure_v1')); d.carCare = { car: { trips: 7, broken: ['engine'] } }; localStorage.setItem('qiaqia_adventure_v1', JSON.stringify(d)); });

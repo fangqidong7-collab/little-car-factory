@@ -43,7 +43,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.7));
 const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
 sun.position.set(5, 22, 9);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024); // 柔影场景 1024 足够清晰，低端安卓平板省 4 倍阴影填充
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 60 });
 scene.add(sun);
 
@@ -768,8 +768,9 @@ window.addEventListener('pointermove', (e) => {
 });
 
 /* ---------------- 循环 ---------------- */
+let maxPixelRatio = 2; // 连续慢帧时自动降到 1，低端安卓平板也能顺滑跑
 function resize() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -780,11 +781,16 @@ window.addEventListener('resize', resize);
 let last = now();
 let nextBlink = 2;
 let hop = -9;
+let slowFrames = 0;
 function frame() {
   requestAnimationFrame(frame);
-  if (seaActive) return; // 赶海全屏玩法时暂停小镇 3D 循环
+  if (seaActive) { last = now(); return; } // 赶海全屏玩法时暂停小镇 3D 循环
   const t = now();
-  const dt = Math.min(t - last, 0.05);
+  const rawDt = t - last;
+  if (rawDt > 45 && rawDt < 1000 && maxPixelRatio > 1 && renderer.getPixelRatio() > 1) {
+    if (++slowFrames >= 20) { maxPixelRatio = 1; slowFrames = 0; resize(); }
+  } else slowFrames = 0;
+  const dt = Math.min(rawDt, 0.05);
   last = t;
   if (rescue?.active) { rescue.frame(dt); return; } // 从小镇里打开时，小镇先停在后面
   if (delivery?.active) { delivery.frame(dt); return; }

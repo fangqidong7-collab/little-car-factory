@@ -70,7 +70,8 @@ const B = await page.evaluate(() => {
   const bubbles = [];
   const oldBubble = a.bubble.bind(a);
   a.bubble = (t) => { bubbles.push(t); oldBubble(t); };
-  for (let k = 0; k < 260; k++) a.frame(1 / 60);
+  // 三车道都排着车时主角只能低速跟车，给足 10 秒挪到排队触发线
+  for (let k = 0; k < 600; k++) a.frame(1 / 60);
   a.bubble = oldBubble;
   return {
     gateX: gate.x, ask: !!a.ask, px: a.x, cx: c.x, cLane: c.lane, cPush: c.push,

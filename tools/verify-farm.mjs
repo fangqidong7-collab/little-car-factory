@@ -1,6 +1,6 @@
 // 阳光农场一期回归：激活 / 圈地 / 扩容搬家 / 领养占格 / 源头限次 / 兑换不限 / 装饰防雨 / 触屏手势
 import { chromium } from 'playwright-core';
-const URL = 'http://127.0.0.1:8080/';
+const URL = process.env.VERIFY_BASE || 'http://127.0.0.1:8080/';
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const ok = (n, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extra); if (!v) process.exitCode = 1; };
 
@@ -13,7 +13,7 @@ await page.waitForTimeout(1200);
 await page.evaluate(() => localStorage.setItem('qiaqia_adventure_v1', JSON.stringify({ named: true, driverName: '恰恰', totalStars: 500, muted: true })));
 await page.reload();
 await page.waitForTimeout(1200);
-await page.click('#start');
+await page.evaluate(() => document.querySelector('#start').click());
 await page.waitForTimeout(600);
 
 // 1) 知识小铺「徽章图鉴」激活畜牧站功能

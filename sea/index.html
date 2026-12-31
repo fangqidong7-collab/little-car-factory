@@ -90,7 +90,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 #tip svg { width: 20px; height: 20px; }
 
 /* 结算卡 */
-#result { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 40, 60, .38); backdrop-filter: blur(2px); }
+#result { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(20, 40, 60, .38); backdrop-filter: blur(2px); }
 .resCard { width: min(86%, 340px); padding: 22px 20px 20px; background: var(--paper); border: 5px solid var(--ink); border-radius: 34px; box-shadow: 0 10px 0 var(--ink); text-align: center; animation: cardDrop .42s cubic-bezier(.2, 1.3, .4, 1) both; }
 @keyframes cardDrop { from { transform: translateY(-40px) scale(.86); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
 .resCard h2 { margin: 0; font-size: 27px; font-weight: 900; letter-spacing: 1px; }
@@ -201,7 +201,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       <svg class="shell" viewBox="0 0 24 24"><path d="M9 3.4h6" stroke="#5b3e2d" stroke-width="3.2" stroke-linecap="round"/><circle cx="12" cy="14" r="8.2" fill="#ffe4bd" stroke="#5b3e2d" stroke-width="3.4"/><path d="M12 9.4V14l3 2" fill="none" stroke="#5b3e2d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="num"><b id="timeLeft">60</b><small>秒</small></span>
       <span class="bar"><i id="timeBar"></i></span>
-      <span class="cnt"><svg viewBox="0 0 48 42"><path d="M24 38C17 35 9 28 6 19c-2-7 2-12 6-10 1-4 6-5 8-2 2-4 6-4 8 0 2-3 7-2 8 2 4-2 8 3 6 10-3 9-11 16-18 19z" fill="#fbe9cd" stroke="#7a5138" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 35c-2-9-5-18-10-25M24 35c-1-10-1-19 0-27M24 35c2-9 5-18 10-25M24 35c5-7 10-14 14-21M24 35c-5-7-10-14-14-21" fill="none" stroke="#e3b385" stroke-width="2.4" stroke-linecap="round"/><path d="M14 22c-1-5 0-9 2-12" fill="none" stroke="#fff6e6" stroke-width="2" stroke-linecap="round" opacity=".9"/><path d="M19 34h10l2.4 5.8H16.6z" fill="#f1a98d" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/></svg><b id="cnt">0</b></span>
+      <span class="cnt"><svg viewBox="0 0 24 24"><path d="M12 2.4l3 6.2 6.8.9-5 4.7 1.3 6.8L12 17.7 5.9 21l1.3-6.8-5-4.7 6.8-.9z" fill="#f7bf56" stroke="#5b3e2d" stroke-width="2.4" stroke-linejoin="round"/></svg><b id="cnt">0</b></span>
     </div>
     <button class="hBtn" id="btnExit" aria-label="退出">
       <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" stroke="#5b3e2d" stroke-width="4" stroke-linecap="round"/></svg>
@@ -239,18 +239,18 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       <h2>满载回家啦！</h2>
       <div class="sub">60 秒收获满满</div>
       <div class="resGrid">
-        <div class="resItem"><div class="pic" data-ic="scallop"></div><b id="rc-scallop">×0</b><span>扇贝</span></div>
-        <div class="resItem"><div class="pic" data-ic="crab"></div><b id="rc-crab">×0</b><span>螃蟹</span></div>
-        <div class="resItem"><div class="pic" data-ic="hermit"></div><b id="rc-hermit">×0</b><span>寄居蟹</span></div>
-        <div class="resItem"><div class="pic" data-ic="shrimp"></div><b id="rc-shrimp">×0</b><span>虾</span></div>
+        <div class="resItem"><div class="pic" data-ic="scallop"></div><b id="rc-scallop">×0</b><span>扇贝 1★</span></div>
+        <div class="resItem"><div class="pic" data-ic="crab"></div><b id="rc-crab">×0</b><span>螃蟹 3★</span></div>
+        <div class="resItem"><div class="pic" data-ic="hermit"></div><b id="rc-hermit">×0</b><span>寄居蟹 2★</span></div>
+        <div class="resItem"><div class="pic" data-ic="shrimp"></div><b id="rc-shrimp">×0</b><span>虾 1★</span></div>
       </div>
       <div class="resStars">
         <svg viewBox="0 0 24 24"><path d="M12 2.4l3 6.2 6.8.9-5 4.7 1.3 6.8L12 17.7 5.9 21l1.3-6.8-5-4.7 6.8-.9z" fill="#fff" stroke="#5b3e2d" stroke-width="2.4" stroke-linejoin="round"/></svg>
         <b>+18</b><span style="font-size:16px">颗星</span>
       </div>
       <div class="resBtns">
-        <button class="pri" type="button">再去赶海</button>
-        <button type="button">带回小镇</button>
+        <button class="pri" id="btnAgain" type="button">再去赶海</button>
+        <button id="btnBackTown" type="button">带回小镇</button>
       </div>
     </div>
   </div>
@@ -512,9 +512,13 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   const ROUND = 60;
   const GOOD = ['scallop', 'crab', 'hermit', 'shrimp'];
   const BAD = ['rock', 'jelly', 'wood'];
+  const PRICE = { scallop: 1, shrimp: 1, hermit: 2, crab: 3 }; // 稀有的更值钱，一局约 20~30 颗星
+  const STAR_CAP = 30;
   let WW = 0;
   let objects = [];
   let cnt = 0;
+  let starSum = 0;
+  let lastStars = 0;
   let counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
   let camX = 0;
   let timeLeft = ROUND;
@@ -602,7 +606,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   function updateHud() {
     $('#timeLeft').textContent = String(Math.max(0, Math.ceil(timeLeft)));
-    $('#cnt').textContent = String(cnt);
+    $('#cnt').textContent = String(Math.min(starSum, STAR_CAP));
     const bar = $('#timeBar');
     if (bar) bar.style.width = clamp((timeLeft / ROUND) * 100, 0, 100) + '%';
     $('#hudPill').classList.toggle('low', timeLeft <= 10 && !ended);
@@ -613,8 +617,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     o.inner.classList.add('got');
     setTimeout(() => o.el.remove(), 380);
     cnt += 1;
+    const price = PRICE[o.type] || 1;
+    starSum += price;
     counts[o.type] = (counts[o.type] || 0) + 1;
-    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, o.name + ' +1', false);
+    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, o.name + ' +' + price + '★', false);
     updateHud();
     blip(640 + Math.min(cnt, 12) * 24, 0.09, 'sine', 0.055);
   }
@@ -731,7 +737,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
         setPetBack(dy < -8 && Math.abs(dy) > Math.abs(dx));
       }
     }
-    hero.classList.toggle('moving', running);
+    hero.classList.toggle('moving', running || (dragId !== null && dragMoved));
     if (heroY < seaMin) heroY += Math.min(seaMin - heroY, 240 * dt);
     heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
     heroX = clamp(heroX, 4, WW - 236 * k - 8);
@@ -804,9 +810,12 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   function finish() {
     ended = true;
     tgt = null;
-    if (dragId !== null) { dragId = null; }
+    dragId = null; dragLast = null; dragMoved = false;
+    hero.classList.remove('moving');
     const kinds = Object.values(counts).filter((n) => n > 0).length;
-    const stars = cnt + kinds * 3;
+    // 扇贝/虾 1★、寄居蟹 2★、螃蟹 3★，凑齐种类有少量加成，单局最多带回 30 颗星
+    const stars = Math.min(STAR_CAP, starSum + kinds);
+    lastStars = stars;
     GOOD.forEach((t) => {
       const el = document.getElementById('rc-' + t);
       if (el) el.textContent = '×' + (counts[t] || 0);
@@ -814,7 +823,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     const sb = document.querySelector('#result .resStars b');
     if (sb) sb.textContent = '+' + stars;
     const sub = document.querySelector('#result .sub');
-    if (sub) sub.textContent = cnt >= 18 ? '60 秒装满一大车！' : cnt >= 10 ? '60 秒收获真不少！' : '60 秒也捡到不少啦';
+    if (sub) sub.textContent = stars >= STAR_CAP ? '60 秒满载而归，星星装满啦！' : stars >= 18 ? '60 秒收获真不少！' : '60 秒也捡到不少啦';
     $('#result').hidden = false;
   }
 
@@ -822,8 +831,13 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     world.innerHTML = '';
     objects = [];
     cnt = 0;
+    starSum = 0;
+    lastStars = 0;
     counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
     ended = false;
+    dragId = null; dragLast = null; dragMoved = false;
+    hero.classList.remove('moving', 'hurt');
+    setPetBack(false);
     hurtT = 0;
     timeLeft = ROUND;
     shownTime = ROUND;
@@ -875,33 +889,44 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     raf = requestAnimationFrame(loop);
   }
 
-  // ---- 输入：手指按住沙滩拖动，小人推着车跟着走 ----
-  let dragId = null;
-  function toWorld(e) {
+  // ---- 输入：手指按着拖，小推车按手指位移跟手移动（不是点前方再跑过去） ----
+  let dragId = null, dragLast = null, dragMoved = false;
+  function dragBy(e) {
     const r = stage.getBoundingClientRect();
-    const lx = (e.clientX - r.left) / r.width * L.W;
-    const ly = (e.clientY - r.top) / r.height * L.H;
-    return { x: lx + camX, y: ly };
-  }
-  function steer(e) {
-    if (ended) return;
-    const p = toWorld(e);
-    tgt = { x: clamp(p.x, 60, WW - 30), y: p.y };
+    const sx = r.width / L.W || 1, sy = r.height / L.H || 1;
+    const dx = (e.clientX - dragLast.x) / sx;
+    const dy = (e.clientY - dragLast.y) / sy;
+    dragLast = { x: e.clientX, y: e.clientY };
+    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) return;
+    dragMoved = true;
+    heroX += dx;
+    heroY += dy;
+    const seaMin = (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
+    heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
+    heroX = clamp(heroX, 4, WW - 236 * L.heroK - 8);
+    if (Math.abs(dx) > 1 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
+    setPetBack(dy < -8 && Math.abs(dy) > Math.abs(dx));
   }
   stage.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('#hud, #result, #petBtn, #pickMask')) return;
+    if (ended || e.target.closest('#hud, #result, #petBtn, #pickMask')) return;
     dragId = e.pointerId;
+    dragLast = { x: e.clientX, y: e.clientY };
+    dragMoved = false;
+    tgt = null;
+    setPetBack(false);
     try { stage.setPointerCapture(e.pointerId); } catch (err) {}
-    steer(e);
     sfxTap();
   });
   stage.addEventListener('pointermove', (e) => {
-    if (dragId === e.pointerId) steer(e);
+    if (dragId === e.pointerId) dragBy(e);
   });
   const release = (e) => {
     if (dragId !== e.pointerId) return;
     dragId = null;
-    tgt = null; setPetBack(false); // 松手就停下来
+    dragLast = null;
+    dragMoved = false;
+    tgt = null;
+    setPetBack(false); // 松手就停下来
   };
   stage.addEventListener('pointerup', release);
   stage.addEventListener('pointercancel', release);
@@ -1002,11 +1027,13 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   $('#pkGo').addEventListener('click', () => { applyPet(pickSel); closePick(); blip(720, 0.09, 'sine', 0.05); });
   $('#pickMask').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePick(); });
   applyPet(savedPet());
-  $('#btnExit').addEventListener('click', () => { window.parent?.postMessage({ type: 'sea-exit' }, '*'); });
+  $('#btnExit').addEventListener('click', () => { window.parent?.postMessage({ type: 'sea-exit', stars: lastStars }, '*'); });
+  $('#btnAgain').addEventListener('click', () => { resetWorld(); blip(720, 0.09, 'sine', 0.05); });
+  $('#btnBackTown').addEventListener('click', () => { window.parent?.postMessage({ type: 'sea-exit', stars: lastStars }, '*'); });
 
   // 测试钩子
   window.__mock = {
-    result() { counts = { scallop: 4, crab: 3, hermit: 3, shrimp: 4 }; cnt = 14; updateHud(); finish(); },
+    result() { counts = { scallop: 4, crab: 3, hermit: 3, shrimp: 4 }; cnt = 14; starSum = 23; updateHud(); finish(); },
     noresult() { $('#result').hidden = true; ended = false; },
     freeze() { frozen = true; },
     resume() { frozen = false; },

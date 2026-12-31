@@ -528,7 +528,11 @@ function closeSea() {
   goTown();
 }
 window.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'sea-exit') closeSea();
+  if (e.data && e.data.type === 'sea-exit') {
+    const gain = Math.max(0, Math.min(30, Number(e.data.stars) || 0));
+    if (gain > 0) { addStars(gain); persistAccount(); }
+    closeSea();
+  }
 });
 
 // 凑十乐：从小镇出发的拍牌小游戏，全屏 DOM 图层，回小镇时保存当前这盘

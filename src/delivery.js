@@ -107,6 +107,8 @@ export class Delivery {
     this.stockAt = 0;
     this.stockTimer = 0;
     this.loadedCount = 0;
+    this.loadDoneAt = undefined;
+    this.driveTime = 0;
     this.delivered = false;
     this.t = 0;
     this.time = 0;
@@ -263,13 +265,16 @@ export class Delivery {
 
   updateCount() {
     this.$('dCount').textContent = `🚚 已装车 ${this.loadedCount} / ${this.crates.length}`;
+    if (this.loadedCount < this.crates.length) this.$('dText').textContent = '📦 货齐啦！把货箱一件件搬上车';
   }
 
   spot(cx, cy, value = 0) {
     this.camera.updateMatrixWorld();
     this.ray.setFromCamera(new THREE.Vector2((cx / window.innerWidth) * 2 - 1, 1 - (cy / window.innerHeight) * 2), this.camera);
     const { origin: o, direction: d } = this.ray.ray;
-    return o.clone().addScaledVector(d, (value - o.y) / d.y);
+    if (Math.abs(d.y) < 1e-4) return null;
+    const p = o.clone().addScaledVector(d, (value - o.y) / d.y);
+    return Number.isFinite(p.x) && Number.isFinite(p.z) ? p : null;
   }
 
   hitCrate(x, y) {
@@ -282,23 +287,34 @@ export class Delivery {
 
   down(e) {
     if (!this.active || this.phase !== 'load' || e.target !== this.canvas) return;
+    if (e.cancelable) e.preventDefault();
     const c = this.hitCrate(e.clientX, e.clientY);
-    if (!c) return;
-    e.stopPropagation();
-    this.drag = { crate: c, x: e.clientX, y: e.clientY, moved: 0 };
-    sfx.pop();
+    if (c) {
+      e.stopPropagation();
+      this.drag = { crate: c, x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
+      sfx.pop();
+      return;
+    }
+    // 装完货点货车也能出发；没装完就给提示，不再默默卡住
+    const p = this.spot(e.clientX, e.clientY, 0);
+    if (p && Math.hypot(p.x - 3.9, p.z - 1.4) < 4.2) {
+      if (this.crates.length && this.loadedCount >= this.crates.length) this.beginDrive();
+      else { sfx.nope(); this.$('dText').textContent = `还有 ${this.crates.length - this.loadedCount} 箱货没搬上车哦`; }
+    }
   }
 
   move(e) {
     const d = this.drag;
-    if (!this.active || this.phase !== 'load' || !d) return;
+    if (!this.active || this.phase !== 'load' || !d || e.pointerId !== d.id) return;
     d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x, e.clientY - d.y));
     const p = this.spot(e.clientX, e.clientY, 0);
+    if (!p) return;
     d.crate.position.set(clamp(p.x, -9, 9), 0.05, clamp(p.z, 1.5, 9));
   }
 
-  up() {
+  up(e) {
     const d = this.drag;
+    if (e && d && e.pointerId !== undefined && e.pointerId !== d.id) return;
     this.drag = null;
     if (!this.active || this.phase !== 'load' || !d) return;
     const c = d.crate;
@@ -316,11 +332,16 @@ export class Delivery {
     say(GOODS[c.userData.id].line);
     sfx.ding();
     this.updateCount();
+    if (this.loadedCount >= this.crates.length) {
+      this.loadDoneAt = this.time;
+      this.$('dText').textContent = '🚚 货都装好啦，点一点货车出发！';
+    }
   }
 
   beginDrive() {
     this.phase = 'drive';
     this.t = 0;
+    this.driveTime = 0;
     const o = activeOrder();
     if (o) { o.stage = 'deliver'; persistAccount(); }
     this.driveSeg = 0;
@@ -342,7 +363,10 @@ export class Delivery {
     const s = SHOPS[this.shop];
     this.$('dGot').textContent = `⭐ +4  ${s.name}开张啦！`;
     sfx.badge();
-    markDelivered(true);
+    if (!markDelivered(true)) {
+      const o = activeOrder();
+      if (o) { o.stage = 'deliver'; persistAccount(); markDelivered(true); }
+    }
     this.$('dStars').textContent = `⭐ ${account.totalStars}`;
     say(`ord_thanks_${this.shop}`);
   }
@@ -401,21 +425,35 @@ export class Delivery {
         if (f.t >= 1) { f.crate.visible = false; this.flying.splice(i, 1); }
       }
       if (this.ring) this.ring.scale.setScalar(1 + Math.sin(this.time * 5) * 0.12);
+      // 装齐后即使飞箱动画被中断/卡住，也强制完成发车，绝不把任务卡在装车界面
+      const allLoaded = this.crates.length > 0 && this.loadedCount >= this.crates.length;
+      if (allLoaded && this.loadDoneAt === undefined) this.loadDoneAt = this.time;
+      if (allLoaded && this.time - this.loadDoneAt > 1.2) {
+        this.flying.length = 0;
+        this.crates.forEach((c) => { c.visible = false; });
+      }
       if (!this.flying.length && !this.crates.some((c) => c.visible) && this.phase === 'load') this.beginDrive();
     }
     if (this.phase === 'drive') {
+      this.driveTime += dt;
       let rem = dt * 11;
-      while (rem > 0 && this.driveSeg < this.pts.length - 1) {
+      let guard = 0;
+      while (rem > 0 && this.driveSeg < this.pts.length - 1 && guard++ < 8) {
         const a = this.pts[this.driveSeg], b = this.pts[this.driveSeg + 1];
         const d = b.clone().sub(a), len = d.length();
-        const step = Math.min(rem, len - this.truck.position.distanceTo(a));
+        const step = Math.min(rem, Math.max(0, len - this.truck.position.distanceTo(a)));
+        if (step <= 1e-6) { this.driveSeg++; this.truck.position.copy(b); continue; }
         this.truck.position.addScaledVector(d.normalize(), step);
         this.truck.rotation.y = -Math.atan2(d.z, d.x);
         rem -= step;
         if (this.truck.position.distanceTo(b) < 0.05) { this.driveSeg++; this.truck.position.copy(b); }
       }
       this.keeper.position.y = Math.abs(Math.sin(this.time * 10)) * 0.35;
-      if (this.driveSeg >= this.pts.length - 1) this.finishDelivery();
+      if (this.driveSeg >= this.pts.length - 1 || this.driveTime > 8) {
+        this.driveSeg = this.pts.length - 1;
+        this.truck.position.copy(this.pts[this.pts.length - 1]);
+        this.finishDelivery();
+      }
     }
     if (this.phase === 'done' && this.stockAt <= 6) {
       this.stockTimer = (this.stockTimer || 0) + dt;

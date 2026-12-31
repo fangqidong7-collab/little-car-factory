@@ -442,7 +442,8 @@ export class Site {
   }
   startDelivery(shopId) {
     const s = SHOPS[shopId];
-    if (!s || this.delivery) return;
+    if (!s) return;
+    if (this.delivery) { this.map.remove(this.delivery.truck); this.delivery = null; }
     const [tx, tz] = s.pos;
     const pts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(tx, 0, 0), new THREE.Vector3(tx, 0, tz + 6.8)];
     const truck = buildDeliveryTruck();

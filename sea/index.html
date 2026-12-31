@@ -8,11 +8,11 @@
 :root { --ink: #5b3e2d; --paper: #fffaf0; --sun: #f7bf56; --red: #d9695a; --W: 390px; --H: 844px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body { display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #f5f1e5 0%, #e7eeef 70%, #dce7e9 100%); color: var(--ink);
-  font-family: "Noto Sans CJK SC", "Yuanti SC", "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; }
-#stage { position: relative; width: var(--W); height: var(--H); overflow: hidden; background: #d8eef4; transform-origin: center center; }
-#stage, #stage * { -webkit-user-drag: none; }
+  font-family: "Noto Sans CJK SC", "Yuanti SC", "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#stage { position: relative; width: var(--W); height: var(--H); overflow: hidden; background: #d8eef4; transform-origin: center center; touch-action: none; }
+#stage, #stage * { -webkit-user-drag: none; touch-action: none; }
 #bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #grain { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 
@@ -950,7 +950,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     washStats = { goods: 0, bads: 0 };
     counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
     ended = false;
-    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
+    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false; touchRescue = false;
     hero.classList.remove('moving', 'hurt');
     setPetBack(false);
     hurtT = 0;
@@ -1004,45 +1004,77 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     raf = requestAnimationFrame(loop);
   }
 
-  // ---- 输入：手指在哪，小推车就跟到哪（抓取式跟手拖动） ----
-  let dragId = null, dragLocal = null, dragGrab = null, dragMoved = false;
+  // ---- 输入：手指在哪，小推车就跟到哪（抓取式跟手拖动；触摸与鼠标双轨兼容） ----
+  let dragId = null, dragLocal = null, dragGrab = null, dragMoved = false, touchRescue = false;
   function localPt(e) {
     const r = stage.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width * L.W, y: (e.clientY - r.top) / r.height * L.H };
   }
-  stage.addEventListener('pointerdown', (e) => {
-    if (ended || e.target.closest('#hud, #result, #petBtn, #pickMask')) return;
-    const p = localPt(e);
+  const blocked = (t) => !!(t && t.closest && t.closest('#hud, #result, #petBtn, #pickMask'));
+  function startDrag(p, id) {
+    if (ended || dragId !== null || !p) return;
     const k = L.heroK;
     const cx = heroX + 130 * k - camX; // 车中心当前屏幕位置
-    const near = Math.abs(p.x - cx) < 130 * k && Math.abs(p.y - heroY) < 115 * k;
-    dragId = e.pointerId;
+    const near = Math.abs(p.x - cx) < 160 * k && Math.abs(p.y - heroY) < 140 * k;
+    dragId = id;
     dragLocal = p;
     // 按在车身上时保留抓取偏移，车不跳；按在别处时车中心直接跟到手指
     dragGrab = near ? { x: cx - p.x, y: heroY - p.y } : { x: 0, y: 0 };
     dragMoved = false;
     tgt = null;
     setPetBack(false);
-    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
-    sfxTap();
-  });
-  stage.addEventListener('pointermove', (e) => {
-    if (dragId !== e.pointerId) return;
-    const p = localPt(e);
+  }
+  function moveDrag(p, id) {
+    if (dragId !== id || !p) return;
     if (Math.abs(p.x - dragLocal.x) > 0.6 || Math.abs(p.y - dragLocal.y) > 0.6) dragMoved = true;
     dragLocal = p;
-  });
-  const release = (e) => {
-    if (dragId !== e.pointerId) return;
+  }
+  function endDrag(id) {
+    if (dragId !== id) return;
     dragId = null;
     dragLocal = null;
     dragGrab = null;
     dragMoved = false;
     tgt = null;
     setPetBack(false);
-  };
-  stage.addEventListener('pointerup', release);
-  stage.addEventListener('pointercancel', release);
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (blocked(e.target)) return;
+    touchRescue = false;
+    if (e.cancelable) e.preventDefault();
+    startDrag(localPt(e), 'p' + e.pointerId);
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    sfxTap();
+  });
+  window.addEventListener('pointermove', (e) => moveDrag(localPt(e), 'p' + e.pointerId), true);
+  window.addEventListener('pointerup', (e) => { if (!touchRescue) endDrag('p' + e.pointerId); }, true);
+  window.addEventListener('pointercancel', (e) => {
+    // 安卓平板/老 WebView 可能把拖动判成滚动而取消 pointer：交给 touchmove 继续接管，不松手
+    if (e.pointerType === 'touch') { touchRescue = true; return; }
+    endDrag('p' + e.pointerId);
+  }, true);
+  // 触摸兜底：不支持 PointerEvent 或中途 pointercancel 时仍能全程跟手
+  stage.addEventListener('touchstart', (e) => {
+    if (blocked(e.target)) return;
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    if (dragId === null) startDrag(localPt(t), 't' + t.identifier);
+  }, { passive: false });
+  stage.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    if (dragId !== null) moveDrag(localPt(t), dragId);
+  }, { passive: false });
+  stage.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (touchRescue || (dragId && dragId[0] === 't')) endDrag(dragId);
+    touchRescue = false;
+  }, { passive: false });
+  stage.addEventListener('touchcancel', (e) => {
+    e.preventDefault();
+    endDrag(dragId);
+    touchRescue = false;
+  }, { passive: false });
 
   // 键盘（桌面调试）：方向键 / WASD 走一段
   window.addEventListener('keydown', (e) => {

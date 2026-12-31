@@ -1069,6 +1069,7 @@ body.make10ing > :not(#scene):not(#m10UI) { visibility: hidden; }
 #taskMake10 .taskName { text-shadow: 0 0 5px #fff8e7, 0 0 5px #fff8e7, 0 1px 0 #fff8e7, 0 -1px 0 #fff8e7; }
 
 /* 3D 供货委托：店铺求助 → 出发帮忙 → 搬箱上车 → 送达 */
+body.delivering { overscroll-behavior: none; -webkit-touch-callout: none; touch-action: none; }
 body.delivering #head, body.delivering #chips, body.delivering .tools, body.delivering .garage, body.delivering #garageBar, body.delivering #bankBar, body.delivering #power, body.delivering #card, body.delivering #game, body.delivering #siteUI { display: none; }
 #deliveryUI { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 25; pointer-events: none; }
 #deliveryUI button { pointer-events: auto; }

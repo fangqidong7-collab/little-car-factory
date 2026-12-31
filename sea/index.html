@@ -29,6 +29,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 .objIn svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .objIn.washed { animation: washUp .58s cubic-bezier(.22,.9,.3,1.18) both; }
 @keyframes washUp { from { transform: translateY(36px) scale(.72); opacity: 0; } to { transform: none; opacity: 1; } }
+.objIn.dropped { animation: dropOut .56s cubic-bezier(.22,.9,.3,1.15) both; }
+@keyframes dropOut { 0% { transform: translate(-40px, -58px) scale(.68) rotate(-18deg); opacity: 0; } 55% { transform: translate(0, 3px) scale(1.06) rotate(4deg); opacity: 1; } 78% { transform: translate(0, -5px) scale(1); } 100% { transform: none; } }
 .objIn.got { animation: gotPop .34s ease-out forwards; }
 @keyframes gotPop { 0% { transform: scale(1); opacity: 1; } 35% { transform: scale(1.22) translateY(-6px); opacity: 1; } 100% { transform: scale(.5) translateY(-46px); opacity: 0; } }
 .objIn.hit { animation: hitShake .34s ease-out; }
@@ -220,7 +222,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   <div id="tip">
     <svg viewBox="0 0 24 24"><path d="M9 11V5.4a1.6 1.6 0 0 1 3.2 0V10m0-1.2a1.6 1.6 0 0 1 3.2 0V11m0-.8a1.6 1.6 0 0 1 3.2 0V15c0 3.6-2.6 6-6.2 6-2.8 0-4.2-1.2-5.4-3.4L6 13.6c-.6-1 .2-2.2 1.4-2 .8.1 1.3.6 1.6 1.4V11z" fill="#ffe4bd" stroke="#5b3e2d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-    <span>手指按住沙滩拖，小推车跟着走</span>
+    <span>按住小车拖，车跟着手指走</span>
   </div>
 
   <button id="petBtn" type="button" aria-label="换居民"><span id="petBtnPic"></span><span>换居民</span></button>
@@ -239,10 +241,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       <h2>满载回家啦！</h2>
       <div class="sub">60 秒收获满满</div>
       <div class="resGrid">
-        <div class="resItem"><div class="pic" data-ic="scallop"></div><b id="rc-scallop">×0</b><span>扇贝 1★</span></div>
-        <div class="resItem"><div class="pic" data-ic="crab"></div><b id="rc-crab">×0</b><span>螃蟹 3★</span></div>
-        <div class="resItem"><div class="pic" data-ic="hermit"></div><b id="rc-hermit">×0</b><span>寄居蟹 2★</span></div>
-        <div class="resItem"><div class="pic" data-ic="shrimp"></div><b id="rc-shrimp">×0</b><span>虾 1★</span></div>
+        <div class="resItem"><div class="pic" data-ic="scallop"></div><b id="rc-scallop">×0</b><span>扇贝 4只=1★</span></div>
+        <div class="resItem"><div class="pic" data-ic="crab"></div><b id="rc-crab">×0</b><span>螃蟹 3只=1★</span></div>
+        <div class="resItem"><div class="pic" data-ic="hermit"></div><b id="rc-hermit">×0</b><span>寄居蟹 3只=1★</span></div>
+        <div class="resItem"><div class="pic" data-ic="shrimp"></div><b id="rc-shrimp">×0</b><span>虾 4只=1★</span></div>
       </div>
       <div class="resStars">
         <svg viewBox="0 0 24 24"><path d="M12 2.4l3 6.2 6.8.9-5 4.7 1.3 6.8L12 17.7 5.9 21l1.3-6.8-5-4.7 6.8-.9z" fill="#fff" stroke="#5b3e2d" stroke-width="2.4" stroke-linejoin="round"/></svg>
@@ -512,13 +514,19 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   const ROUND = 60;
   const GOOD = ['scallop', 'crab', 'hermit', 'shrimp'];
   const BAD = ['rock', 'jelly', 'wood'];
-  const PRICE = { scallop: 1, shrimp: 1, hermit: 2, crab: 3 }; // 稀有的更值钱，一局约 20~30 颗星
+  const PER_STAR = { scallop: 4, shrimp: 4, hermit: 3, crab: 3 }; // 4 只扇贝/虾 换 1★；3 只寄居蟹/螃蟹 换 1★
   const STAR_CAP = 30;
+  const DROP_N = { jelly: 2, wood: 2, rock: 2 }; // 撞上障碍震落的海产数量：水母/漂流木/礁石各 2 只
   let WW = 0;
   let objects = [];
   let cnt = 0;
-  let starSum = 0;
   let lastStars = 0;
+  // 星数按「每类凑够几只」兑换：扇贝/虾 4 只 1★，寄居蟹/螃蟹 3 只 1★
+  function calcStars() {
+    let s = 0;
+    for (const t of GOOD) s += Math.floor((counts[t] || 0) / PER_STAR[t]);
+    return Math.min(STAR_CAP, s);
+  }
   let counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
   let camX = 0;
   let timeLeft = ROUND;
@@ -595,6 +603,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   const sfxTap = () => blip(520, 0.05, 'triangle', 0.03);
 
   function popAt(x, y, text, bad) {
+    x = clamp(x, 58, L.W - 58);
     const p = document.createElement('div');
     p.className = 'pop' + (bad ? ' bad' : '');
     p.textContent = text;
@@ -606,7 +615,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   function updateHud() {
     $('#timeLeft').textContent = String(Math.max(0, Math.ceil(timeLeft)));
-    $('#cnt').textContent = String(Math.min(starSum, STAR_CAP));
+    $('#cnt').textContent = String(calcStars());
     const bar = $('#timeBar');
     if (bar) bar.style.width = clamp((timeLeft / ROUND) * 100, 0, 100) + '%';
     $('#hudPill').classList.toggle('low', timeLeft <= 10 && !ended);
@@ -617,10 +626,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     o.inner.classList.add('got');
     setTimeout(() => o.el.remove(), 380);
     cnt += 1;
-    const price = PRICE[o.type] || 1;
-    starSum += price;
     counts[o.type] = (counts[o.type] || 0) + 1;
-    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, o.name + ' +' + price + '★', false);
+    const per = PER_STAR[o.type] || 4;
+    const rest = counts[o.type] % per;
+    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, rest === 0 ? o.name + ' +1★' : o.name + ' ' + rest + '/' + per, false);
     updateHud();
     blip(640 + Math.min(cnt, 12) * 24, 0.09, 'sine', 0.055);
   }
@@ -631,13 +640,52 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     setTimeout(() => o.el.remove(), 400);
     hurtT = 0.55;
     hero.classList.add('hurt');
-    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, '哎呀！', true);
+    const lost = dropGoods(o);
+    if (lost.length) {
+      popAt(o.x - camX + o.size / 2, o.y - o.size - 14, '哎呀！掉 ' + lost.length + ' 只', true);
+    } else {
+      popAt(o.x - camX + o.size / 2, o.y - o.size - 14, '哎呀！', true);
+    }
     blip(180, 0.16, 'sawtooth', 0.05);
-    $('#toastText').textContent = '绕开' + o.name + '！';
+    $('#toastText').textContent = lost.length
+      ? '撞到' + o.name + '！掉了 ' + lost.length + ' 只海产'
+      : '绕开' + o.name + '，别撞上！';
     setTimeout(() => hero.classList.remove('hurt'), 400);
     setTimeout(() => {
       if (!ended) $('#toastText').textContent = (tide === 'rising' || tide === 'high') ? '浪大啦，等退潮再去浅水！' : '潮退啦，推车捡海产去！';
     }, 1400);
+  }
+
+  // 撞到障碍的惩罚：把车里已收的海产震落回车后沙滩，还能回头捡回来
+  function dropGoods(o) {
+    const maxN = DROP_N[o.type] || 1;
+    const k = L.heroK;
+    const lost = [];
+    for (let i = 0; i < maxN; i++) {
+      const avail = GOOD.filter((t) => counts[t] > 0);
+      if (!avail.length) break;
+      const t = avail[Math.floor(Math.random() * avail.length)];
+      counts[t] -= 1;
+      cnt = Math.max(0, cnt - 1);
+      lost.push(t);
+    }
+    if (!lost.length) return lost;
+    updateHud();
+    let lane = 0;
+    for (let i = 1; i < 3; i++) if (Math.abs(L.lanes[i] - heroY) < Math.abs(L.lanes[lane] - heroY)) lane = i;
+    lost.forEach((t, i) => {
+      const back = heroDir > 0 ? -1 : 1;
+      const sx = clamp(heroX - camX + back * (34 * k + i * 44), 24, L.W - 64);
+      const drop = addObj(t, lane, sx + camX);
+      drop.y = clamp(heroY + (i % 2 ? 14 : -12), L.lanes[0] - 16, L.lanes[2] + 18);
+      drop.dropped = true;
+      drop.noPick = true;
+      setTimeout(() => { drop.noPick = false; }, 600);
+      drop.inner.classList.add('dropped');
+      setTimeout(() => drop.inner.classList.remove('dropped'), 640);
+      place(drop);
+    });
+    return lost;
   }
 
   // ---- 潮汐节拍：退潮捡海产 → 涨潮涌上来 → 等退潮浅水带刷新 ----
@@ -716,36 +764,79 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   }
 
   // ---- 主角自由行走 ----
+  function seaMinY() {
+    return (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
+  }
+
+  // 算出本帧位移（不直接改位置，交给 step 按子步走，避免快速跟手时穿过障碍）
   function stepHero(dt) {
     const k = L.heroK;
-    // 涨潮时浅水带被浪占着，三花猫进不去（被浪慢慢推回岸）
-    const seaMin = (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
-    if (tgt && tgt.y < seaMin) tgt = { x: tgt.x, y: seaMin + 24 };
+    const seaMin = seaMinY();
+    let dx = 0, dy = 0, running = false;
 
-    let running = false;
-    if (tgt) {
-      const dx = tgt.x - (heroX + 130 * k);
-      const dy = tgt.y - heroY;
+    if (dragId !== null && dragLocal) {
+      // 手指在哪，车就贴到哪：车中心跟着手指走（按在车身上时保留抓取偏移，不跳）
+      const gx = dragGrab ? dragGrab.x : 0;
+      const gy = dragGrab ? dragGrab.y : 0;
+      const tx = clamp(dragLocal.x + gx + camX - 130 * k, 4, WW - 236 * k - 8);
+      const ty = clamp(dragLocal.y + gy, seaMin, L.lanes[2] + 18);
+      dx = tx - heroX;
+      dy = ty - heroY;
       const dist = Math.hypot(dx, dy);
+      if (dist > 0.4) {
+        running = true;
+        const s = Math.min(dist, (hurtT > 0 ? 280 : 2400) * dt); // 几乎即时贴到手指；撞到障碍后先顿一下再跟手
+        dx = dx / dist * s;
+        dy = dy / dist * s;
+      } else {
+        dx = 0; dy = 0;
+      }
+    } else if (tgt) {
+      if (tgt.y < seaMin) tgt = { x: tgt.x, y: seaMin + 24 };
+      const ddx = tgt.x - (heroX + 130 * k);
+      const ddy = tgt.y - heroY;
+      const dist = Math.hypot(ddx, ddy);
       if (dist > 2.5) {
         running = true;
         const v = hurtT > 0 ? 110 : 330;
         const s = Math.min(dist, v * dt);
-        heroX += (dx / dist) * s;
-        heroY += (dy / dist) * s;
-        if (Math.abs(dx) > 3 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
-        setPetBack(dy < -8 && Math.abs(dy) > Math.abs(dx));
+        dx = (ddx / dist) * s;
+        dy = (ddy / dist) * s;
       }
     }
-    hero.classList.toggle('moving', running || (dragId !== null && dragMoved));
-    if (heroY < seaMin) heroY += Math.min(seaMin - heroY, 240 * dt);
-    heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
-    heroX = clamp(heroX, 4, WW - 236 * k - 8);
 
-    // 镜头跟着三花猫往前挪
-    const want = clamp(heroX + 130 * k - L.W * 0.36, 0, WW - L.W);
-    camX += (want - camX) * Math.min(1, dt * 5);
+    if (running) {
+      if (Math.abs(dx) > 0.4 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
+      setPetBack(dy < -0.6 && Math.abs(dy) > Math.abs(dx));
+    }
+    hero.classList.toggle('moving', running);
+
+    // 镜头：只在车贴到屏幕左右边缘时卷动沙滩，其他时候镜头不动（车跟手，松手也不会被镜头带走）
+    const margin = 64;
+    const sx = heroX + 130 * k - camX;
+    let want = camX;
+    if (sx > L.W - margin) want = camX + (sx - (L.W - margin));
+    else if (sx < margin) want = camX + (sx - margin);
+    want = clamp(want, 0, WW - L.W);
+    camX += (want - camX) * Math.min(1, dt * 6);
     if (Math.abs(want - camX) < 0.3) camX = want;
+    return { dx, dy };
+  }
+
+  // 小车前沿碰到海产就收，撞到障碍就掉海产
+  function collide() {
+    const k = L.heroK;
+    const frontX = heroX + (heroDir > 0 ? 240 : 20) * k;
+    for (const o of objects) {
+      if (o.dead || o.noPick) continue;
+      if (Math.abs(o.y - heroY) > 34 * k + o.size * 0.26) continue;
+      const cx = o.x + o.size / 2;
+      if (Math.abs(cx - frontX) < o.size * 0.42 + 26 * k) {
+        if (o.kind === 'good') collect(o);
+        else { bump(o); return true; }
+      }
+    }
+    return false;
   }
 
   function layoutHero() {
@@ -787,20 +878,19 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       else setTide('low');
     }
 
-    stepHero(dt);
-
-    // 小车前沿碰到就收，碰到障碍停一下
+    // 移动按子步走：手指快速拖动时也不穿过障碍；撞到障碍本帧就停住
     const k = L.heroK;
-    const frontX = heroX + (heroDir > 0 ? 240 : 20) * k;
-    for (const o of objects) {
-      if (o.dead) continue;
-      if (Math.abs(o.y - heroY) > 34 * k + o.size * 0.26) continue;
-      const cx = o.x + o.size / 2;
-      if (Math.abs(cx - frontX) < o.size * 0.42 + 26 * k) {
-        if (o.kind === 'good') collect(o);
-        else bump(o);
+    const seaMin = seaMinY();
+    const mv = stepHero(dt);
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(mv.dx), Math.abs(mv.dy)) / 8));
+    for (let i = 0; i < steps; i++) {
+      if (mv.dx || mv.dy) {
+        heroX = clamp(heroX + mv.dx / steps, 4, WW - 236 * k - 8);
+        heroY = clamp(heroY + mv.dy / steps, seaMin, L.lanes[2] + 18);
       }
+      if (collide()) break;
     }
+    heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
 
     // 世界贴图跟随镜头
     for (const o of objects) place(o);
@@ -810,11 +900,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   function finish() {
     ended = true;
     tgt = null;
-    dragId = null; dragLast = null; dragMoved = false;
+    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
     hero.classList.remove('moving');
-    const kinds = Object.values(counts).filter((n) => n > 0).length;
-    // 扇贝/虾 1★、寄居蟹 2★、螃蟹 3★，凑齐种类有少量加成，单局最多带回 30 颗星
-    const stars = Math.min(STAR_CAP, starSum + kinds);
+    // 扇贝/虾 4 只 1★、寄居蟹/螃蟹 3 只 1★，单局最多带回 30 颗星
+    const stars = calcStars();
     lastStars = stars;
     GOOD.forEach((t) => {
       const el = document.getElementById('rc-' + t);
@@ -823,7 +912,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     const sb = document.querySelector('#result .resStars b');
     if (sb) sb.textContent = '+' + stars;
     const sub = document.querySelector('#result .sub');
-    if (sub) sub.textContent = stars >= STAR_CAP ? '60 秒满载而归，星星装满啦！' : stars >= 18 ? '60 秒收获真不少！' : '60 秒也捡到不少啦';
+    if (sub) sub.textContent = stars >= STAR_CAP ? '60 秒满载而归，星星装满啦！' : stars >= 10 ? '60 秒收获真不少！' : '60 秒也捡到不少啦';
     $('#result').hidden = false;
   }
 
@@ -831,11 +920,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     world.innerHTML = '';
     objects = [];
     cnt = 0;
-    starSum = 0;
     lastStars = 0;
     counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
     ended = false;
-    dragId = null; dragLast = null; dragMoved = false;
+    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
     hero.classList.remove('moving', 'hurt');
     setPetBack(false);
     hurtT = 0;
@@ -889,28 +977,22 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     raf = requestAnimationFrame(loop);
   }
 
-  // ---- 输入：手指按着拖，小推车按手指位移跟手移动（不是点前方再跑过去） ----
-  let dragId = null, dragLast = null, dragMoved = false;
-  function dragBy(e) {
+  // ---- 输入：手指在哪，小推车就跟到哪（抓取式跟手拖动） ----
+  let dragId = null, dragLocal = null, dragGrab = null, dragMoved = false;
+  function localPt(e) {
     const r = stage.getBoundingClientRect();
-    const sx = r.width / L.W || 1, sy = r.height / L.H || 1;
-    const dx = (e.clientX - dragLast.x) / sx;
-    const dy = (e.clientY - dragLast.y) / sy;
-    dragLast = { x: e.clientX, y: e.clientY };
-    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3) return;
-    dragMoved = true;
-    heroX += dx;
-    heroY += dy;
-    const seaMin = (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
-    heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
-    heroX = clamp(heroX, 4, WW - 236 * L.heroK - 8);
-    if (Math.abs(dx) > 1 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
-    setPetBack(dy < -8 && Math.abs(dy) > Math.abs(dx));
+    return { x: (e.clientX - r.left) / r.width * L.W, y: (e.clientY - r.top) / r.height * L.H };
   }
   stage.addEventListener('pointerdown', (e) => {
     if (ended || e.target.closest('#hud, #result, #petBtn, #pickMask')) return;
+    const p = localPt(e);
+    const k = L.heroK;
+    const cx = heroX + 130 * k - camX; // 车中心当前屏幕位置
+    const near = Math.abs(p.x - cx) < 130 * k && Math.abs(p.y - heroY) < 115 * k;
     dragId = e.pointerId;
-    dragLast = { x: e.clientX, y: e.clientY };
+    dragLocal = p;
+    // 按在车身上时保留抓取偏移，车不跳；按在别处时车中心直接跟到手指
+    dragGrab = near ? { x: cx - p.x, y: heroY - p.y } : { x: 0, y: 0 };
     dragMoved = false;
     tgt = null;
     setPetBack(false);
@@ -918,15 +1000,19 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     sfxTap();
   });
   stage.addEventListener('pointermove', (e) => {
-    if (dragId === e.pointerId) dragBy(e);
+    if (dragId !== e.pointerId) return;
+    const p = localPt(e);
+    if (Math.abs(p.x - dragLocal.x) > 0.6 || Math.abs(p.y - dragLocal.y) > 0.6) dragMoved = true;
+    dragLocal = p;
   });
   const release = (e) => {
     if (dragId !== e.pointerId) return;
     dragId = null;
-    dragLast = null;
+    dragLocal = null;
+    dragGrab = null;
     dragMoved = false;
     tgt = null;
-    setPetBack(false); // 松手就停下来
+    setPetBack(false);
   };
   stage.addEventListener('pointerup', release);
   stage.addEventListener('pointercancel', release);
@@ -1033,7 +1119,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   // 测试钩子
   window.__mock = {
-    result() { counts = { scallop: 4, crab: 3, hermit: 3, shrimp: 4 }; cnt = 14; starSum = 23; updateHud(); finish(); },
+    result() { counts = { scallop: 8, crab: 6, hermit: 6, shrimp: 8 }; cnt = 28; updateHud(); finish(); },
     noresult() { $('#result').hidden = true; ended = false; },
     freeze() { frozen = true; },
     resume() { frozen = false; },
@@ -1050,9 +1136,11 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     pickOpen() { openPick(); },
     pickClose() { closePick(); },
     petName() { return petKind; },
-    state() { return { heroX, heroY, camX, cnt, timeLeft, ended, dir: heroDir }; },
-    goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
+    state() { return { heroX, heroY, camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir }; },
+    bads() { return objects.filter((o) => !o.dead && o.kind === 'bad' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
+    goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type, dropped: !!o.dropped })); },
     count() { return objects.filter((o) => !o.dead).length; },
+    droppedList() { return objects.filter((o) => !o.dead && o.dropped).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type, noPick: !!o.noPick })); },
   };
 
   init();

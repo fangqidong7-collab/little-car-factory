@@ -16,6 +16,7 @@ const art = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art
 const files = ['src/style.css', 'dist/app.js', ...art, ...voices.map((f) => `audio/${f}`)];
 for (const f of files) fs.copyFileSync(from(f), to(f));
 fs.cpSync(from('sea'), to('sea'), { recursive: true }); // 赶海小推车独立玩法页与立绘资源
+fs.cpSync(from('farm'), to('farm'), { recursive: true }); // 阳光农场独立玩法页、参数配置与动物素材
 
 // 出任务三张封面直接内嵌进 app.js，部署到子路径或静态缓存不全时也不会变成空白卡
 const covers = ['art/task-adv.jpg', 'art/task-fruit.jpg', 'art/task-race.jpg', 'art/task-make10.jpg', 'art/task-sea.jpg'];
@@ -29,7 +30,9 @@ fs.writeFileSync(to('dist/app.js'), appJs);
 // 每次内容变化，文件地址跟着变，学习机不会一直用旧缓存
 const digest = createHash('sha256');
 const seaAssets = fs.readdirSync(from('sea')).filter((f) => f.startsWith('hero-ref-')).sort().map((f) => `sea/${f}`);
-for (const f of ['index.html', 'sea/index.html', ...files, ...seaAssets]) {
+const farmAssets = fs.readdirSync(from('farm/art')).filter((f) => f.endsWith('.png')).sort().map((f) => `farm/art/${f}`);
+const farmFiles = ['farm/index.html', 'farm/farm.js', 'farm/config.js', ...farmAssets];
+for (const f of ['index.html', 'sea/index.html', ...files, ...seaAssets, ...farmFiles]) {
   // app.js 用已经内嵌封面的 web 版本参与指纹，避免改了打包方式但版本号没变
   digest.update(path.basename(f)).update(fs.readFileSync(f === 'dist/app.js' ? to(f) : from(f)));
 }
@@ -55,7 +58,7 @@ fs.writeFileSync(to('manifest.webmanifest'), JSON.stringify({
   icons: [192, 512].map((s) => ({ src: `icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png' })),
 }, null, 2));
 
-const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=${version}`, './sea/index.html', ...art.map((f) => `./${f}`)];
+const core = ['./index.html', `./src/style.css?v=${version}`, `./dist/app.js?v=${version}`, './sea/index.html', './farm/index.html', ...farmFiles.map((f) => `./${f}`), ...art.map((f) => `./${f}`)];
 const sw = fs.readFileSync(from('tools/sw.template.js'), 'utf8')
   .replace('__VERSION__', () => JSON.stringify(version))
   .replace('__CORE__', () => JSON.stringify(core))

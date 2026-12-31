@@ -71,7 +71,7 @@ const ok = (n, v, extra='') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extra)
   // 正常装完两箱 -> 自动发车 -> 结算
   let g = await setup();
   for (const p of g.crates) { await page.mouse.click(p.x, p.y); await page.waitForTimeout(80); }
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => window.__t.delivery.phase === 'drive' || window.__t.delivery.phase === 'done', { timeout: 3000 }).catch(() => {});
   ok('装齐后自动发车', await page.evaluate(() => window.__t.delivery.phase === 'drive' || window.__t.delivery.phase === 'done'));
   await page.waitForFunction(() => window.__t.delivery.phase === 'done', { timeout: 12000 });
   const fin = await page.evaluate(() => ({ stars: window.__t.account.totalStars, order: window.__t.account.orders.active, done: !document.querySelector('.dDone').hidden }));

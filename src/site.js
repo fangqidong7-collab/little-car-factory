@@ -6,9 +6,11 @@ import { account, addStars, spendStars, addHouse, isHouseUnlocked, paintHouse, h
 import { canDrive, brokenParts } from './fleet.js';
 import { say, hush, sfx, bgm, talk, isMuted } from './audio.js';
 import { storyCard, faceCamera } from './road.js';
-import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, yardPath, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
+import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, yardPath, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, farmPlot, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
+import { farm, farmFreeCell, farmClaim, farmExpand, farmNeighbors, townWeather, setTownWeather, weatherAutoStep } from './farmData.js';
+import { FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_UNITS_PER_PLOT } from '../farm/config.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
 import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
 import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, progress, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
@@ -109,8 +111,11 @@ export class Site {
     this.hintMats = {};
     this.hintGroup = null;
     this.hintKey = '';
-    this.mode = null; // null | 'lot' 选新地块 | 'road' 选修路
+    this.mode = null; // null | 'lot' 选新地块 | 'road' 选修路 | 'farmClaim' 首次圈农场 | 'farmExpand' 拓宽农场
     this.roadPick = null;
+    this.farmPickKeys = []; // 首次申请时已选的相邻地块
+    this.farmMovePending = null; // 拓宽时遇到房子，先把房子搬走
+    this.farmConfirm = null;
     this.roadJob = null;
     this.px = this.pxTo = 0;
     this.pz = this.pzTo = 0;
@@ -127,6 +132,7 @@ export class Site {
     this.scene.add(this.town);
     this.bits = [];
     this.cars = {};
+    this.weather = townWeather();
     this.ray = new THREE.Raycaster();
     this.all = { roll: this.roll(), dig: this.dig(), load: this.load(), dump: this.dump(), doze: this.doze(), pour: this.pour(), lift: this.lift() };
     this.steps = [];
@@ -178,7 +184,7 @@ export class Site {
     hold.addEventListener('pointerdown', () => { if (this.phase === 'play' || this.phase === 'road') { this.holding = true; this.touch(); hold.classList.add('on'); } });
     hold.addEventListener('contextmenu', (e) => e.preventDefault()); // 长按不弹系统菜单
     this.canvas.addEventListener('wheel', (e) => {
-      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
+      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
       e.preventDefault();
       this.zoomTo = clamp(this.zoomTo * (e.deltaY > 0 ? 1.1 : 0.9), ZOOM_MIN, ZOOM_MAX);
     }, { passive: false });
@@ -250,11 +256,20 @@ export class Site {
       else if (!$('#siteRoadBox').hidden) { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); }
       else if (!$('#siteLotBox').hidden) this.closeLotBox();
       else if (!$('#siteHouseBox').hidden) this.closeHouseBox();
+      else if (!$('#siteFarmBox').hidden) this.closeFarmBox();
+      else if (this.farmMovePending) this.setMoving(false);
       else if (this.mode) { this.setMode(null); sfx.pop(); }
     });
     // 开新地块确认：花 100 颗星才开地，点 × 或外面都不扣星
     $('#siteLotNo').onclick = () => this.closeLotBox();
     $('#siteLotOk').onclick = () => this.confirmLot();
+    // 小镇天气：点一下晴/雨切换，农场顶棚会跟着起作用
+    $('#siteWeather').onclick = () => this.toggleWeather();
+    // 阳光农场选地：取消与确认
+    $('#siteFarmCancel').onclick = () => { this.setMode(null); sfx.pop(); this.touch(); };
+    $('#siteFarmNo').onclick = () => this.closeFarmBox();
+    $('#siteFarmBack').onclick = () => this.closeFarmBox();
+    $('#siteFarmOk').onclick = () => this.confirmFarm();
     // 修路确认：工程车接力 / 直接修好，星星一样按 addRoad 的 50 颗/格扣
     $('#siteRoadNo').onclick = () => { $('#siteRoadBox').hidden = true; this.roadPick = null; sfx.pop(); this.touch(); };
     $('#siteRoadWork').onclick = () => this.confirmRoad(false);
@@ -307,12 +322,35 @@ export class Site {
     if (hello) this.say('site_map', '点空地盖房子，点停车楼看车车！', null);
   }
 
+  /* ---------- 小镇天气：晴天 / 下雨，与农场顶棚联动 ---------- */
+  applyWeather(w) {
+    const next = w === 'rain' ? 'rain' : 'sunny';
+    this.weather = next;
+    this.map.userData.setWeather?.(next);
+    const btn = $('#siteWeather');
+    if (btn) {
+      btn.textContent = next === 'rain' ? '下雨' : '晴天';
+      btn.classList.toggle('rain', next === 'rain');
+      btn.title = next === 'rain' ? '点一下雨停，出太阳' : '点一下试试下雨';
+    }
+  }
+  toggleWeather() {
+    if (!this.active) return;
+    const next = this.weather === 'rain' ? 'sunny' : 'rain';
+    setTownWeather(next);
+    this.applyWeather(next);
+    sfx.ding();
+    this.touch();
+    if (next === 'rain') this.say('site_weather_rain', '下雨啦！农场里没顶棚的小动物会淋湿，快去「装饰」给它们加个顶棚吧！', null);
+    else this.say('site_weather_sunny', '雨停啦，太阳出来咯！小动物都干干爽爽的～', null);
+  }
+
   /* ---------- 小镇地图：网格里选地、修路、搬房子 ---------- */
   openMap(first, built) {
     hush();
     this.clear();
     closeRescueBook(true);
-    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteLotBox', '#siteHouseBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
+    ['#siteDone', '#siteLock', '#siteRoadBox', '#siteLotBox', '#siteHouseBox', '#siteFarmBox', '#siteChoose', '#siteDress'].forEach((s) => { $(s).hidden = true; });
     this.dressCell = null;
     this.pendingHouse = null;
     this.lotPick = null;
@@ -329,6 +367,7 @@ export class Site {
     this.quietPhone(built ? RING_BUILT : RING_OPEN);
     this.clearBlocks();
     this.showStars();
+    this.applyWeather(townWeather());
     this.parkCars();
     this.syncHQ();
     $('#siteExit').hidden = true; // 小镇就是家，不用退出
@@ -379,7 +418,7 @@ export class Site {
   quietPhone(sec) { this.ringIn = sec; this.ringing = false; this.rings = 0; $('#sitePhone').classList.remove('ringing'); }
   phone(dt) {
     const can = (account.builtHouses.length > 0 || !!activeOrder()) && this.phase === 'map' && !this.moving && !this.mode && !this.roadJob && !rescueBookOpen()
-      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteLotBox').hidden && $('#siteHouseBox').hidden;
+      && $('#sitePick').hidden && $('#siteChoose').hidden && $('#siteDress').hidden && $('#siteLock').hidden && $('#siteRoadBox').hidden && $('#siteLotBox').hidden && $('#siteHouseBox').hidden && $('#siteFarmBar').hidden && $('#siteFarmBox').hidden;
     $('#sitePhone').hidden = !can;
     if (!can || this.finger != null) return;
     this.ringIn -= dt;
@@ -517,6 +556,11 @@ export class Site {
     this.cancelCarry();
     this.moving = !!on;
     if (this.moving) this.setMode(null);
+    else if (this.farmMovePending) {
+      this.farmMovePending = null;
+      this.setMode('farmExpand');
+      this.say('site_farm_move_back', '没搬成也没关系，再试一次，或者先不选了！', null);
+    }
     $('#siteMove').classList.toggle('on', this.moving);
     $('#siteMove').textContent = this.moving ? '✓ 摆好了' : '搬房子';
   }
@@ -563,15 +607,59 @@ export class Site {
     $('#siteRoad').classList.toggle('on', this.mode === 'road');
     $('#siteAdd').innerHTML = this.mode === 'lot' ? '✓ 选好了' : `＋ 新地块<small>⭐${NEW_LOT_STARS}</small>`;
     $('#siteRoad').textContent = this.mode === 'road' ? '✓ 选好了' : '🛣 修路';
+    if (this.mode !== 'farmClaim' && this.mode !== 'farmExpand') {
+      this.farmPickKeys = [];
+      $('#siteFarmBar').hidden = true;
+    }
   }
   beginAdd(mode) {
     if (this.phase !== 'map') return;
-    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
+    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
     if (this.mode === mode) { this.setMode(null); this.say('site_map', '点空地盖房子，点停车楼看车车！', null); return; }
     this.setMode(mode);
     this.touch();
     if (mode === 'lot') this.say('site_add_pick', `亮起来的地方，点一格，花 ${NEW_LOT_STARS} 颗星就能变成新地块！`, null);
     else this.say('site_road_pick', `亮起来的地方，点一格，就能修马路！修一格路要 ${townRoadPrice(1)} 颗星！`, null);
+  }
+  // 知识小铺「徽章图鉴」申请后进入小镇选地：claim 首次 2 连块，expand 拓宽 1 块
+  beginFarmPick(kind) {
+    if (this.phase !== 'map') return;
+    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBox').hidden) return;
+    this.setMode(kind === 'expand' ? 'farmExpand' : 'farmClaim');
+    this.farmPickKeys = [];
+    this.farmMovePending = null;
+    this.touch();
+    this.farmPickTip();
+    const f = farm();
+    if (kind === 'expand' && f.plots.length) {
+      const p = f.plots[Math.floor(f.plots.length / 2)];
+      this.lookAtCell(p.gx, p.gz, Math.min(this.zoomTo, 1.15));
+    }
+    this.say('site_farm_pick', kind === 'expand'
+      ? `点一块挨着农场的地方，花 ${FARM_PLOT_STARS} 颗星就能拓宽；要是旁边有房子，可以免费请它搬家！`
+      : `点 ${FARM_INITIAL_PLOTS} 块挨在一起的空地圈成农场，每块 ${FARM_PLOT_STARS} 颗星！`, null);
+  }
+  farmPickTip() {
+    const bar = $('#siteFarmBar');
+    if (this.mode === 'farmClaim') {
+      $('#siteFarmTip').textContent = `点 ${FARM_INITIAL_PLOTS} 块相邻空地圈成农场（${FARM_PLOT_STARS}★/块，已选 ${this.farmPickKeys.length}/${FARM_INITIAL_PLOTS}）`;
+    } else if (this.mode === 'farmExpand') {
+      $('#siteFarmTip').textContent = `点一块挨着农场的地方拓宽（${FARM_PLOT_STARS}★/块）；遇到房子可免费搬家`;
+    } else { bar.hidden = true; return; }
+    bar.hidden = false;
+  }
+  // 首次圈地：挨着路 / 空地 / 房子的空地都能选
+  canFarmPick(gx, gz) {
+    if (this.mode === 'farmClaim') {
+      if (!farmFreeCell(gx, gz)) return false;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        if (isRoad(gx + dx, gz + dz) || isLot(gx + dx, gz + dz) || houseAt(gx + dx, gz + dz)) return true;
+      }
+      return false;
+    }
+    if (this.mode === 'farmExpand') return farmNeighbors().includes(cellKey(gx, gz));
+    return false;
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
   canAddLot(gx, gz) {
@@ -598,10 +686,13 @@ export class Site {
   hintMat(mode) {
     if (this.hintMats[mode]) return this.hintMats[mode];
     const lot = mode === 'lot';
+    const farm = mode.startsWith('farm');
+    const move = mode === 'farmMove';
+    const sel = mode === 'farmSelected';
     const tex = canvasTex(128, 128, (c) => {
       c.clearRect(0, 0, 128, 128);
-      c.fillStyle = lot ? 'rgba(255, 214, 92, 0.5)' : 'rgba(150, 205, 255, 0.5)';
-      c.strokeStyle = lot ? '#ffb52b' : '#3f8fd9';
+      c.fillStyle = sel ? 'rgba(86, 224, 132, 0.62)' : farm ? 'rgba(156, 230, 138, 0.52)' : lot ? 'rgba(255, 214, 92, 0.5)' : 'rgba(150, 205, 255, 0.5)';
+      c.strokeStyle = sel ? '#239c54' : move ? '#f0893b' : farm ? '#4ba84a' : lot ? '#ffb52b' : '#3f8fd9';
       c.lineWidth = 8;
       c.setLineDash([16, 10]);
       c.beginPath();
@@ -609,7 +700,13 @@ export class Site {
       c.fill();
       c.stroke();
       c.setLineDash([]);
-      if (lot) { // 大加号：点这里开一块新地
+      if (farm) {
+        c.fillStyle = '#17161d';
+        c.font = '900 31px "PingFang SC", "Microsoft YaHei", sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(sel ? '已选' : move ? '先搬家' : '农场', 64, 52);
+      } else if (lot) { // 大加号：点这里开一块新地
         c.strokeStyle = '#17161d';
         c.lineWidth = 15;
         c.beginPath();
@@ -624,14 +721,13 @@ export class Site {
       }
       c.fillStyle = '#17161d';
       c.beginPath();
-      if (lot) { if (c.roundRect) c.roundRect(31, 92, 66, 26, 13); else c.rect(31, 92, 66, 26); }
-      else { if (c.roundRect) c.roundRect(38, 92, 54, 26, 13); else c.rect(38, 92, 54, 26); }
+      if (c.roundRect) c.roundRect(30, 88, 68, 28, 14); else c.rect(30, 88, 68, 28);
       c.fill();
       c.fillStyle = '#ffe46b';
-      c.font = `900 ${lot ? 19 : 21}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      c.font = `900 ${farm ? 21 : lot ? 19 : 21}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(lot ? `⭐${NEW_LOT_STARS}` : `⭐${townRoadPrice(1)}`, 65, 106);
+      c.fillText(farm ? `⭐${FARM_PLOT_STARS}` : lot ? `⭐${NEW_LOT_STARS}` : `⭐${townRoadPrice(1)}`, 64, 103);
     });
     this.hintMats[mode] = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 });
     return this.hintMats[mode];
@@ -642,20 +738,29 @@ export class Site {
       this.hintKey = '';
       return;
     }
-    const key = `${this.mode}|${range.minGx},${range.maxGx},${range.minGz},${range.maxGz}`;
+    const key = `${this.mode}|${this.farmPickKeys.join(';')}|${range.minGx},${range.maxGx},${range.minGz},${range.maxGz}`;
     if (key === this.hintKey) return;
     this.hintKey = key;
     if (!this.hintGroup) { this.hintGroup = new THREE.Group(); this.map.add(this.hintGroup); }
     this.hintGroup.clear();
     this.hintGeo ||= new THREE.PlaneGeometry(9.2, 9.2);
     const mat = this.hintMat(this.mode);
+    const moveMat = this.hintMat('farmMove');
+    const selMat = this.hintMat('farmSelected');
+    const farmMode = this.mode === 'farmClaim' || this.mode === 'farmExpand';
     for (let gz = range.minGz; gz <= range.maxGz; gz++) for (let gx = range.minGx; gx <= range.maxGx; gx++) {
-      if (!(this.mode === 'lot' ? this.canAddLot(gx, gz) : this.canAddRoad(gx, gz))) continue;
-      const m = new THREE.Mesh(this.hintGeo, mat);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(gx * CELL, 0.075, gz * CELL);
-      m.renderOrder = 4;
-      this.hintGroup.add(m);
+      let m = null;
+      if (farmMode) {
+        const k = cellKey(gx, gz);
+        if (this.farmPickKeys.includes(k)) m = selMat;
+        else if (this.canFarmPick(gx, gz)) m = (this.mode === 'farmExpand' && houseAt(gx, gz)) ? moveMat : mat;
+      } else if (this.mode === 'lot' ? this.canAddLot(gx, gz) : this.canAddRoad(gx, gz)) m = mat;
+      if (!m) continue;
+      const mesh = new THREE.Mesh(this.hintGeo, m);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(gx * CELL, 0.075, gz * CELL);
+      mesh.renderOrder = 4;
+      this.hintGroup.add(mesh);
     }
   }
   hintPulse() {
@@ -710,6 +815,17 @@ export class Site {
         | ((mask & 4) && (mask & 8) && isRoad(gx - 1, gz + 1) ? 4 : 0)
         | ((mask & 8) && (mask & 1) && isRoad(gx - 1, gz - 1) ? 8 : 0);
       g.add(roadTile(mask, quad));
+    } else if (code === 'a') {
+      rec.kind = 'farm';
+      const pl = farm().plots.find((p) => p.key === key);
+      const decor = pl?.decor || [];
+      const openSides = {
+        n: gridCode(gx, gz - 1) === 'a',
+        s: gridCode(gx, gz + 1) === 'a',
+        w: gridCode(gx - 1, gz) === 'a',
+        e: gridCode(gx + 1, gz) === 'a',
+      };
+      g.add(farmPlot(decor, openSides));
     } else if (code === 'l' || code === 'b' || code === 'f') {
       rec.kind = code;
       const h = houseAt(gx, gz);
@@ -939,7 +1055,7 @@ export class Site {
     // 选房/装扮弹窗打开时，点面板外面就取消，不穿透到地图
     if (!$('#siteChoose').hidden) { this.closeChoose(); return; }
     if (!$('#siteDress').hidden) { this.closeDress(); return; }
-    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden) return;
+    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
     this.finger = id;
     this.touch();
     this.from = [x, y];
@@ -994,6 +1110,13 @@ export class Site {
       this.puff(target.x + 2, 1, target.z + 2, 14, 0xfff0c0);
       this.bumpCell(from.gx, from.gz);
       this.bumpCell(target.gx, target.gz);
+      const pending = this.farmMovePending;
+      if (pending && from.gx === pending.gx && from.gz === pending.gz) {
+        this.farmMovePending = null;
+        this.setMoving(false);
+        this.setMode('farmExpand');
+        this.say('site_farm_moved', `房子免费搬好啦！再点一次那块地，就能花 ${FARM_PLOT_STARS} 颗星拓宽农场！`, null);
+      }
       return;
     }
     from.house.position.copy(from.house.userData.home);
@@ -1022,6 +1145,10 @@ export class Site {
       }
       if (!this.canAddRoad(cell.gx, cell.gz)) { sfx.nope(); return; }
       this.askRoad(cell.gx, cell.gz);
+      return;
+    }
+    if (this.mode === 'farmClaim' || this.mode === 'farmExpand') {
+      this.tapFarm(this.cellAt(cx, cy));
       return;
     }
     const car = this.traffic.find((c) => Math.abs(p.x - c.x) < 3.4 && Math.abs(p.z - c.z) < 2.4);
@@ -1114,6 +1241,134 @@ export class Site {
     this.puff(pick.gx * CELL, 1.4, pick.gz * CELL, 12, 0xffe08a, 0.7);
     this.setMode(null);
     this.say('site_add', '哇，小镇变大啦！点一点新地块，盖一座房子吧！', null);
+  }
+
+  /* ---------- 阳光农场：首次圈 2 块相邻空地 / 拓宽 1 块 / 遇房免费搬家 ---------- */
+  tapFarm(cell) {
+    if (!cell) return;
+    const key = cellKey(cell.gx, cell.gz);
+    if (!this.canFarmPick(cell.gx, cell.gz)) { sfx.nope(); return; }
+    if (this.mode === 'farmClaim') {
+      const at = this.farmPickKeys.indexOf(key);
+      if (at >= 0) {
+        this.farmPickKeys.splice(at, 1);
+        sfx.pop();
+        this.farmPickTip();
+        this.hintKey = '';
+        return;
+      }
+      if (this.farmPickKeys.length >= FARM_INITIAL_PLOTS) { sfx.nope(); return; }
+      if (this.farmPickKeys.length) {
+        const [px, pz] = this.farmPickKeys[0].split(',').map(Number);
+        if (Math.abs(px - cell.gx) + Math.abs(pz - cell.gz) !== 1) {
+          sfx.nope();
+          this.say('site_farm_adj', '农场的两块地要挨在一起哦，点旁边那一块吧！', null);
+          return;
+        }
+      }
+      this.farmPickKeys.push(key);
+      sfx.pop();
+      this.farmPickTip();
+      this.hintKey = '';
+      if (this.farmPickKeys.length === FARM_INITIAL_PLOTS) {
+        const total = FARM_PLOT_STARS * FARM_INITIAL_PLOTS;
+        if (account.totalStars < total) {
+          sfx.nope();
+          this.say('site_farm_no_star', `圈 ${FARM_INITIAL_PLOTS} 块农场用地要 ${total} 颗星，现在有 ⭐${account.totalStars}，先去赚点星星吧！`, null);
+          return;
+        }
+        this.askFarmBox({
+          kind: 'claim',
+          title: '圈成阳光农场',
+          info: `这 ${FARM_INITIAL_PLOTS} 块相邻空地会围成农场，一共花 ${total} 颗星（现在有 ⭐${account.totalStars}）。每块地能养 ${FARM_UNITS_PER_PLOT} 个单位格的小动物！`,
+          ok: `✨ 花 ${total} 颗星圈地`,
+        });
+      }
+      return;
+    }
+    if (houseAt(cell.gx, cell.gz)) {
+      this.askFarmBox({
+        kind: 'move', gx: cell.gx, gz: cell.gz,
+        title: '先帮房子免费搬家',
+        info: `这一格上已经有一座房子啦。搬家完全免费：点确认后按住房子拖到旁边的空地，再把这一格拓宽成农场（拓宽另需 ${FARM_PLOT_STARS} 颗星）。`,
+        ok: '🏠 免费搬家',
+      });
+      return;
+    }
+    if (account.totalStars < FARM_PLOT_STARS) {
+      sfx.nope();
+      this.say('site_farm_no_star', `拓宽一块农场用地要 ${FARM_PLOT_STARS} 颗星，现在有 ⭐${account.totalStars}，先去赚点星星吧！`, null);
+      return;
+    }
+    this.askFarmBox({
+      kind: 'expand', gx: cell.gx, gz: cell.gz,
+      title: '拓宽阳光农场',
+      info: `把这一格拓宽成农场要 ${FARM_PLOT_STARS} 颗星（现在有 ⭐${account.totalStars}），可以多养 ${FARM_UNITS_PER_PLOT} 个单位格的小动物！`,
+      ok: `✨ 花 ${FARM_PLOT_STARS} 颗星拓宽`,
+    });
+  }
+  askFarmBox(cfg) {
+    this.farmConfirm = cfg;
+    $('#siteFarmTitle').textContent = cfg.title;
+    $('#siteFarmInfo').textContent = cfg.info;
+    $('#siteFarmOk').textContent = cfg.ok;
+    $('#siteFarmBox').hidden = false;
+    this.touch();
+    this.say('site_farm_confirm', cfg.info, null);
+  }
+  closeFarmBox() {
+    $('#siteFarmBox').hidden = true;
+    this.farmConfirm = null;
+    sfx.pop();
+    this.touch();
+  }
+  confirmFarm() {
+    const cfg = this.farmConfirm;
+    if (!cfg) return;
+    $('#siteFarmBox').hidden = true;
+    this.farmConfirm = null;
+    if (cfg.kind === 'claim') {
+      const keys = [...this.farmPickKeys];
+      const total = FARM_PLOT_STARS * FARM_INITIAL_PLOTS;
+      if (!farmClaim(keys)) {
+        sfx.nope();
+        this.say('site_farm_no_star', `星星不够啦！圈 ${FARM_INITIAL_PLOTS} 块地要 ${total} 颗星。`, null);
+        return;
+      }
+      for (const k of keys) {
+        const [gx, gz] = k.split(',').map(Number);
+        this.bumpCell(gx, gz);
+        this.puff(gx * CELL, 1.2, gz * CELL, 14, 0xa8e58a, 0.8);
+      }
+      this.showStars();
+      this.setMode(null);
+      sfx.badge();
+      this.say('site_farm_done', '阳光农场围好啦！点「出任务」→「阳光农场」，就能去照顾小猫、小羊和小牛咯！', null);
+      return;
+    }
+    if (cfg.kind === 'move') {
+      this.farmMovePending = { gx: cfg.gx, gz: cfg.gz };
+      this.setMode(null);
+      this.setMoving(true);
+      sfx.pop();
+      this.say('site_farm_move', '按住挡住农场的那栋房子，拖到旁边的空地上，搬家免费哦！', null);
+      return;
+    }
+    if (cfg.kind === 'expand') {
+      const key = cellKey(cfg.gx, cfg.gz);
+      if (!farmExpand(key)) {
+        sfx.nope();
+        this.say('site_farm_no_star', `星星不够啦！拓宽一块地要 ${FARM_PLOT_STARS} 颗星。`, null);
+        return;
+      }
+      this.bumpCell(cfg.gx, cfg.gz);
+      for (const [dx, dz] of DIRS) this.bumpCell(cfg.gx + dx, cfg.gz + dz);
+      this.puff(cfg.gx * CELL, 1.2, cfg.gz * CELL, 14, 0xa8e58a, 0.8);
+      this.showStars();
+      this.setMode(null);
+      sfx.badge();
+      this.say('site_farm_wide', '农场变大啦！又能多养小动物咯！', null);
+    }
   }
 
   /* ---------- 修路：确认花星星，工程车接力或者直接修好 ---------- */
@@ -1541,7 +1796,7 @@ export class Site {
     this.held = null;
     this.reading = null;
     this.lotPick = null;
-    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox', '#siteLotBox', '#siteHouseBox'].forEach((s) => { $(s).hidden = true; });
+    ['#siteHold', '#siteCount', '#siteColors', '#siteHand', '#sitePick', '#sitePhone', '#siteRoadBox', '#siteLotBox', '#siteHouseBox', '#siteFarmBar', '#siteFarmBox'].forEach((s) => { $(s).hidden = true; });
   }
 
   close() {
@@ -2257,10 +2512,13 @@ export class Site {
     cam.position.set(fx + Math.sin(this.yaw) * d, 31 * far, fz + Math.cos(this.yaw) * d);
     cam.lookAt(fx, 0, fz);
     cam.updateMatrixWorld();
+    if (weatherAutoStep()) this.applyWeather(townWeather());
+    else if (this.weather !== townWeather()) this.applyWeather(townWeather());
     const range = this.viewRange();
     this.syncBlocks(range);
     this.syncHints(range);
     this.map.userData.follow(this.px, this.pz);
+    this.map.userData.tickRain?.(dt, this.px, this.pz);
     this.idle = (this.idle || 0) + dt;
     for (const b of this.blocks.values()) {
       if (b.sign) b.sign.position.y = 3 + Math.sin(this.time * 2.4 + b.x) * 0.22;
@@ -2280,7 +2538,7 @@ export class Site {
     if (this.roadJob) { this.roadJob.frame(dt); this.drive(dt); }
     this.fly(dt);
     // 地图工具栏：选地块 / 修路时都在，弹卡片、修路接力时让开
-    const busy = this.phase !== 'map' || rescueBookOpen() || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden;
+    const busy = this.phase !== 'map' || rescueBookOpen() || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden;
     $('#siteStreet').hidden = busy;
     $('#siteZoomBar').hidden = busy;
     $('#siteTask').hidden = busy;

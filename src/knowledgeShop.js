@@ -5,6 +5,8 @@ import { WORD_BANK } from './edu.js';
 import { GEARS, GEAR_ORDER } from './levels.js';
 import { account, SHOP_DECOR, BADGE_DEFS, learnedWordCount, buyShopDecor } from './account.js';
 import { say, sfx } from './audio.js';
+import { farm, farmActivate, farmReady } from './farmData.js';
+import { FARM_ACTIVATE_STARS, FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_UNITS_PER_PLOT } from '../farm/config.js';
 
 const $ = (s) => document.querySelector(s);
 const WORD_LIST = Object.values(WORD_BANK);
@@ -165,9 +167,11 @@ export function parentWeekLines() {
 }
 
 export class KnowledgeShop {
-  constructor({ gearIcons = {}, shopModel = null } = {}) {
+  constructor({ gearIcons = {}, shopModel = null, onFarmPick = null, onFarmOpen = null } = {}) {
     this.gearIcons = gearIcons;
     this.shopModel = shopModel;
+    this.onFarmPick = onFarmPick;
+    this.onFarmOpen = onFarmOpen;
     this.tab = 'cards';
     this.open = false;
     $('#shopClose').onclick = () => this.close();
@@ -236,7 +240,48 @@ export class KnowledgeShop {
     body.replaceChildren(head, grid);
   }
 
+  // 徽章图鉴里的「畜牧站」政务入口：激活功能 → 申请/拓宽农场用地 → 进入农场
+  renderFarmSection(body) {
+    const f = farm();
+    const panel = this.el('div', 'farmAdmin');
+    panel.style.cssText = 'background:var(--card,#fff9eb);border:2px solid #d7c39a;border-radius:14px;padding:12px 14px;margin-bottom:14px;';
+    const title = this.el('b', '', '畜牧站 · 农场用地报备');
+    title.style.cssText = 'display:block;font-size:15px;margin-bottom:6px;';
+    panel.append(title);
+    const note = this.el('p', 'shopHint');
+    note.style.margin = '0 0 10px';
+    const row = this.el('div', 'row');
+    row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+    const btn = (text, fn, disabled = false) => {
+      const b = this.el('button', 'shopBuy', text);
+      b.type = 'button';
+      b.disabled = disabled;
+      b.onclick = fn;
+      return b;
+    };
+
+    if (!f.active) {
+      note.textContent = `激活畜牧站功能后，就能自己在小镇上圈一块地，养小猫、小羊和小牛啦。`;
+      row.append(btn(`激活畜牧站功能（${FARM_ACTIVATE_STARS}★）`, () => {
+        if (!farmActivate()) { sfx.nope(); return; }
+        sfx.badge();
+        say('shop_buy');
+        this.render();
+      }, account.totalStars < FARM_ACTIVATE_STARS));
+    } else if (!farmReady()) {
+      note.textContent = `畜牧站已激活！现在去小镇上自己选 ${FARM_INITIAL_PLOTS} 块相邻空地，圈成农场（${FARM_PLOT_STARS}★/块，每块可养 ${FARM_UNITS_PER_PLOT} 单位格的小动物）。`;
+      row.append(btn('申请农场用地', () => { sfx.ding(); this.close(); this.onFarmPick?.('claim'); }));
+    } else {
+      note.textContent = `已圈 ${f.plots.length} 块农场用地 · 养了 ${f.animals.length} 只小动物。拓宽地块每块 ${FARM_PLOT_STARS}★，若旁边有房子可先免费搬家。`;
+      row.append(btn('进入阳光农场', () => { sfx.ding(); this.close(); this.onFarmOpen?.(); }));
+      row.append(btn(`申请拓宽地块（${FARM_PLOT_STARS}★）`, () => { sfx.ding(); this.close(); this.onFarmPick?.('expand'); }));
+    }
+    panel.append(note, row);
+    return panel;
+  }
+
   renderBadges(body) {
+    const panel = this.renderFarmSection(body);
     const owned = new Set(account.badges || []);
     const head = this.el('p', 'shopHint', `技能徽章 ${owned.size}/${BADGE_DEFS.length} · 天气装备 ${(account.gears || []).length}/${GEAR_ORDER.length}，全收进学习图鉴`);
     const grid = this.el('div', 'shopGrid');
@@ -265,7 +310,7 @@ export class KnowledgeShop {
       card.append(this.el('span', '', has ? g.weather : '路上遇到天气才能解锁'));
       grid.append(card);
     }
-    body.replaceChildren(head, grid);
+    body.replaceChildren(panel, head, grid);
   }
 
   renderDecor(body) {

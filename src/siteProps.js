@@ -383,7 +383,8 @@ export function roadTile(mask, quad = 0) {
 export function buildTown() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf3ead6);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.7));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xdfe6ff, 1.7);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
   sun.position.set(-14, 52, 20);
   sun.castShadow = true;
@@ -401,12 +402,53 @@ export function buildTown() {
   shade.receiveShadow = true;
   shade.renderOrder = 2;
   scene.add(shade);
+
+  // 下雨时的雨丝：少量线段跟着镜头循环下落，学习机也跑得动
+  const RAIN_N = 260, RAIN_TOP = 34, RAIN_LEN = 1.7;
+  const rainPos = new Float32Array(RAIN_N * 6);
+  for (let i = 0; i < RAIN_N; i++) {
+    const x = (Math.random() - 0.5) * 88, y = Math.random() * RAIN_TOP, z = (Math.random() - 0.5) * 76;
+    rainPos.set([x, y, z, x - 0.35, y - RAIN_LEN, z + 0.2], i * 6);
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({
+    color: 0xd8edf8, transparent: true, opacity: 0.62, depthWrite: false,
+  }));
+  rain.frustumCulled = false;
+  rain.visible = false;
+  scene.add(rain);
+
   scene.userData.follow = (x, z) => {
     sun.position.set(x - 14, 52, z + 20);
     sun.target.position.set(x, 0, z);
     sun.target.updateMatrixWorld();
     shade.position.x = x;
     shade.position.z = z;
+  };
+  scene.userData.tickRain = (dt, x, z) => {
+    if (!rain.visible) return;
+    rain.position.set(x, 0, z);
+    const a = rainGeo.attributes.position.array;
+    for (let i = 0; i < RAIN_N; i++) {
+      let y = a[i * 6 + 1] - dt * 32;
+      if (y < 0) y += RAIN_TOP;
+      a[i * 6 + 1] = y;
+      a[i * 6 + 4] = y - RAIN_LEN;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  };
+  scene.userData.setWeather = (w) => {
+    const rainy = w === 'rain';
+    scene.background.set(rainy ? 0x9fb2c0 : 0xf3ead6);
+    hemi.intensity = rainy ? 1.15 : 1.7;
+    hemi.color.set(rainy ? 0xd5e4f0 : 0xffffff);
+    hemi.groundColor.set(rainy ? 0x8c9e8a : 0xdfe6ff);
+    sun.intensity = rainy ? 0.85 : 2.3;
+    sun.color.set(rainy ? 0xdbe6f2 : 0xfff4e0);
+    ground.material.color.set(rainy ? 0xa9be9a : 0xd6dfae);
+    shade.material.opacity = rainy ? 0.12 : 0.28;
+    rain.visible = rainy;
   };
   return scene;
 }
@@ -463,6 +505,69 @@ export function lotSign(img, lock) {
   s.scale.setScalar(3.4);
   s.renderOrder = 8;
   return s;
+}
+
+// 阳光农场的一块地：绿草地 + 木围栏 + 三格土垄；相邻农场格之间不设栏杆，连成一大片农场
+// decor：这一位买下的装饰（顶棚 / 饮水槽 / 草垛 / 小风车）；openSides：哪几边连着别的农场格
+export function farmPlot(decor = [], openSides = {}) {
+  const g = new THREE.Group();
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 9.8), new THREE.MeshBasicMaterial({ color: 0x9cd67a }));
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.008;
+  g.add(pad);
+  const has = (id) => decor.includes(id);
+  g.add(model((b) => {
+    // 三个单位格：让 3 个单位格的容量一眼数得清
+    for (let i = 0; i < 3; i++) b.box(2.3, 0.08, 7.2, 0x86c264, -2.9 + i * 2.9, 0.05, 0, { r: 0.03, ink: 0.02 });
+    const fence = (x1, z1, x2, z2) => {
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const n = Math.max(2, Math.round(len / 2.3));
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        b.cyl('y', 0.13, 1.2, 0xbf8852, x1 + (x2 - x1) * t, 0.6, z1 + (z2 - z1) * t, { ink: 0.035 });
+      }
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      const horiz = Math.abs(x2 - x1) > 0.1;
+      for (const y of [0.48, 0.92]) {
+        if (horiz) b.box(len, 0.12, 0.08, 0xe9c896, mx, y, mz, { r: 0.03, ink: 0.02 });
+        else b.box(0.08, 0.12, len, 0xe9c896, mx, y, mz, { r: 0.03, ink: 0.02 });
+      }
+    };
+    if (!openSides.n) fence(-4.6, -4.6, 4.6, -4.6);
+    if (!openSides.s) fence(-4.6, 4.6, 4.6, 4.6);
+    if (!openSides.w) fence(-4.6, -4.6, -4.6, 4.6);
+    if (!openSides.e) fence(4.6, -4.6, 4.6, 4.6);
+    if (has('roof')) {
+      [[-4.2, -4.2], [4.2, -4.2], [-4.2, 4.2], [4.2, 4.2]].forEach(([x, z]) => b.cyl('y', 0.16, 3.3, 0xb48455, x, 1.65, z, { ink: 0.035 }));
+      b.box(9.4, 0.22, 9.4, 0xa9daf0, 0, 3.35, 0, { r: 0.05, ink: 0.03 });
+    }
+    if (has('trough')) b.box(1.4, 0.5, 2.4, 0x8fc9e8, 3.5, 0.3, -3.2, { r: 0.04, ink: 0.03 });
+    if (has('hay')) {
+      b.cyl('y', 0.85, 1.0, 0xf0c65f, -3.5, 0.55, -3.2, { ink: 0.035 });
+      b.cyl('y', 0.65, 0.7, 0xe8b84c, -2.6, 0.4, -3.4, { ink: 0.035 });
+    }
+    if (has('windmill')) {
+      b.cyl('y', 0.22, 4.2, 0xdcc29a, 3.6, 2.1, 3.4, { ink: 0.035 });
+      b.box(0.16, 2.4, 0.5, 0xf5f0df, 3.6, 3.5, 3.65, { r: 0.03, ink: 0.025 });
+      b.box(2.4, 0.16, 0.5, 0xf5f0df, 3.6, 3.5, 3.65, { r: 0.03, ink: 0.025 });
+    }
+  }));
+  if (!openSides.s) {
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: canvasTex(256, 128, (c) => {
+        c.fillStyle = '#fff7df'; c.fillRect(4, 4, 248, 120);
+        c.lineWidth = 10; c.strokeStyle = '#17161d'; c.strokeRect(4, 4, 248, 120);
+        c.fillStyle = '#3f7a3a'; c.font = '900 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('阳光农场', 128, 66);
+      }),
+      transparent: true, depthTest: false,
+    }));
+    sign.scale.set(3.4, 1.7, 1);
+    sign.position.set(0, 1.9, 4.55);
+    sign.renderOrder = 8;
+    g.add(sign);
+  }
+  return g;
 }
 
 /* ---------- 停车楼：三层，每层都看得到车；车用小照片，不放完整模型，学习机才跑得动 ---------- */

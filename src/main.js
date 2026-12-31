@@ -24,6 +24,7 @@ import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
 import { snapshot } from './snap.js';
 import { KnowledgeShop, parentWeekLines } from './knowledgeShop.js';
+import { farmReady, farmSave, farmTodaySync, townWeather, setTownWeather } from './farmData.js';
 
 const $ = (s) => document.querySelector(s);
 const now = () => performance.now() / 1000;
@@ -66,6 +67,7 @@ let buildGame = null;
 let race = null;
 let adventure = null;
 let seaActive = false;
+let farmActive = false;
 let fruit = null;
 let make10 = null;
 let site = null;
@@ -399,18 +401,23 @@ function leaveFactory() {
   controls.enabled = false;
 }
 const place = (cls) => {
-  ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing', 'searing'].forEach((c) => document.body.classList.toggle(c, c === cls));
+  ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing', 'searing', 'farming'].forEach((c) => document.body.classList.toggle(c, c === cls));
   $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
   // 离开某个玩法时顺手收起它的整层界面，避免切场景时残留叠在小镇上
-  [['#advUI', 'adventuring'], ['#fruitUI', 'fruiting'], ['#raceUI', 'racing'], ['#m10UI', 'make10ing'], ['#seaUI', 'searing']].forEach(([sel, mode]) => {
+  [['#advUI', 'adventuring'], ['#fruitUI', 'fruiting'], ['#raceUI', 'racing'], ['#m10UI', 'make10ing'], ['#seaUI', 'searing'], ['#farmUI', 'farming']].forEach(([sel, mode]) => {
     const el = $(sel);
     if (el && cls !== mode) el.hidden = true;
   });
 };
 
 // 知识小铺：词卡架、徽章图鉴、星星布置与家长周报（小镇里的 3D 小铺或右上角 📚 都能打开）
-function openShop() {
-  shop ||= new KnowledgeShop({ gearIcons });
+function openShop(showTab = null) {
+  shop ||= new KnowledgeShop({
+    gearIcons,
+    onFarmPick: (kind) => site?.beginFarmPick(kind),
+    onFarmOpen: () => openFarm(),
+  });
+  if (showTab) shop.tab = showTab;
   shop.gearIcons = gearIcons;
   shop.shopModel = site?.shop || null;
   shop.show();
@@ -463,6 +470,16 @@ function goTown(quiet = false) {
         },
         onMake10: () => { site.close(); openMake10(); },
         onSea: () => { site.close(); openSea(); },
+        onFarm: () => {
+          if (!farmReady()) {
+            goTown(); // 还没圈地，回到小镇打开知识小铺「徽章图鉴」申请
+            openShop('badges');
+            site?.say('site_farm_guide', '先去「知识小铺 → 徽章图鉴」激活畜牧站、申请农场用地吧！', null);
+            return;
+          }
+          site.close();
+          openFarm();
+        },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
@@ -527,11 +544,47 @@ function closeSea() {
   document.getElementById('seaUI').hidden = true;
   goTown();
 }
+// 阳光农场：独立全屏玩法页，从知识小铺「徽章图鉴」或「出任务」进入，退出回小镇
+function openFarm() {
+  leaveFactory();
+  place('farming');
+  farmTodaySync();
+  const el = document.getElementById('farmUI');
+  const f = document.getElementById('farmFrame');
+  if (!f) el.innerHTML = '<iframe id="farmFrame" src="farm/index.html" allow="autoplay"></iframe>';
+  else f.src = 'farm/index.html?r=' + Date.now(); // 每次进入重新刷新农场状态
+  el.hidden = false;
+  farmActive = true;
+}
+function closeFarm(data) {
+  if (!farmActive) return;
+  farmActive = false;
+  if (data) farmSave(data);
+  document.getElementById('farmUI').hidden = true;
+  goTown();
+}
 window.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'sea-exit') {
+  if (!e.data || typeof e.data !== 'object') return;
+  if (e.data.type === 'sea-exit') {
     const gain = Math.max(0, Math.min(30, Number(e.data.stars) || 0));
     if (gain > 0) { addStars(gain); persistAccount(); }
     closeSea();
+  } else if (e.data.type === 'farm-hello') {
+    farmTodaySync();
+    e.source?.postMessage({ type: 'farm-sync', stars: account.totalStars, farm: account.farm, weather: townWeather() }, '*');
+  } else if (e.data.type === 'farm-delta') {
+    const d = Math.trunc(Number(e.data.delta) || 0);
+    let ok = true;
+    if (d > 0) addStars(Math.min(9999, d));
+    else if (d < 0) ok = spendStars(Math.min(9999, -d));
+    e.source?.postMessage({ type: 'farm-sync', id: e.data.id, ok, stars: account.totalStars, weather: townWeather() }, '*');
+  } else if (e.data.type === 'farm-save') {
+    farmSave(e.data.data);
+  } else if (e.data.type === 'farm-weather-report') {
+    const w = e.data.weather === 'rain' ? 'rain' : 'sunny';
+    if (setTownWeather(w)) site?.applyWeather?.(w);
+  } else if (e.data.type === 'farm-exit') {
+    closeFarm(e.data.data);
   }
 });
 
@@ -1011,6 +1064,8 @@ if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get sea() { return seaActive; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure, openRace,
     get make10() { return make10; }, openMake10,
+    get farmActive() { return farmActive; }, openFarm, farmReady,
+    get weather() { return townWeather(); }, setTownWeather,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, buyShopDecor, fixPart, exportBackupCode, importBackupCode },
     prices: { NEW_LOT_STARS, ROAD_COST, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, SMALL_FIX_PRICE, CORE_FIX_PRICE, CAR_PRICES, SHOP_DECOR, carPrice, fixPrice, townRoadPrice } };

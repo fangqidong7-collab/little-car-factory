@@ -109,7 +109,7 @@ function cleanGrid(raw) {
     const p = parseKey(k);
     if (!p || !inGrid(p[0], p[1]) || isOrderShopCell(p[0], p[1])) continue;
     const v = raw[k];
-    if (v === 'r' || v === 'l' || v === 'b' || v === 'f') out[k] = v;
+    if (v === 'r' || v === 'l' || v === 'b' || v === 'f' || v === 'a') out[k] = v;
   }
   return out;
 }
@@ -264,6 +264,50 @@ function defaults() {
     orders: { active: null, done: { fruit: 0, bakery: 0 }, lastCall: '', lastKey: '' }, // 镇长供货委托
     make10: { unlocked: 1, passed: [], board: null, pairsTotal: 0, daily: {} }, // 凑十乐：解锁到第几关/已通关/进行中的盘/累计消除组数/每天消除数
     rescue: readRescue(undefined), // 救援总局：选定的总局建筑、图鉴、救援勋章
+    farm: readFarm(undefined), // 阳光农场：激活/地块/动物/耗材/产出限次
+    weather: 'sunny', // 小镇天气：sunny | rain，与农场顶棚联动
+    weatherAt: 0, // 上次天气切换时间，用于自然轮换
+  };
+}
+
+// 阳光农场存档：只收结构干净的数据，坏档不让孩子卡住；旧存档自动初始化
+function readFarm(raw) {
+  const def = { active: false, plots: [], animals: [], goods: {}, day: '', weather: 'sunny' };
+  if (!raw || typeof raw !== 'object') return def;
+  const keyRe = /^-?\d+,-?\d+$/;
+  const plots = Array.isArray(raw.plots) ? raw.plots.filter((p) => p && typeof p.key === 'string' && keyRe.test(p.key) && inGrid(...p.key.split(',').map(Number))).slice(0, 16).map((p) => ({
+    key: p.key,
+    gx: Number(p.key.split(',')[0]),
+    gz: Number(p.key.split(',')[1]),
+    decor: Array.isArray(p.decor) ? [...new Set(p.decor.filter((x) => typeof x === 'string' && x.length <= 24))].slice(0, 12) : [],
+  })) : [];
+  const animals = Array.isArray(raw.animals) ? raw.animals.filter((a) => a && typeof a.id === 'string' && typeof a.kind === 'string' && typeof a.plot === 'string' && keyRe.test(a.plot)).slice(0, 48).map((a) => ({
+    id: a.id.slice(0, 32),
+    kind: a.kind.slice(0, 24),
+    variant: typeof a.variant === 'string' ? a.variant.slice(0, 24) : '',
+    plot: a.plot,
+    slot: clampInt(a.slot, 0, 2),
+    full: clampInt(a.full, 0, 100),
+    clean: clampInt(a.clean, 0, 100),
+    mood: clampInt(a.mood, 0, 100),
+    day: typeof a.day === 'string' ? a.day.slice(0, 10) : '',
+    count: clampInt(a.count, 0, 99),
+    readyAt: Number.isFinite(a.readyAt) ? a.readyAt : 0,
+    wet: a.wet === true,
+  })) : [];
+  const goods = {};
+  if (raw.goods && typeof raw.goods === 'object') {
+    for (const k of Object.keys(raw.goods).filter((x) => /^[a-z]{2,20}$/.test(x)).slice(0, 24)) {
+      goods[k] = clampInt(raw.goods[k], 0, 9999);
+    }
+  }
+  return {
+    active: raw.active === true,
+    plots,
+    animals,
+    goods,
+    day: typeof raw.day === 'string' ? raw.day.slice(0, 10) : '',
+    weather: ['sunny', 'rain'].includes(raw.weather) ? raw.weather : 'sunny',
   };
 }
 
@@ -441,6 +485,9 @@ function load() {
       orders: readOrders(d.orders),
       make10: readMake10(d.make10),
       rescue: readRescue(d.rescue),
+      farm: readFarm(d.farm),
+      weather: ['sunny', 'rain'].includes(d.weather) ? d.weather : 'sunny',
+      weatherAt: Number.isFinite(d.weatherAt) ? Math.max(0, Math.floor(d.weatherAt)) : 0,
     };
   } catch {
     return def;
@@ -479,6 +526,7 @@ export function spendStars(n) {
 export const gridCode = (gx, gz) => account.townGrid[cellKey(gx, gz)] || '';
 export const isRoad = (gx, gz) => gridCode(gx, gz) === 'r';
 export const isLot = (gx, gz) => { const c = gridCode(gx, gz); return c === 'l' || c === 'b' || c === 'f'; };
+export const isFarmCell = (gx, gz) => gridCode(gx, gz) === 'a';
 export const isBumpy = (gx, gz) => gridCode(gx, gz) === 'b';
 export const isFactoryGround = (gx, gz) => isFactoryCell(gx, gz);
 export const houseAt = (gx, gz) => account.builtHouses.find((h) => h.gx === gx && h.gz === gz) || null;

@@ -170,7 +170,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   <div id="surge"><div id="surgeIn"></div></div>
 
   <div id="hero">
-    <svg viewBox="0 0 260 170" xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 260 170" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
       <defs>
         <clipPath id="basketClip"><path d="M110 90 L240 90 L224 132 L128 132 Z"/></clipPath>
       </defs>
@@ -187,8 +187,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       </g>
 
       <!-- 按用户参考图精确复刻的穿衣小鹿 + 小推车：两帧跑动，仅双脚交替，推车/海鲜/围巾零变化 -->
-      <image id="heroRefImg" class="petFrame petFrame0" href="hero-ref-deer.webp" x="4" y="8" width="244" height="152" preserveAspectRatio="xMidYMax meet"/>
-      <image id="heroPetImg" class="petFrame petFrame0" href="residents3/side-right/deer-0.png" x="0" y="2" width="100" height="158" preserveAspectRatio="xMidYMax meet" style="display:none"/>
+      <image id="heroRefImg" class="petFrame petFrame0" href="hero-ref-deer.webp" xlink:href="hero-ref-deer.webp" x="4" y="8" width="244" height="152" preserveAspectRatio="xMidYMax meet"/>
+      <image id="heroPetImg" class="petFrame petFrame0" href="residents2/back/deer.png" xlink:href="residents2/back/deer.png" x="0" y="2" width="100" height="158" preserveAspectRatio="xMidYMax meet" style="display:none"/>
       </g>
     </svg>
   </div>
@@ -230,7 +230,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       <div class="pkHead"><h3>选一位小镇居民</h3><p>和它一起推车去赶海</p></div>
       <div class="pkGrid" id="pkGrid"></div>
       <div class="pkInfo" id="pkInfo"></div>
-      <button class="pkGo" id="pkGo" type="button">就选它，出发！</button>
+      <button class="pkGo" id="pkGo" type="button">选好啦，去赶海！</button>
     </div>
   </div>
 
@@ -946,16 +946,25 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   function petSmall(kind) {
     return `<img src="residents2/front/${kind}.png" alt="">`;
   }
+  // SVG <image> 换图：href 与 xlink:href 同时写，老 WebView / iOS 也能立即重绘
+  function setImg(el, url) {
+    el.setAttribute('href', url);
+    el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+  }
+  const PET_KEY = 'sea-pet-kind';
+  function savedPet() {
+    try { const k = localStorage.getItem(PET_KEY); if (RESIDENTS.some((r) => r[0] === k)) return k; } catch (e) {}
+    return 'deer';
+  }
   function applyPetView() {
     // 10 位居民全部采用用户给的穿衣扶栏静态帧；朝海走且有三视图时切背面
     const useBack = petBackView && petKind !== 'fox';
     if (useBack) {
       $('#heroRefImg').style.display = 'none';
       $('#heroPetImg').style.display = '';
-      $('#heroPetImg').setAttribute('href', `residents2/back/${petKind}.png`);
+      setImg($('#heroPetImg'), `residents2/back/${petKind}.png`);
     } else {
-      const src = `hero-ref-${petKind}.webp`;
-      $('#heroRefImg').setAttribute('href', src);
+      setImg($('#heroRefImg'), `hero-ref-${petKind}.webp`);
       $('#heroRefImg').style.display = '';
       $('#heroPetImg').style.display = 'none';
     }
@@ -963,6 +972,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   }
   function applyPet(kind) {
     petKind = kind;
+    pickSel = kind;
+    try { localStorage.setItem(PET_KEY, kind); } catch (e) {}
     applyPetView();
     $('#petBtnPic').innerHTML = petSmall(kind);
   }
@@ -976,13 +987,21 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     const r = RESIDENTS.find((x) => x[0] === pickSel);
     $('#pkInfo').innerHTML = `已选 · <b>${r[1]}</b>　${r[2]}`;
   }
-  function openPick() { pickSel = petKind; renderPick(); $('#pickMask').hidden = false; }
+  function openPick() { setPetBack(false); pickSel = petKind; renderPick(); $('#pickMask').hidden = false; }
   function closePick() { $('#pickMask').hidden = true; }
   $('#petBtn').addEventListener('click', openPick);
-  $('#pkGrid').addEventListener('click', (e) => { const c = e.target.closest('.pkCard'); if (!c) return; pickSel = c.dataset.k; renderPick(); sfxTap(); });
+  // 点卡片立即换人（不用再按确认），点外面关掉也不会丢掉选择
+  $('#pkGrid').addEventListener('click', (e) => {
+    const c = e.target.closest('.pkCard');
+    if (!c || c.dataset.k === petKind) { if (c) sfxTap(); return; }
+    pickSel = c.dataset.k;
+    applyPet(pickSel);
+    renderPick();
+    sfxTap();
+  });
   $('#pkGo').addEventListener('click', () => { applyPet(pickSel); closePick(); blip(720, 0.09, 'sine', 0.05); });
   $('#pickMask').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePick(); });
-  applyPet('deer');
+  applyPet(savedPet());
   $('#btnExit').addEventListener('click', () => { window.parent?.postMessage({ type: 'sea-exit' }, '*'); });
 
   // 测试钩子

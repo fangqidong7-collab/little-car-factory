@@ -28,7 +28,8 @@ fs.writeFileSync(to('dist/app.js'), appJs);
 
 // 每次内容变化，文件地址跟着变，学习机不会一直用旧缓存
 const digest = createHash('sha256');
-for (const f of ['index.html', ...files]) {
+const seaAssets = fs.readdirSync(from('sea')).filter((f) => f.startsWith('hero-ref-')).sort().map((f) => `sea/${f}`);
+for (const f of ['index.html', 'sea/index.html', ...files, ...seaAssets]) {
   // app.js 用已经内嵌封面的 web 版本参与指纹，避免改了打包方式但版本号没变
   digest.update(path.basename(f)).update(fs.readFileSync(f === 'dist/app.js' ? to(f) : from(f)));
 }

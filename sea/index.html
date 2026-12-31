@@ -27,6 +27,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 .obj { left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .objIn { left: 0; top: 0; width: 100%; height: 100%; display: block; }
 .objIn svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.objIn.washed { animation: washUp .58s cubic-bezier(.22,.9,.3,1.18) both; }
+@keyframes washUp { from { transform: translateY(36px) scale(.72); opacity: 0; } to { transform: none; opacity: 1; } }
 .objIn.got { animation: gotPop .34s ease-out forwards; }
 @keyframes gotPop { 0% { transform: scale(1); opacity: 1; } 35% { transform: scale(1.22) translateY(-6px); opacity: 1; } 100% { transform: scale(.5) translateY(-46px); opacity: 0; } }
 .objIn.hit { animation: hitShake .34s ease-out; }
@@ -185,7 +187,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       </g>
 
       <!-- 按用户参考图精确复刻的穿衣小鹿 + 小推车：两帧跑动，仅双脚交替，推车/海鲜/围巾零变化 -->
-      <image id="heroRefImg" class="petFrame petFrame0" href="hero-ref-deer-0.png" x="4" y="8" width="244" height="152" preserveAspectRatio="xMidYMax meet"/>
+      <image id="heroRefImg" class="petFrame petFrame0" href="hero-ref-deer.webp" x="4" y="8" width="244" height="152" preserveAspectRatio="xMidYMax meet"/>
       <image id="heroPetImg" class="petFrame petFrame0" href="residents3/side-right/deer-0.png" x="0" y="2" width="100" height="158" preserveAspectRatio="xMidYMax meet" style="display:none"/>
       </g>
     </svg>
@@ -633,7 +635,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   }
 
   // ---- 潮汐节拍：退潮捡海产 → 涨潮涌上来 → 等退潮浅水带刷新 ----
-  const TIDE_T = { low: 18, rising: 2, high: 3.6, ebb: 2.2 };
+  const TIDE_T = { low: 10, rising: 1.6, high: 2.2, ebb: 1.4 };
   const TIDE_LABEL = { low: '退潮 · 捡海产', lowSoon: '快涨潮啦', rising: '涨潮啦！', high: '涨潮中 · 等退潮', ebb: '退潮啦 · 新海产' };
   let tide = 'low';
   let tideT = TIDE_T.low;
@@ -652,11 +654,12 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       surgeEl.classList.add('on');
       setTideLabel('rising', true);
       toast.classList.add('warn');
-      $('#toastText').textContent = '涨潮啦，快往岸上跑！';
+      $('#toastText').textContent = '涨潮啦，新海产被推上岸！';
       if (heroY < L.lanes[0] + 46) {
         popAt(heroX - camX + 130 * L.heroK, L.lanes[0] - 90, '浪来啦！', true);
         blip(260, 0.2, 'triangle', 0.05);
       }
+      washUp();
     } else if (next === 'high') {
       setTideLabel('high', true);
       for (const o of objects) {
@@ -683,6 +686,27 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       }
       x += 78 + Math.random() * 46;
     }
+  }
+
+  // 每次涨潮把一批新海产从海面推上沙滩（镜头前方，带浪推上来的动效）
+  function washUp() {
+    const from = Math.max(camX + L.W * 0.25, heroX + 70);
+    const to = Math.min(WW - 70, camX + L.W * 1.15);
+    let added = 0;
+    for (let lane = 1; lane <= 2 && added < 14; lane++) {
+      let x = from + (lane === 1 ? 0 : 28);
+      while (x < to && added < 14) {
+        const ly = L.lanes[lane];
+        if (!objects.some((o) => !o.dead && Math.abs(o.y - ly) < 26 && Math.abs(o.x - x) < 46)) {
+          const o = addObj(GOOD[Math.floor(Math.random() * 4)], lane, x);
+          o.inner.classList.add('washed');
+          setTimeout(() => o.inner.classList.remove('washed'), 620);
+          added++;
+        }
+        x += 54 + Math.random() * 30;
+      }
+    }
+    if (added) popAt(camX + L.W * 0.58, L.lanes[1] - 86, '新海产上岸 +' + added, false);
   }
 
   // ---- 主角自由行走 ----
@@ -915,7 +939,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     ['bunny', '小兔', '蹦蹦跳，捡贝壳高手'], ['cat', '小猫', '眼睛尖，找海产最准'],
     ['dog', '小狗', '鼻子灵，闻得到海鲜'], ['pig', '小猪', '圆滚滚，篮子装得满'],
     ['sheep', '小羊', '毛茸茸，慢悠悠也不慌'], ['cow', '小牛', '稳当当，顶得住大风'],
-    ['pony', '小马', '跑得远，三屏不喊累'], ['duckling', '小鸭', '小小个，钻缝捡漏'],
+    ['fox', '小狐狸', '胆子大，追着浪花跑'], ['duckling', '小鸭', '小小个，钻缝捡漏'],
   ];
   let petKind = 'deer', pickSel = 'deer', petBackView = false;
   // 立绘直接取自用户给的三视图：正面用于卡片，半侧面推车用两帧跑动图，朝海走时用背面
@@ -923,12 +947,19 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     return `<img src="residents2/front/${kind}.png" alt="">`;
   }
   function applyPetView() {
-    const useRef = petKind === 'deer' && !petBackView;
-    $('#heroRefImg').style.display = useRef ? '' : 'none';
-    $('#heroPetImg').style.display = useRef ? 'none' : '';
-    const f0 = petBackView ? `residents2/back/${petKind}.png` : `residents2/side-right/${petKind}.png`;
-    $('#heroPetImg').setAttribute('href', f0);
-    hero.classList.toggle('backView', petBackView);
+    // 10 位居民全部采用用户给的穿衣扶栏静态帧；朝海走且有三视图时切背面
+    const useBack = petBackView && petKind !== 'fox';
+    if (useBack) {
+      $('#heroRefImg').style.display = 'none';
+      $('#heroPetImg').style.display = '';
+      $('#heroPetImg').setAttribute('href', `residents2/back/${petKind}.png`);
+    } else {
+      const src = `hero-ref-${petKind}.webp`;
+      $('#heroRefImg').setAttribute('href', src);
+      $('#heroRefImg').style.display = '';
+      $('#heroPetImg').style.display = 'none';
+    }
+    hero.classList.toggle('backView', useBack);
   }
   function applyPet(kind) {
     petKind = kind;

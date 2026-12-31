@@ -9,6 +9,7 @@ import { bindMute } from './mute.js';
 import { HOUSES, ROOFS } from './siteProps.js';
 import { CALLS, MISSIONS, SELF } from './rescueData.js';
 import { recordRescue, toastRescueBadges } from './rescueBook.js';
+import { chooseDynamicCall, decorateVenue } from './rescueVenue.js';
 import { place, station, animal, tree, road } from './rescueProps.js';
 import { faceScene } from './road.js';
 import { GAMES } from './rescueGames.js';
@@ -52,6 +53,17 @@ const ORDER = {
   'police-traffic': ['请汽车停一停', '扶大家过马路', '请汽车再出发'],
   tow: ['挂好拖车绳', '慢慢把车拖走'],
   fire: ['接好水带', '喷水灭火', '检查火苗全灭了'],
+  'school-bus': ['请小朋友上车', '系好安全带', '开车送学校'],
+  garbage: ['把垃圾分好类', '压一压运走'],
+  sprinkler: ['请小动物躲开', '洒水给马路降温'],
+  'crane-lift': ['撑稳支腿', '挂好吊钩', '吊起货柜移到路边'],
+  amphibus: ['开进水里', '接小动物上船', '开回岸边'],
+  'duo-tree': ['先清障车拖出小汽车', '再挖掘机搬走大树'],
+};
+
+// 双车协作要按顺序派两辆车，每一步给一句清楚的小提示
+const PICK_TEXT = {
+  'duo-tree': ['大树压住小汽车啦！先派哪辆车把小汽车拖出来？', '小汽车安全啦！再派哪辆车把大树搬走？'],
 };
 
 export class Rescue {
@@ -132,6 +144,7 @@ export class Rescue {
     this.miss = 0;
     this.buildBase();
     this.game = new GAMES[this.call.game](this, this.call);
+    decorateVenue(this.game.scene, this.call); // 按小镇建设进度画上自家的房子和事发地点
     this.showStars();
     this.$('rText').textContent = '有人找镇长！';
     bgm.start();
@@ -165,26 +178,12 @@ export class Rescue {
     leave?.({ done: !!this.paid.done, house: this.call.home || null });
   }
 
-  // 同一个来电不会连着来两次
+  // 按小镇建设进度重组来电：谁、在哪、什么房子和背景都会变，未玩过的组合优先
   chooseCall(mission, house) {
     const h = house && Object.prototype.hasOwnProperty.call(HOUSES, house.t) ? { t: house.t, p: house.p, c: Object.prototype.hasOwnProperty.call(ROOFS, house.c) ? house.c : 'red', gx: house.gx, gz: house.gz } : null;
-    let list = CALLS;
-    if (MISSIONS.includes(mission)) list = CALLS.filter((c) => c.game === mission);
-    else {
-      const before = CALLS.find((c) => c.id === this.last)?.game;
-      const kind = mix(MISSIONS.filter((m) => m !== before))[0];
-      list = CALLS.filter((c) => c.game === kind);
-    }
-    if (h && list[0].game === 'fire') {
-      const own = list.find((c) => c.house === h.t);
-      if (own) return { ...own, roof: h.c, who: HOUSES[h.t].animal, home: h }; // 自己盖的房子，样子和屋顶颜色都一样
-    }
-    if (h && list[0].game === 'ambulance') {
-      const own = list.find((c) => c.hurt === HOUSES[h.t].animal);
-      if (own) return { ...own, home: h }; // 受伤的就是这家的居民
-    }
-    const fresh = list.filter((c) => c.id !== this.last);
-    return { ...mix(fresh.length ? fresh : list)[0] };
+    const call = chooseDynamicCall(mission, h, this.last);
+    if (h) call.home = h;
+    return call;
   }
 
   buildBase() {
@@ -224,7 +223,7 @@ export class Rescue {
       this.$('rCall').hidden = false;
       this.$('rPlate').hidden = false;
       this.$('rPlate').querySelector('b').textContent = String(this.plate);
-      this.say(`resc_call_${this.call.id}`, this.call.text);
+      this.say(this.call.callVoice || `resc_call_${this.call.id}`, this.call.text);
       this.whenQuiet(() => this.ask(), 2.4, 9);
     };
     show(20);
@@ -232,10 +231,17 @@ export class Rescue {
 
   ask() {
     this.phase = 'pick';
+    this.pickStep = 0;
+    this.askOne();
+  }
+  // 双车协作要按顺序派两辆；普通来电一次三选一
+  askOne() {
     this.touch();
-    const right = this.call.car;
+    const right = this.call.cars ? this.call.cars[this.pickStep] : this.call.car;
     const ids = mix([right, ...mix(OTHERS.filter((id) => id !== right)).slice(0, 2)]);
     this.$('rCall').classList.add('small');
+    const tip = PICK_TEXT[this.call.game]?.[this.pickStep];
+    if (tip) this.$('rText').textContent = tip;
     this.$('rPick').replaceChildren(...ids.map((id) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -253,12 +259,13 @@ export class Rescue {
     this.$('rPick').hidden = false;
     this.say('resc_pick', null);
   }
-  glowRight() { this.$('rPick').querySelector(`[data-id="${this.call.car}"]`)?.classList.add('glow'); }
+  glowRight() { this.$('rPick').querySelector(`[data-id="${this.call.cars?.[this.pickStep] || this.call.car}"]`)?.classList.add('glow'); }
 
   pick(id, b) {
     if (this.phase !== 'pick') return;
     this.touch();
-    if (id !== this.call.car) { // 选错不扣分：车子介绍自己，再请孩子重新选
+    const right = this.call.cars ? this.call.cars[this.pickStep] : this.call.car;
+    if (id !== right) { // 选错不扣分：车子介绍自己，再请孩子重新选
       this.miss++;
       b.disabled = true;
       b.classList.add('no');
@@ -271,11 +278,18 @@ export class Rescue {
       }
       return;
     }
-    this.phase = 'go';
     this.$('rPick').hidden = true;
     this.$('rCall').hidden = true;
     sfx.ding();
     this.pay('pick', PICK_STARS);
+    if (this.call.cars && this.pickStep < this.call.cars.length - 1) {
+      this.pickStep++;
+      this.$('rText').textContent = PICK_TEXT[this.call.game]?.[this.pickStep] || '选对啦！还要再派一辆车来帮忙！';
+      say('resc_duo_next');
+      this.after(1.3, () => { if (this.phase === 'pick') this.askOne(); });
+      return;
+    }
+    this.phase = 'go';
     const borrowed = carPrice(id) > 0 && !ownsCar(id);
     say(borrowed ? 'resc_borrow' : 'resc_go');
     this.$('rText').textContent = borrowed ? '这辆车借给你开，出发！' : '选对啦，出发！';

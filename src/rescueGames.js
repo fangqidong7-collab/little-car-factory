@@ -11,6 +11,8 @@ import {
   roadSign, hospital, garage, slide, bike, paddle, pond,
 } from './rescueProps.js';
 import { EXTRA } from './rescueExtra.js';
+import { SERVICE } from './rescueService.js';
+import { HEAVY } from './rescueHeavy.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -826,4 +828,6 @@ export const GAMES = {
   fire: Fire, ambulance: Ambulance, 'police-traffic': Traffic, 'police-chase': Chase, tow: Tow,
   'amb-pond': AmbPond,
   ...EXTRA,
+  ...SERVICE,
+  ...HEAVY,
 };

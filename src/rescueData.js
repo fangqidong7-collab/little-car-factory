@@ -35,6 +35,14 @@ export const CALLS = [
   { id: 'bridge', game: 'bridge', car: 'mixer', who: 'pig', text: '小桥破了一个大洞！' },
   { id: 'snow', game: 'snow', car: 'dozer', who: 'bear', text: '下大雪啦，马路被雪埋住啦！' },
   { id: 'parcel', game: 'parcel', car: 'tow', who: 'pig', text: '快递车翻倒啦，包裹撒了一地！' },
+  // —— 第 3 期：市政服务队 ——
+  { id: 'school_bus', game: 'school-bus', car: 'schoolbus', who: 'bunny', text: '小朋友们在路边等校车，送他们去上学吧！' },
+  { id: 'garbage_sort', game: 'garbage', car: 'garbage', who: 'bear', text: '镇上的垃圾混在一起啦，分分类再运走吧！' },
+  { id: 'sprinkler_hot', game: 'sprinkler', car: 'sprinkler', who: 'dog', text: '天气好热，马路又灰，洒点水降降温吧！' },
+  // —— 第 4 期：起重机 / 水陆巴士 / 双车协作 ——
+  { id: 'crane_container', game: 'crane-lift', car: 'crane', who: 'pig', text: '大货柜挡住马路啦，谁来把它吊开？' },
+  { id: 'amphibus_island', game: 'amphibus', car: 'amphibus', who: 'duck', text: '小岛上困着几只小动物，水陆巴士快来接它们！' },
+  { id: 'duo_tree', game: 'duo-tree', car: 'tow', cars: ['tow', 'excavator'], who: 'bunny', text: '大树压住小汽车啦，要清障车和挖掘机一起帮忙！' },
 ];
 export const MISSIONS = [...new Set(CALLS.map((c) => c.game))];
 
@@ -49,6 +57,11 @@ export const SELF = {
   mixer: ['site_no_mixer', '我是搅拌车，我会搅拌水泥！'],
   dozer: ['resc_no_dozer', '我是推土机，我会推土推雪！这件事，请别的朋友来吧！'],
   car: ['site_no_car', '我是小轿车，我会带大家出去玩！'],
+  schoolbus: ['resc_no_schoolbus', '我是校车，我送小朋友平安去上学！'],
+  garbage: ['resc_no_garbage', '我是垃圾车，我会把垃圾分类运走！'],
+  sprinkler: ['resc_no_sprinkler', '我是洒水车，我会给马路洒水降温！'],
+  crane: ['resc_no_crane', '我是起重机，我会撑稳支腿吊起重重的东西！'],
+  amphibus: ['resc_no_amphibus', '我是水陆两栖巴士，我下水去接小动物！'],
 };
 
 const KID = { voice: 'zh-CN-YunxiaNeural', rate: '+4%', pitch: '+0Hz' };
@@ -199,4 +212,60 @@ export const RESCUE_LINES = {
   resc_parcel_pull: ['tow', '挂好啦！按住大按钮，把车拖去修！'],
   resc_parcel_ok: ['tow', '快递车拖走啦，包裹也都在！'],
   resc_no_dozer: ['dozer', '我是推土机，我会推土推雪！这件事，请别的朋友来吧！'],
+  // 参数化地点通用求助：屏幕文字会显示完整的「谁 + 在哪 + 怎么了」
+  resc_v_home: by(KID, '喂，镇长！小木屋这边有朋友需要帮忙，快来呀！'),
+  resc_v_bakery: by(MOM, '喂，镇长！面包店这边出事啦，快来帮帮忙！'),
+  resc_v_school: by(GIRL, '喂，镇长！幼儿园这边有朋友需要帮忙，快来呀！'),
+  resc_v_civic: by(KID, '喂，镇长！镇上的大楼这边需要帮忙，快来呀！'),
+  resc_v_pond: by(KID, '喂，镇长！池塘边有朋友遇到麻烦啦，快来帮帮忙！'),
+  resc_v_meadow: by(GIRL, '喂，镇长！草地上有人需要帮忙，快来呀！'),
+  resc_v_playground: by(KID, '喂，镇长！游乐场这边有朋友受伤啦，快来帮帮忙！'),
+  resc_v_road: by(MOM, '喂，镇长！大马路上出事啦，快来帮帮忙！'),
+  resc_v_park: by(GIRL, '喂，镇长！小公园这边需要帮忙，快来呀！'),
+  resc_v_track: by(KID, '喂，镇长！运动场上有朋友需要帮忙，快来呀！'),
+  resc_v_construction: by(MOM, '喂，镇长！工地这边出事啦，快来帮帮忙！'),
+  resc_v_bridge: by(KID, '喂，镇长！小桥这边出事啦，快来帮帮忙！'),
+  // 第 3 期：市政服务队来电
+  resc_call_school_bus: by(GIRL, '喂，镇长！小朋友们在路边等校车，送他们去上学吧！'),
+  resc_call_garbage_sort: by(KID, '喂，镇长！镇上的垃圾混在一起啦，分分类再运走吧！'),
+  resc_call_sprinkler_hot: by(MOM, '喂，镇长！天气好热，马路又灰，洒点水降降温吧！'),
+  resc_no_schoolbus: ['schoolbus', '我是校车，我送小朋友平安去上学！这件事，请别的朋友来吧！'],
+  resc_no_garbage: ['garbage', '我是垃圾车，我会把垃圾分类运走！这件事，请别的朋友来吧！'],
+  resc_no_sprinkler: ['sprinkler', '我是洒水车，我会给马路洒水降温！这件事，请别的朋友来吧！'],
+  // 校车送学
+  resc_bus_board: ['schoolbus', '小朋友在等校车！点一点小朋友，让他们上车！'],
+  resc_bus_belt: ['schoolbus', '都上车啦！点一点安全带，帮大家系好！'],
+  resc_bus_drive: ['schoolbus', '安全带系好啦！按住大按钮，送小朋友去学校！'],
+  resc_bus_ok: ['schoolbus', '小朋友平平安安到学校啦！'],
+  // 垃圾分类
+  resc_garbage_sort: ['garbage', '垃圾混在一起啦！把每件垃圾拖到对应颜色的桶里！'],
+  resc_garbage_wrong: ['garbage', '这个不是这一类哦，看看桶上的颜色和图案！'],
+  resc_garbage_compact: ['garbage', '分好类啦！按住大按钮，把垃圾压一压运走！'],
+  resc_garbage_ok: ['garbage', '垃圾分类做好啦，镇上真干净！'],
+  // 洒水降温
+  resc_sprinkler_shoo: ['sprinkler', '马路又热又灰！先点一点小动物，请它们躲到路边，别被水喷到！'],
+  resc_sprinkler_spray: ['sprinkler', '小动物都躲好啦！按住大按钮，给马路洒水降温！'],
+  resc_sprinkler_ok: ['sprinkler', '马路凉快又干净啦！大家谢谢洒水车！'],
+  // 第 4 期：起重机 / 水陆巴士 / 双车协作
+  resc_call_crane_container: by(KID, '喂，镇长！大货柜挡住马路啦，谁来把它吊开？'),
+  resc_call_amphibus_island: by(MOM, '喂，镇长！小岛上困着几只小动物，水陆巴士快来接它们！'),
+  resc_call_duo_tree: by(GIRL, '喂，镇长！大树压住小汽车啦，要清障车和挖掘机一起帮忙！'),
+  resc_no_crane: ['crane', '我是起重机，我会撑稳支腿吊起重重的东西！这件事，请别的朋友来吧！'],
+  resc_no_amphibus: ['amphibus', '我是水陆两栖巴士，我下水去接小动物！这件事，请别的朋友来吧！'],
+  resc_duo_next: '选对啦！还要再派一辆车来帮忙，接着选一选！',
+  // 起重机吊货柜
+  resc_crane_legs: ['crane', '大货柜挡住马路啦！先按住大按钮，让起重机撑稳支腿！'],
+  resc_crane_hook: ['crane', '支腿撑稳啦！点一点货柜上的大钩子，挂好绳子！'],
+  resc_crane_lift: ['crane', '挂好啦！按住大按钮，慢慢把货柜吊起来，放到路边！'],
+  resc_crane_ok: ['crane', '大货柜吊到路边啦，马路又通啦！'],
+  // 水陆巴士接小动物
+  resc_amphi_launch: ['amphibus', '小动物困在小岛上啦！按住大按钮，让水陆巴士开进水里！'],
+  resc_amphi_board: ['amphibus', '到小岛啦！点一点小动物，让它们一个一个上船！'],
+  resc_amphi_back: ['amphibus', '小动物都上船啦！按住大按钮，稳稳开回岸边！'],
+  resc_amphi_ok: ['amphibus', '小动物都平平安安上岸啦！'],
+  // 清障车 + 挖掘机双车协作
+  resc_duo_hook: ['tow', '大树压住小汽车啦！清障车先来，点一点亮亮的钩子，挂好拖绳！'],
+  resc_duo_pull: ['tow', '挂好啦！按住大按钮，清障车把小汽车慢慢拖到安全的地方！'],
+  resc_duo_dig: ['excavator', '小汽车安全啦！轮到挖掘机，按住大按钮把大树搬到路边！'],
+  resc_duo_ok: ['tow', '两辆车配合得真棒，马路通啦！'],
 };

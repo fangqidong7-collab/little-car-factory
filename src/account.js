@@ -275,13 +275,21 @@ export function readRescue(raw) {
       if (typeof k === 'string' && k.length > 0 && k.length <= 48) seen[k] = clampInt(raw.seen[k], 0, 9999);
     }
   }
+  const combos = {};
+  if (raw && typeof raw.combos === 'object') {
+    for (const k of Object.keys(raw.combos)) {
+      if (typeof k === 'string' && k.length > 0 && k.length <= 96) combos[k] = clampInt(raw.combos[k], 0, 9999);
+    }
+  }
   return {
     hq: CIVIC_TYPES.includes(raw?.hq) ? raw.hq : '',
     picked: raw?.picked === true,
     seen,
+    combos, // 参数化重组后玩过的「玩法@地点」组合，优先出没玩过的
     badges: Array.isArray(raw?.badges) ? [...new Set(raw.badges.filter((x) => typeof x === 'string' && x.startsWith('rb_')))] : [],
     total: clampInt(raw?.total, 0, 99999),
     last: typeof raw?.last === 'string' ? raw.last.slice(0, 48) : '',
+    lastCombo: typeof raw?.lastCombo === 'string' ? raw.lastCombo.slice(0, 96) : '',
   };
 }
 

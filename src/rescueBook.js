@@ -12,12 +12,14 @@ export const HQ_ICONS = {
   firehouse: '🚒', police: '🚓', clinic: '🚑', post: '📮',
   library: '📚', bank: '🏦', market: '🛒', cafe: '☕',
 };
-// 32 条来电按救援队伍分成四册
+// 来电按救援队伍分成六册
 export const CATEGORIES = [
   { id: 'fire', name: '消防队', icon: '🔥', color: '#e4695f', games: ['fire', 'fire-picnic', 'ladder-cat'] },
   { id: 'amb', name: '救护队', icon: '🚑', color: '#e35b5b', games: ['ambulance', 'amb-pond', 'amb-bee', 'amb-ice', 'amb-heat'] },
   { id: 'police', name: '交警队', icon: '🚓', color: '#4a90d9', games: ['police-traffic', 'police-chase', 'find-bear', 'manhole', 'fog'] },
   { id: 'work', name: '工程队', icon: '🚜', color: '#f2a33c', games: ['tow', 'tow-tree', 'mud-elephant', 'rockslide', 'bridge', 'snow', 'parcel'] },
+  { id: 'service', name: '服务队', icon: '🚌', color: '#6fbf73', games: ['school-bus', 'garbage', 'sprinkler'] },
+  { id: 'special', name: '特勤队', icon: '🏗', color: '#8f7fd6', games: ['crane-lift', 'amphibus', 'duo-tree'] },
 ];
 const CAT_OF = Object.fromEntries(CATEGORIES.flatMap((c) => c.games.map((g) => [g, c.id])));
 const CALLS_BY_CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, CALLS.filter((x) => CAT_OF[x.game] === c.id)]));
@@ -28,11 +30,13 @@ export const RESCUE_BADGES = [
   { id: 'rb_amb3', icon: '✚', color: '#e35b5b', name: '急救小队', desc: '救护队图鉴收集 3 种', check: (r) => catSeen(r, 'amb') >= 3 },
   { id: 'rb_police3', icon: '🛡', color: '#4a90d9', name: '平安小队', desc: '交警队图鉴收集 3 种', check: (r) => catSeen(r, 'police') >= 3 },
   { id: 'rb_work3', icon: '🚜', color: '#f2a33c', name: '工程小队', desc: '工程队图鉴收集 3 种', check: (r) => catSeen(r, 'work') >= 3 },
+  { id: 'rb_service3', icon: '🚌', color: '#6fbf73', name: '服务小队', desc: '服务队图鉴收集 3 种', check: (r) => catSeen(r, 'service') >= 3 },
+  { id: 'rb_special3', icon: '🏗', color: '#8f7fd6', name: '特勤小队', desc: '特勤队图鉴收集 3 种', check: (r) => catSeen(r, 'special') >= 3 },
   { id: 'rb_10', icon: '🏅', color: '#35a7a0', name: '热心镇长', desc: '累计完成 10 次救援', check: (r) => r.total >= 10 },
   { id: 'rb_20', icon: '🏆', color: '#8f7fd6', name: '救援队长', desc: '累计完成 20 次救援', check: (r) => r.total >= 20 },
-  { id: 'rb_allcat', icon: '🌈', color: '#6fbf73', name: '四面出动', desc: '四支队伍各完成至少 1 种', check: (r) => CATEGORIES.every((c) => catSeen(r, c.id) >= 1) },
+  { id: 'rb_allcat', icon: '🌈', color: '#6fbf73', name: '六面出动', desc: '六支队伍各完成至少 1 种', check: (r) => CATEGORIES.every((c) => catSeen(r, c.id) >= 1) },
   { id: 'rb_hq', icon: '🏛', color: '#c8861e', name: '有了总局', desc: '把救援档案室安在小镇大楼里', check: (r) => !!r.hq },
-  { id: 'rb_all', icon: '👑', color: '#d98208', name: '救援大全', desc: '集齐全部 32 张救援图鉴', check: (r) => CALLS.every((c) => (r.seen[c.id] || 0) > 0) },
+  { id: 'rb_all', icon: '👑', color: '#d98208', name: '救援大全', desc: `集齐全部 ${CALLS.length} 张救援图鉴`, check: (r) => CALLS.every((c) => (r.seen[c.id] || 0) > 0) },
 ];
 
 function catSeen(r, cat) {
@@ -89,6 +93,11 @@ export function recordRescue(call) {
   r.seen[call.id] = (r.seen[call.id] || 0) + 1;
   r.total = (r.total || 0) + 1;
   r.last = call.id;
+  if (call.comboKey) {
+    r.combos ||= {};
+    r.combos[call.comboKey] = (r.combos[call.comboKey] || 0) + 1;
+    r.lastCombo = call.comboKey;
+  }
   ensureHQ();
   const fresh = grantBadges();
   persistAccount(); // 就算没有新勋章，图鉴和次数也要立刻落盘

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { PAL, lathe, canvasTex, textTex } from './kit.js';
 import { model, storyCard } from './road.js';
 import { ART_SKY } from './art.js';
+import { RESIDENT_ART } from './residentsArt.js';
 
 const GRASS = 0xdfe2b4;
 const TAR = 0x9ea3a8;
@@ -118,45 +119,79 @@ const LOOKS = {
   duckling: { fur: 0xffd95e, belly: 0xffe58c, ear: null, beak: true },
   sheep: { fur: 0xfff6e8, belly: 0xffffff, ear: 'side', in: 0xf6b3bf }, // 救援里的小羊
 };
+// 新设定穿衣居民立绘贴图缓存：救援中心、小镇、订单里的小动物统一形象
+const RES_TEX = new Map();
+function resTex(uri) {
+  if (!RES_TEX.has(uri)) {
+    const t = new THREE.TextureLoader().load(uri);
+    t.colorSpace = THREE.SRGBColorSpace;
+    RES_TEX.set(uri, t);
+  }
+  return RES_TEX.get(uri);
+}
+const RES_LIVE = new Set();
+let resTickOn = false;
+function startResTick() {
+  if (resTickOn) return;
+  resTickOn = true;
+  const tick = () => {
+    requestAnimationFrame(tick);
+    const t = performance.now() / 1000;
+    for (const g of RES_LIVE) {
+      const u = g.userData.resident;
+      if (!u) { RES_LIVE.delete(g); continue; }
+      u.age = (u.age || 0) + 0.016;
+      if (u.age > 3 && !g.parent) { RES_LIVE.delete(g); continue; }
+      const p = g.position, last = u.last;
+      const moved = last && (Math.abs(p.x - last.x) + Math.abs(p.z - last.z) > 0.002);
+      u.last = { x: p.x, z: p.z };
+      // 走在路上时正面/侧面交替，像在迈步；停下时回到正面笑脸
+      const want = moved ? (Math.floor(t * 6 + u.phase) % 2 ? 'side' : 'front') : 'front';
+      if (u.view !== want) {
+        u.mesh.material.map = resTex(u.uris[want]);
+        u.mesh.material.needsUpdate = true;
+        u.view = want;
+      }
+    }
+  };
+  requestAnimationFrame(tick);
+}
 export function animal(kind, wear = null) {
-  const L = LOOKS[kind];
-  const m = model((b) => {
-    const o = { ink: 0.035 };
-    [-1, 1].forEach((s) => {
-      b.ball(0.24, L.beak ? PAL.orange : L.fur, s * 0.26, 0.16, 0.14, o); // 脚
-      b.add(new THREE.SphereGeometry(0.17, 14, 10).scale(1, 1.7, 1), L.fur, { at: [s * 0.6, 0.86, 0.12], rot: [0, 0, s * 0.45], ...o }); // 手
-      if (L.ear === 'long') { b.add(new THREE.SphereGeometry(0.17, 14, 12).scale(1, 3.1, 0.7), L.fur, { at: [s * 0.25, 2.42, 0], rot: [0, 0, -s * 0.14], ...o }); b.add(new THREE.SphereGeometry(0.09, 12, 10).scale(1, 3.4, 0.5), L.in, { at: [s * 0.25, 2.42, 0.1], rot: [0, 0, -s * 0.14], ink: 0 }); }
-      if (L.ear === 'round') { b.ball(0.23, L.fur, s * 0.42, 2.12, 0, o); b.ball(0.13, L.in, s * 0.42, 2.12, 0.14, { ink: 0 }); }
-      if (L.ear === 'point') { b.cyl('y', 0.24, 0.42, L.fur, s * 0.36, 2.2, 0, { r1: 0.02, rot: [0, 0, -s * 0.3], seg: 14, ...o }); b.cyl('y', 0.13, 0.26, L.in, s * 0.36, 2.16, 0.13, { r1: 0.02, rot: [0, 0, -s * 0.3], seg: 10, ink: 0 }); }
-      if (L.ear === 'flop') b.add(new THREE.SphereGeometry(0.17, 14, 10).scale(1, 2, 0.8), L.in, { at: [s * 0.62, 1.72, 0], rot: [0, 0, s * 0.25], ...o });
-      if (L.ear === 'side') { b.add(new THREE.SphereGeometry(0.15, 14, 10).scale(1.9, 0.9, 0.7), L.fur, { at: [s * 0.74, 1.98, 0], rot: [0, 0, s * 0.35], ...o }); b.add(new THREE.SphereGeometry(0.08, 12, 8).scale(2, 0.9, 0.5), L.in, { at: [s * 0.76, 1.98, 0.09], rot: [0, 0, s * 0.35], ink: 0 }); }
-      if (L.top === 'antler') { b.tube([[s * 0.2, 2.2, 0], [s * 0.3, 2.5, 0], [s * 0.46, 2.78, 0]], 0.05, 0x8d6240, { ink: 0.02, seg: 8 }); b.tube([[s * 0.29, 2.48, 0], [s * 0.18, 2.7, 0]], 0.045, 0x8d6240, { ink: 0.02, seg: 6 }); }
-      if (L.top === 'horn') b.cyl('y', 0.11, 0.34, 0xe8d3a6, s * 0.3, 2.3, 0, { r1: 0.02, rot: [0, 0, -s * 0.3], seg: 12, ink: 0.025 });
-      b.ball(0.085, 0x26232b, s * 0.22, 1.72, 0.54, { ink: 0, shade: 0 });
-      b.ball(0.03, 0xffffff, s * 0.22 - 0.02, 1.76, 0.62, { ink: 0, shade: 0 });
-      b.ball(0.1, 0xf7a7a7, s * 0.4, 1.52, 0.44, { ink: 0, shade: 0 });
-    });
-    b.add(new THREE.SphereGeometry(0.56, 20, 14).scale(1, 1.12, 0.9), L.fur, { at: [0, 0.72, 0], ink: 0.04 });
-    if (kind === 'sheep') [[0, 1.12, 0.08, 0.4], [-0.36, 0.86, 0.26, 0.3], [0.36, 0.86, 0.26, 0.3], [0, 0.62, 0.38, 0.32], [-0.36, 0.5, 0, 0.28], [0.36, 0.5, 0, 0.28], [0, 1.16, -0.22, 0.36]].forEach(([x, y, z, r]) => b.ball(r, 0xffffff, x, y, z, { ink: 0.022 })); // 蓬蓬的羊毛
-    b.add(new THREE.SphereGeometry(0.4, 18, 12).scale(1, 1.1, 0.5), L.belly, { at: [0, 0.68, 0.34], ink: 0 });
-    b.ball(0.62, L.fur, 0, 1.66, 0, { ink: 0.04 });
-    if (L.top === 'mane') [[2.26, 0.12, 0.2], [2.2, -0.2, 0.24], [1.95, -0.46, 0.25], [2.1, 0.36, 0.15]].forEach(([y, z, r]) => b.ball(r, 0x7a4f30, 0, y, z, { ink: 0.025 }));
-    if (L.top === 'horn') b.add(new THREE.SphereGeometry(0.3, 14, 10).scale(1, 0.9, 0.5), 0x4a3f3c, { at: [0.3, 1.92, 0.34], ink: 0, shade: 0 });
-    if (L.beak) b.add(new THREE.SphereGeometry(0.2, 14, 10).scale(1.2, 0.5, 1), PAL.orange, { at: [0, 1.52, 0.66], ink: 0.025 });
-    else {
-      b.add(new THREE.SphereGeometry(0.24, 14, 10).scale(1.1, 0.75, 0.6), ['pig', 'cow'].includes(kind) ? L.in : L.belly, { at: [0, 1.5, 0.52], ink: 0 });
-      b.ball(0.07, kind === 'pig' ? 0xb85f6f : 0x4a3030, 0, 1.58, 0.68, { ink: 0, shade: 0 });
-      b.tube([[-0.1, 1.44, 0.67], [0, 1.4, 0.69], [0.1, 1.44, 0.67]], 0.02, 0x4a3030, { ink: 0, seg: 6 });
-    }
-    if (wear === 'police') { b.cyl('y', 0.5, 0.2, PAL.navy, 0, 2.2, 0, { ink: 0.03 }); b.cyl('y', 0.56, 0.16, PAL.navy, 0, 2.36, 0, { r1: 0.44, ink: 0.03 }); b.box(0.66, 0.06, 0.4, 0x26232b, 0, 2.13, 0.44, { r: 0.03, ink: 0.02 }); b.ball(0.09, PAL.yellow, 0, 2.27, 0.5, { ink: 0.015, shade: 0 }); }
-    if (wear === 'doctor') {
-      b.cyl('y', 0.44, 0.3, 0xffffff, 0, 2.28, 0, { r1: 0.52, ink: 0.03 });
-      b.box(0.24, 0.08, 0.04, PAL.red, 0, 2.3, 0.5, { r: 0.01, ink: 0 }); b.box(0.08, 0.24, 0.04, PAL.red, 0, 2.3, 0.5, { r: 0.01, ink: 0 });
-      b.add(new THREE.SphereGeometry(0.6, 20, 14, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.6).scale(1, 1.12, 0.92), 0xffffff, { at: [0, 0.7, -0.03], ink: 0.03 });
-    }
-  });
-  if (kind === 'duckling') m.scale.setScalar(0.72);
-  return m;
+  const key = kind === 'duck' ? 'duckling' : (RESIDENT_ART[kind] ? kind : 'bear');
+  const art = RESIDENT_ART[key];
+  const g = new THREE.Group();
+  const h = kind === 'duckling' ? 1.9 : 2.55;
+  const w = h * 0.74;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
+    map: resTex(art.front), transparent: true, alphaTest: 0.06, side: THREE.DoubleSide, depthWrite: false,
+  }));
+  mesh.position.y = h / 2 - 0.02;
+  g.add(mesh);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.86, 0.9), new THREE.MeshBasicMaterial({
+    map: canvasTex(64, 64, (x) => {
+      const gr = x.createRadialGradient(32, 32, 4, 32, 32, 30);
+      gr.addColorStop(0, 'rgba(40,35,30,.26)'); gr.addColorStop(1, 'rgba(40,35,30,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    }), transparent: true, depthWrite: false,
+  }));
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.y = 0.02;
+  g.add(sh);
+  // 岗位小帽子：立绘已自带日常衣服，警帽/医护帽保留岗位辨识
+  if (wear === 'police') {
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 14), new THREE.MeshBasicMaterial({ color: PAL.navy }));
+    hat.position.set(0, h - 0.16, 0.06); g.add(hat);
+  }
+  if (wear === 'doctor') {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.18, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    cap.position.set(0, h - 0.22, 0.1); g.add(cap);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: PAL.red }));
+    cross.position.set(0, h - 0.22, 0.17); g.add(cross);
+  }
+  g.userData.resident = { mesh, uris: { front: art.front, side: art.side }, view: 'front', last: null, phase: (key.charCodeAt(0) % 7) * 0.4 };
+  RES_LIVE.add(g);
+  startResTick();
+  return g;
 }
 
 /* ---------- 火苗：圆圆的、笑眯眯的，不吓人 ---------- */

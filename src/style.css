@@ -1169,3 +1169,8 @@ body.delivering #head, body.delivering #chips, body.delivering .tools, body.deli
   #siteZoomBar button { width: 42px; height: 42px; font-size: 24px; border-width: 3.5px; }
   #siteZoomBar .rotRow button { width: 36px; height: 36px; font-size: 19px; }
 }
+
+/* 赶海小推车：从「出任务」进入的全屏玩法浮层 */
+#seaUI { position: fixed; inset: 0; z-index: 999; background: #f6e8cc; }
+#seaUI[hidden] { display: none !important; }
+#seaFrame { width: 100%; height: 100%; border: 0; display: block; }

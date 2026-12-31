@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>赶海小推车 · 样式样机</title>
+<style>
+:root { --ink: #5b3e2d; --paper: #fffaf0; --sun: #f7bf56; --red: #d9695a; --W: 390px; --H: 844px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, #f5f1e5 0%, #e7eeef 70%, #dce7e9 100%); color: var(--ink);
+  font-family: "Noto Sans CJK SC", "Yuanti SC", "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; }
+#stage { position: relative; width: var(--W); height: var(--H); overflow: hidden; background: #d8eef4; transform-origin: center center; }
+#stage, #stage * { -webkit-user-drag: none; }
+#bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#grain { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+
+/* 浪花带 */
+#foam { position: absolute; left: -6%; width: 112%; height: 46px; pointer-events: none; }
+#foam svg { width: 100%; height: 100%; display: block; animation: foamBob 2.6s ease-in-out infinite alternate; }
+@keyframes foamBob { from { transform: translateY(-3px); } to { transform: translateY(4px); } }
+
+#deco, #world, #pops { position: absolute; inset: 0; pointer-events: none; }
+#deco svg, #world .obj, #world .objIn { position: absolute; }
+.decoStrip { position: absolute; top: 0; left: 0; height: 100%; }
+.obj { left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.objIn { left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.objIn svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.objIn.got { animation: gotPop .34s ease-out forwards; }
+@keyframes gotPop { 0% { transform: scale(1); opacity: 1; } 35% { transform: scale(1.22) translateY(-6px); opacity: 1; } 100% { transform: scale(.5) translateY(-46px); opacity: 0; } }
+.objIn.hit { animation: hitShake .34s ease-out; }
+@keyframes hitShake { 0%,100% { transform: translateX(0) rotate(0); } 25% { transform: translateX(-5px) rotate(-8deg); } 60% { transform: translateX(4px) rotate(6deg); } }
+.pop { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 900; font-size: 19px; color: var(--ink); background: var(--paper);
+  border: 3px solid var(--ink); border-radius: 99px; padding: 2px 11px; box-shadow: 0 3px 0 var(--ink); animation: popUp .7s ease-out forwards; }
+.pop.bad { background: #ffd9d9; }
+@keyframes popUp { 0% { transform: translate(-50%, 0) scale(.6); opacity: 0; } 20% { transform: translate(-50%, -8px) scale(1); opacity: 1; } 100% { transform: translate(-50%, -44px) scale(1); opacity: 0; } }
+
+/* 主角：角色与推车同在一个 bob 组里，扶栏的手永远贴着栏杆 */
+#hero { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; --petArm: #c58a5b; --petPalm: #f2c99f; }
+#hero svg { width: 100%; height: 100%; display: block; overflow: visible; }
+#hero .bob { transform-box: view-box; transform-origin: 50% 94%; animation: bobIdle .55s ease-in-out infinite alternate; }
+@keyframes bobIdle { from { transform: translateY(0); } to { transform: translateY(-1.4px); } }
+#hero.moving .bob { animation: bobRun .24s ease-in-out infinite alternate; }
+@keyframes bobRun { from { transform: translateY(0) rotate(-.6deg); } to { transform: translateY(-3.4px) rotate(1deg); } }
+#hero .wheel { transform-box: fill-box; transform-origin: center; animation: spin .5s linear infinite; }
+#hero.moving .wheel { animation-duration: .28s; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#hero .cargo { animation: cargoHop .32s ease-in-out infinite alternate; }
+@keyframes cargoHop { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
+/* 静态帧版：一手扶栏一手翘起，暂不做双脚交替跑动（之后有积分再补跑动帧） */
+#hero .petFrame1 { display: none !important; }
+#hero .splash { opacity: 0; transition: opacity .18s; }
+#hero.atSea .splash { opacity: 1; }
+#hero.hurt .bob { animation: hurtWobble .36s; }
+@keyframes hurtWobble { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-7px) rotate(-3deg); } 75% { transform: translateX(6px) rotate(2deg); } }
+
+/* HUD */
+#hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 10px; }
+.hBtn { width: 46px; height: 46px; flex: 0 0 auto; padding: 0; display: grid; place-items: center; background: var(--paper); border: 4px solid var(--ink); border-radius: 15px; box-shadow: 0 5px 0 var(--ink); }
+.hBtn svg { width: 22px; height: 22px; }
+#hudPill { height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 16px 0 9px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; box-shadow: 0 5px 0 var(--ink); }
+#hudPill .shell { width: 30px; height: 30px; flex: 0 0 auto; }
+#hudPill .num { font-size: 23px; font-weight: 900; line-height: 1; letter-spacing: .5px; }
+#hudPill .num small { font-size: 16px; font-weight: 800; opacity: .62; margin-left: 1px; }
+#hudPill .bar { width: 54px; height: 12px; border-radius: 99px; background: #e9dcc0; border: 2.5px solid var(--ink); overflow: hidden; }
+#hudPill .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #f9b52b, #ffd25e); border-radius: 99px; transition: width .25s; }
+#hudPill.full { animation: fullPulse .5s ease-in-out infinite alternate; }
+@keyframes fullPulse { from { background: var(--paper); } to { background: #ffe9ad; } }
+
+#hudPill .cnt { display: inline-flex; align-items: center; gap: 2px; font-size: 22px; font-weight: 900; line-height: 1; }
+#hudPill .cnt svg { width: 24px; height: 22px; }
+#hudPill.low .num { color: var(--red); }
+
+/* 提示气泡 */
+#toast { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 18px 8px 12px;
+  background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; box-shadow: 0 5px 0 var(--ink); font-size: 18px; font-weight: 900; white-space: nowrap; }
+#toast svg { width: 24px; height: 24px; flex: 0 0 auto; }
+#toast.warn { background: #ffe0a8; }
+
+/* 底部操作 */
+#pad { position: absolute; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 9px; }
+#pad button { width: 56px; height: 56px; padding: 0; display: grid; place-items: center; background: rgba(255, 248, 231, .82); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 5px 0 var(--ink); }
+#pad button svg { width: 24px; height: 24px; }
+#pad button:active, #pad button.down { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); background: var(--sun); }
+#tip { position: absolute; left: 14px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 7px; padding: 7px 14px 7px 10px;
+  background: rgba(255, 248, 231, .9); border: 3px solid var(--ink); border-radius: 99px; box-shadow: 0 4px 0 var(--ink); font-size: 15px; font-weight: 800; }
+#tip svg { width: 20px; height: 20px; }
+
+/* 结算卡 */
+#result { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20, 40, 60, .38); backdrop-filter: blur(2px); }
+.resCard { width: min(86%, 340px); padding: 22px 20px 20px; background: var(--paper); border: 5px solid var(--ink); border-radius: 34px; box-shadow: 0 10px 0 var(--ink); text-align: center; animation: cardDrop .42s cubic-bezier(.2, 1.3, .4, 1) both; }
+@keyframes cardDrop { from { transform: translateY(-40px) scale(.86); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+.resCard h2 { margin: 0; font-size: 27px; font-weight: 900; letter-spacing: 1px; }
+.resCard .sub { margin-top: 4px; font-size: 15px; font-weight: 800; opacity: .62; }
+.resGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.resItem { padding: 8px 0 6px; background: #fff; border: 3.5px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); display: grid; justify-items: center; gap: 1px; }
+.resItem .pic { width: 46px; height: 46px; }
+.resItem .pic svg { width: 100%; height: 100%; display: block; }
+.resItem b { font-size: 18px; font-weight: 900; line-height: 1.1; }
+.resItem span { font-size: 13px; font-weight: 800; opacity: .6; }
+.resStars { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 7px 18px 7px 12px; background: var(--sun); border: 4px solid var(--ink); border-radius: 99px; box-shadow: 0 5px 0 var(--ink); font-size: 23px; font-weight: 900; }
+.resStars svg { width: 26px; height: 26px; }
+.resBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.resBtns button { height: 52px; font-size: 18px; font-weight: 900; border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); background: #fff; }
+.resBtns button.pri { background: var(--red); color: #fff; }
+
+/* 涨潮涌浪 */
+#surge { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
+#surgeIn { width: 100%; height: 100%; transform: translateY(-104%); transition: transform 1.15s cubic-bezier(.32,.72,.36,1); }
+#surge.on #surgeIn { transform: translateY(0); }
+#surgeIn svg { width: 100%; height: 100%; display: block; }
+
+/* 潮汐指示 */
+#tide { position: absolute; left: 14px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 6px; padding: 6px 13px 6px 9px;
+  background: rgba(255, 248, 231, .92); border: 3px solid var(--ink); border-radius: 99px; box-shadow: 0 4px 0 var(--ink); font-size: 15px; font-weight: 800; white-space: nowrap; transition: background .25s; }
+#tide svg { width: 22px; height: 16px; flex: 0 0 auto; }
+#tide.warn { background: #ffd98a; }
+#tide.warn svg { animation: tideShake .5s ease-in-out infinite alternate; }
+@keyframes tideShake { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+
+/* 换居民 */
+#petBtn { position:absolute; right:14px; bottom:calc(68px + env(safe-area-inset-bottom,0px)); display:flex; align-items:center; gap:5px; padding:4px 12px 4px 4px; background:rgba(255,250,240,.95); border:3px solid var(--ink); border-radius:99px; box-shadow:0 4px 0 var(--ink); font-size:14px; font-weight:800; color:var(--ink); }
+#petBtn img { width:34px; height:34px; object-fit:contain; display:block; }
+#petBtnPic { display:flex; }
+#petBtn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
+#stage.land #petBtn { right:22px; bottom:22px; }
+
+#pickMask { position:absolute; inset:0; z-index:60; display:flex; align-items:flex-end; background:rgba(74,52,38,.38); backdrop-filter:blur(2px); }
+#pickSheet { width:100%; padding:18px 14px 16px; background:var(--paper); border-top:5px solid var(--ink); border-radius:32px 32px 0 0; color:var(--ink); box-shadow:0 -7px 0 rgba(91,62,45,.16); animation:pkRise .38s cubic-bezier(.2,1.15,.4,1) both; }
+@keyframes pkRise { from { transform:translateY(56px); opacity:.4; } to { transform:translateY(0); opacity:1; } }
+.pkHead { display:flex; align-items:baseline; justify-content:center; gap:8px; margin-bottom:12px; }
+.pkHead h3 { margin:0; font-size:23px; font-weight:900; letter-spacing:.5px; }
+.pkHead p { margin:0; font-size:13px; font-weight:700; opacity:.6; }
+.pkGrid { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+.pkCard { position:relative; padding:7px 0 5px; display:grid; justify-items:center; gap:1px; background:#fff; border:3px solid var(--ink); border-radius:16px; box-shadow:0 4px 0 var(--ink); cursor:pointer; }
+.pkCard .pkPic { height:52px; width:100%; display:grid; place-items:center; }
+.pkCard .pkPic img { height:52px; width:auto; max-width:100%; object-fit:contain; display:block; pointer-events:none; }
+.pkCard span { font-size:12px; font-weight:800; line-height:1.2; }
+.pkCard.sel { background:#fff1c9; box-shadow:0 0 0 3px #f7bf56, 0 4px 0 var(--ink); transform:translateY(-2px); }
+.pkTick { position:absolute; right:-6px; top:-7px; width:19px; height:19px; display:none; place-items:center; font-style:normal; font-size:12px; font-weight:900; background:#f7bf56; border:2.5px solid var(--ink); border-radius:50%; }
+.pkCard.sel .pkTick { display:grid; }
+.pkInfo { margin:12px 0 10px; text-align:center; font-size:13px; font-weight:700; opacity:.8; min-height:18px; }
+.pkInfo b { font-weight:900; opacity:1; }
+.pkGo { width:100%; height:52px; font-size:19px; font-weight:900; color:var(--ink); background:var(--sun); border:4px solid var(--ink); border-radius:18px; box-shadow:0 5px 0 var(--ink); }
+.pkGo:active { transform:translateY(4px); box-shadow:0 1px 0 var(--ink); }
+
+/* 横屏微调 */
+#stage.land #hud { padding: 0 22px; }
+#stage.land #tip { left: 22px; bottom: 22px; }
+#stage.land #pad { right: 22px; bottom: 22px; grid-auto-flow: column; }
+#stage.land #toast { font-size: 20px; }
+#stage.land #tide { left: 22px; bottom: 74px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="bg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+  <svg id="grain" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <filter id="paperNoise"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .42  0 0 0 0 .31  0 0 0 0 .22  0 0 0 .07 0"/></filter>
+    <rect width="100%" height="100%" filter="url(#paperNoise)"/>
+  </svg>
+  <div id="foam"></div>
+  <div id="deco"></div>
+  <div id="world"></div>
+
+  <!-- 涨潮涌浪（涨潮时从海面滑下来盖住浅水带） -->
+  <div id="surge"><div id="surgeIn"></div></div>
+
+  <div id="hero">
+    <svg viewBox="0 0 260 170" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <clipPath id="basketClip"><path d="M110 90 L240 90 L224 132 L128 132 Z"/></clipPath>
+      </defs>
+
+      <!-- 角色、推车、扶栏手同在一个 bob 组：跑动起伏时手永远贴着栏杆 -->
+      <g class="bob">
+      <!-- 脚边水花（浅水带才出现） -->
+      <g class="splash">
+        <ellipse cx="112" cy="159" rx="100" ry="7" fill="#f4fbfb" stroke="#7a5138" stroke-width="2" opacity=".9"/>
+        <path d="M34 156 q 10 -9 20 0 M112 158 q 10 -9 20 0 M190 157 q 9 -8 18 0" fill="none" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round"/>
+        <circle cx="22" cy="147" r="2.8" fill="#fff" stroke="#7a5138" stroke-width="1.6"/>
+        <circle cx="140" cy="144" r="2.6" fill="#fff" stroke="#7a5138" stroke-width="1.6"/>
+        <circle cx="212" cy="147" r="2.5" fill="#fff" stroke="#7a5138" stroke-width="1.6"/>
+      </g>
+
+      <!-- 按用户参考图精确复刻的穿衣小鹿 + 小推车：两帧跑动，仅双脚交替，推车/海鲜/围巾零变化 -->
+      <image id="heroRefImg" class="petFrame petFrame0" href="hero-ref-deer-0.png" x="4" y="8" width="244" height="152" preserveAspectRatio="xMidYMax meet"/>
+      <image id="heroPetImg" class="petFrame petFrame0" href="residents3/side-right/deer-0.png" x="0" y="2" width="100" height="158" preserveAspectRatio="xMidYMax meet" style="display:none"/>
+      </g>
+    </svg>
+  </div>
+
+  <div id="hud">
+    <button class="hBtn" id="btnPause" aria-label="暂停">
+      <svg viewBox="0 0 24 24"><rect x="5" y="4" width="5.2" height="16" rx="2" fill="#5b3e2d"/><rect x="13.8" y="4" width="5.2" height="16" rx="2" fill="#5b3e2d"/></svg>
+    </button>
+    <div id="hudPill">
+      <svg class="shell" viewBox="0 0 24 24"><path d="M9 3.4h6" stroke="#5b3e2d" stroke-width="3.2" stroke-linecap="round"/><circle cx="12" cy="14" r="8.2" fill="#ffe4bd" stroke="#5b3e2d" stroke-width="3.4"/><path d="M12 9.4V14l3 2" fill="none" stroke="#5b3e2d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="num"><b id="timeLeft">60</b><small>秒</small></span>
+      <span class="bar"><i id="timeBar"></i></span>
+      <span class="cnt"><svg viewBox="0 0 48 42"><path d="M24 38C17 35 9 28 6 19c-2-7 2-12 6-10 1-4 6-5 8-2 2-4 6-4 8 0 2-3 7-2 8 2 4-2 8 3 6 10-3 9-11 16-18 19z" fill="#fbe9cd" stroke="#7a5138" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 35c-2-9-5-18-10-25M24 35c-1-10-1-19 0-27M24 35c2-9 5-18 10-25M24 35c5-7 10-14 14-21M24 35c-5-7-10-14-14-21" fill="none" stroke="#e3b385" stroke-width="2.4" stroke-linecap="round"/><path d="M14 22c-1-5 0-9 2-12" fill="none" stroke="#fff6e6" stroke-width="2" stroke-linecap="round" opacity=".9"/><path d="M19 34h10l2.4 5.8H16.6z" fill="#f1a98d" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/></svg><b id="cnt">0</b></span>
+    </div>
+    <button class="hBtn" id="btnExit" aria-label="退出">
+      <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" stroke="#5b3e2d" stroke-width="4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
+  <div id="toast">
+    <svg viewBox="0 0 30 30"><path d="M2 19c4-6 8-6 12 0s8 6 12 0l2 5c-4 5-9 5-13 0s-9-5-13 0z" fill="#5cc0dd" stroke="#5b3e2d" stroke-width="3" stroke-linejoin="round"/><path d="M7 11c2-2 4-2 6 0s4 2 6 0" fill="none" stroke="#5cc0dd" stroke-width="3" stroke-linecap="round"/><circle cx="23" cy="7" r="3.4" fill="#ffd25e" stroke="#5b3e2d" stroke-width="2.6"/></svg>
+    <span id="toastText">潮退啦，捡海产去！</span>
+  </div>
+
+  <div id="tide">
+    <svg viewBox="0 0 32 20"><path d="M2 7 q 4 -6 8 0 t 8 0 t 8 0 t 6 0" fill="none" stroke="#5b3e2d" stroke-width="4" stroke-linecap="round"/><path d="M2 15 q 4 -6 8 0 t 8 0 t 8 0 t 6 0" fill="none" stroke="#5b3e2d" stroke-width="4" stroke-linecap="round" opacity=".5"/></svg>
+    <span id="tideText">退潮 · 捡海产</span>
+  </div>
+
+  <div id="tip">
+    <svg viewBox="0 0 24 24"><path d="M9 11V5.4a1.6 1.6 0 0 1 3.2 0V10m0-1.2a1.6 1.6 0 0 1 3.2 0V11m0-.8a1.6 1.6 0 0 1 3.2 0V15c0 3.6-2.6 6-6.2 6-2.8 0-4.2-1.2-5.4-3.4L6 13.6c-.6-1 .2-2.2 1.4-2 .8.1 1.3.6 1.6 1.4V11z" fill="#ffe4bd" stroke="#5b3e2d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <span>手指按住沙滩拖，小推车跟着走</span>
+  </div>
+
+  <button id="petBtn" type="button" aria-label="换居民"><span id="petBtnPic"></span><span>换居民</span></button>
+
+  <div id="pickMask" hidden>
+    <div id="pickSheet">
+      <div class="pkHead"><h3>选一位小镇居民</h3><p>和它一起推车去赶海</p></div>
+      <div class="pkGrid" id="pkGrid"></div>
+      <div class="pkInfo" id="pkInfo"></div>
+      <button class="pkGo" id="pkGo" type="button">就选它，出发！</button>
+    </div>
+  </div>
+
+  <div id="result" hidden>
+    <div class="resCard">
+      <h2>满载回家啦！</h2>
+      <div class="sub">60 秒收获满满</div>
+      <div class="resGrid">
+        <div class="resItem"><div class="pic" data-ic="scallop"></div><b id="rc-scallop">×0</b><span>扇贝</span></div>
+        <div class="resItem"><div class="pic" data-ic="crab"></div><b id="rc-crab">×0</b><span>螃蟹</span></div>
+        <div class="resItem"><div class="pic" data-ic="hermit"></div><b id="rc-hermit">×0</b><span>寄居蟹</span></div>
+        <div class="resItem"><div class="pic" data-ic="shrimp"></div><b id="rc-shrimp">×0</b><span>虾</span></div>
+      </div>
+      <div class="resStars">
+        <svg viewBox="0 0 24 24"><path d="M12 2.4l3 6.2 6.8.9-5 4.7 1.3 6.8L12 17.7 5.9 21l1.3-6.8-5-4.7 6.8-.9z" fill="#fff" stroke="#5b3e2d" stroke-width="2.4" stroke-linejoin="round"/></svg>
+        <b>+18</b><span style="font-size:16px">颗星</span>
+      </div>
+      <div class="resBtns">
+        <button class="pri" type="button">再去赶海</button>
+        <button type="button">带回小镇</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const stage = $('#stage');
+  const bg = $('#bg');
+  const world = $('#world');
+  const deco = $('#deco');
+  const pops = document.createElement('div'); pops.id = 'pops'; stage.insertBefore(pops, $('#hero'));
+  const hero = $('#hero');
+
+  // ---- 两套布局：竖屏 / 横屏 ----
+  const LP = {
+    port: { W: 390, H: 844, horizon: 286, seaB: 394, wetTop: 520, dryTop: 644, lanes: [482, 584, 688], heroX: 14, heroK: 0.9 },
+    land: { W: 1024, H: 640, horizon: 194, seaB: 284, wetTop: 396, dryTop: 484, lanes: [350, 440, 532], heroX: 182, heroK: 0.9 },
+  };
+  let L, land, lastL = null;
+
+  // ---- 图标 ----
+  const ICON = {
+    scallop: `<svg viewBox="0 0 48 42"><path d="M24 38C17 35 9 28 6 19c-2-7 2-12 6-10 1-4 6-5 8-2 2-4 6-4 8 0 2-3 7-2 8 2 4-2 8 3 6 10-3 9-11 16-18 19z" fill="#fbe9cd" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 35c-2-9-5-18-10-25M24 35c-1-10-1-19 0-27M24 35c2-9 5-18 10-25M24 35c5-7 10-14 14-21M24 35c-5-7-10-14-14-21" fill="none" stroke="#e3b385" stroke-width="1.8" stroke-linecap="round"/><path d="M14 22c-1-5 0-9 2-12" fill="none" stroke="#fff6e6" stroke-width="2" stroke-linecap="round" opacity=".9"/><path d="M19 34h10l2.4 5.8H16.6z" fill="#f1a98d" stroke="#7a5138" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
+    crab: `<svg viewBox="0 0 52 42"><path d="M13 25 5 29M13 22 4 21M15 29l-7 7M39 25l8 4M39 22l9-1M37 29l7 7" stroke="#7a5138" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M15 22 10 17M37 22l5-5" stroke="#7a5138" stroke-width="2.6" stroke-linecap="round"/><path d="M9 17C4 13 2 8 6 6c3-1 6 2 6 6z" fill="#f58e79" stroke="#7a5138" stroke-width="2.4" stroke-linejoin="round"/><path d="M43 17c5-4 7-9 3-11-3-1-6 2-6 6z" fill="#f58e79" stroke="#7a5138" stroke-width="2.4" stroke-linejoin="round"/><ellipse cx="26" cy="26" rx="15" ry="11" fill="#f79680" stroke="#7a5138" stroke-width="2.6"/><path d="M13 29c4 5 10 7 15 6 6-1 11-4 13-8" fill="none" stroke="#e2715e" stroke-width="3" opacity=".45" stroke-linecap="round"/><ellipse cx="21" cy="20" rx="7" ry="4" fill="#ffc4b3" opacity=".6"/><circle cx="20" cy="23" r="3.6" fill="#fffaf0" stroke="#7a5138" stroke-width="2"/><circle cx="32" cy="23" r="3.6" fill="#fffaf0" stroke="#7a5138" stroke-width="2"/><circle cx="21" cy="23.6" r="1.5" fill="#4a2f22"/><circle cx="33" cy="23.6" r="1.5" fill="#4a2f22"/><path d="M22.5 29.5q3.5 3 7 0" stroke="#7a5138" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="14.5" cy="30" r="3" fill="#ffb4a5" opacity=".55"/><circle cx="37.5" cy="30" r="3" fill="#ffb4a5" opacity=".55"/></svg>`,
+    hermit: `<svg viewBox="0 0 52 44"><path d="M9 36c-4-15 5-28 19-29 12-1 18 9 14 19-5 13-21 16-33 10z" fill="#f4c57e" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/><path d="M13 30c4-10 12-17 22-19 3-1 5 1 6 3-8 1-17 7-23 18z" fill="#ffe6b8" opacity=".8"/><path d="M15 31c9-2 18-3 24-9 3-4 1-9-4-8-5 1-6 7-2 10 4 3 9 2 13-1" fill="none" stroke="#c9924e" stroke-width="2.6" stroke-linecap="round"/><path d="M14 23c3-5 7-9 12-11" fill="none" stroke="#d9a35e" stroke-width="2" stroke-linecap="round" opacity=".7"/><path d="M43 30l6 3M43 26l5-2" stroke="#7a5138" stroke-width="2.6" stroke-linecap="round"/><circle cx="44" cy="24" r="5.4" fill="#f79680" stroke="#7a5138" stroke-width="2.4"/><circle cx="45.6" cy="23" r="3" fill="#fffaf0"/><circle cx="46.2" cy="23.4" r="1.4" fill="#4a2f22"/></svg>`,
+    shrimp: `<svg viewBox="0 0 56 40"><path d="M12 22 3 13l3.4 9L3 31z" fill="#f9a88f" stroke="#7a5138" stroke-width="2.4" stroke-linejoin="round"/><path d="M11 23c3-10 15-14 25-11 8 2 12 9 9 15-3 5-10 4-13 0-2-3-6-3-10 0-4 3-11 2-11-4z" fill="#f9a88f" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/><path d="M14 20c4-6 11-8 18-7" fill="none" stroke="#ffd0bd" stroke-width="3" stroke-linecap="round" opacity=".8"/><path d="M28 12v10M36 14v10" stroke="#d97d64" stroke-width="2" stroke-linecap="round" opacity=".8"/><circle cx="43" cy="21" r="2.6" fill="#fffaf0" stroke="#7a5138" stroke-width="1.8"/><circle cx="43.6" cy="21.4" r="1.2" fill="#4a2f22"/><path d="M46 15c5-4 7-8 6-12M47 18c6-1 9-4 9-8" fill="none" stroke="#7a5138" stroke-width="2" stroke-linecap="round"/><path d="M22 29l-2 5M29 31v5M35 32l2 5" stroke="#7a5138" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+    rock: `<svg viewBox="0 0 72 58"><path d="M6 53 11 24 25 10 39 19 50 7 65 27 67 53z" fill="#a9bcc8" stroke="#7a5138" stroke-width="2.8" stroke-linejoin="round"/><path d="M11 24 25 10 30 24 20 33z" fill="#c8d7dd"/><path d="M50 7 57 22 46 26 38 20z" fill="#c8d7dd"/><path d="M36 36c4-2 9-1 11 3-3 6-10 8-16 6z" fill="#b7d0d8" opacity=".7"/><path d="M14 44c4-4 10-4 13 1 2 3 0 8-4 8H12z" fill="#9cc59a" stroke="#7a5138" stroke-width="2.4" stroke-linejoin="round"/><path d="M30 18l3 5M44 12l3 5" stroke="#eef4f5" stroke-width="2.6" stroke-linecap="round" opacity=".8"/></svg>`,
+    jelly: `<svg viewBox="0 0 46 56"><path d="M11 30c0 9-4 11-2 18M19 30c0 9 4 11 2 18M28 30c0 9-4 11-2 18M36 30c0 9 4 11 2 18" fill="none" stroke="#ec9ecb" stroke-width="3" stroke-linecap="round"/><path d="M23 7C11 7 5 15 5 25c0 3 2 5 5 5h26c3 0 5-2 5-5 0-10-6-18-18-18z" fill="#f7b6dd" stroke="#7a5138" stroke-width="2.6" stroke-linejoin="round"/><path d="M13 19c2-4 6-7 11-7" fill="none" stroke="#ffe2f3" stroke-width="3.6" stroke-linecap="round"/><circle cx="17" cy="26" r="2.2" fill="#4a2f22"/><circle cx="29" cy="26" r="2.2" fill="#4a2f22"/><circle cx="12" cy="29" r="2.6" fill="#ff9ec4" opacity=".5"/><circle cx="34" cy="29" r="2.6" fill="#ff9ec4" opacity=".5"/><path d="M20 30.5q3 2.4 6 0" stroke="#7a5138" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`,
+    wood: `<svg viewBox="0 0 78 42"><path d="M5 31c10-11 27-13 40-9 10 3 17 0 26-8 3 6 0 13-7 17-14 9-35 10-52 6-5-2-9-4-7-6z" fill="#cfa67d" stroke="#7a5138" stroke-width="2.8" stroke-linejoin="round"/><path d="M13 26c9-5 20-6 29-4" fill="none" stroke="#f0d3b0" stroke-width="3" stroke-linecap="round" opacity=".8"/><path d="M20 24c6-4 15-5 22-2M35 30c6 0 11-2 15-5" stroke="#a07650" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M48 30c3 3 6 5 9 5" stroke="#7a5138" stroke-width="2.4" stroke-linecap="round"/><path d="M13 18c1-4 4-6 8-7" stroke="#9cc59a" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M22 15c3-3 7-4 10-3" stroke="#9cc59a" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>`,
+  };
+  const SPEC = {
+    scallop: { size: 42, kind: 'good', name: '扇贝' },
+    crab: { size: 46, kind: 'good', name: '螃蟹' },
+    hermit: { size: 46, kind: 'good', name: '寄居蟹' },
+    shrimp: { size: 44, kind: 'good', name: '虾' },
+    rock: { size: 58, kind: 'bad', name: '礁石' },
+    jelly: { size: 46, kind: 'bad', name: '水母' },
+    wood: { size: 62, kind: 'bad', name: '漂流木' },
+  };
+  const LANEK = [0.86, 0.96, 1.06];
+
+  // ---- 背景 ----
+  const waveLine = (y, amp, wl, W, phase = 0) => {
+    let d = `M0 ${y + phase}`;
+    for (let x = 0; x < W; x += wl) d += ` q ${wl / 4} ${-amp} ${wl / 2} 0 q ${wl / 4} ${amp} ${wl / 2} 0`;
+    return d;
+  };
+  const wave = (y, amp, wl, W, bottom, phase = 0) => waveLine(y, amp, wl, W, phase) + ` L${W} ${bottom} L0 ${bottom} Z`;
+  const ridgeLine = (y, amp, wl, W, up0 = true) => {
+    let d = `M0 ${y}`;
+    let up = up0;
+    for (let x = 0; x < W; x += wl / 4) {
+      d += ` q ${wl / 8} ${up ? -amp : amp} ${wl / 4} 0`;
+      up = !up;
+    }
+    return d;
+  };
+  const ridge = (y, amp, wl, W, bottom, up0 = true) => ridgeLine(y, amp, wl, W, up0) + ` L${W} ${bottom} L0 ${bottom} Z`;
+
+  function buildBg() {
+    const { W, H, horizon, seaB, wetTop, dryTop } = L;
+    const sunX = land ? W - 116 : 338;
+    const sunY = land ? 66 : 86;
+    const sunR = land ? 30 : 25;
+
+    // 云
+    const cloud = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">
+      <ellipse cx="2" cy="12" rx="40" ry="11" fill="#d8e9ef" opacity=".55"/>
+      <ellipse cx="0" cy="0" rx="35" ry="15" fill="#fff" opacity=".96"/>
+      <circle cx="-19" cy="-7" r="13" fill="#fff" opacity=".96"/><circle cx="6" cy="-13" r="17" fill="#fff" opacity=".96"/><circle cx="25" cy="-2" r="11" fill="#fff" opacity=".96"/>
+      <rect x="-35" y="-1" width="71" height="15" rx="7.5" fill="#fff" opacity=".96"/>
+    </g>`;
+    const clouds = land
+      ? cloud(W * 0.13, 118, 0.95) + cloud(W * 0.3, 176, 0.62) + cloud(W * 0.76, 190, 1.0)
+      : cloud(66, 126, 0.86) + cloud(206, 176, 0.62) + cloud(300, 126, 0.7);
+
+    // 远岛
+    const isX = land ? W * 0.05 : 12;
+    const isBase = horizon + 3;
+    const island = `<g>
+      <path d="M${isX} ${isBase} C ${isX + 34} ${isBase - 26} ${isX + 58} ${isBase - 42} ${isX + 88} ${isBase - 40} C ${isX + 120} ${isBase - 38} ${isX + 136} ${isBase - 16} ${isX + 156} ${isBase} Z" fill="#9dbec2"/>
+      <path d="M${isX + 12} ${isBase} C ${isX + 46} ${isBase - 14} ${isX + 74} ${isBase - 24} ${isX + 104} ${isBase - 18} C ${isX + 124} ${isBase - 12} ${isX + 138} ${isBase - 4} ${isX + 150} ${isBase} Z" fill="#b3d1d2" opacity=".75"/>
+      <path d="M${isX + 128} ${isBase} C ${isX + 148} ${isBase - 16} ${isX + 164} ${isBase - 24} ${isX + 184} ${isBase - 22} C ${isX + 204} ${isBase - 20} ${isX + 214} ${isBase - 8} ${isX + 224} ${isBase} Z" fill="#9dbec2"/>
+    </g>`;
+
+    // 海面波纹与阳光
+    const seaH = seaB - horizon;
+    const glint = [];
+    for (let i = 0; i < 7; i++) {
+      const w = 30 - i * 3 + (i % 2) * 8;
+      const gy = horizon + 16 + i * (seaH - 30) / 7;
+      const gx = sunX - w / 2 + (i % 2 ? -18 : 14);
+      glint.push(`<rect x="${gx}" y="${gy}" width="${w}" height="4.2" rx="2.1" fill="#fff" opacity="${0.8 - i * 0.06}"/>`);
+    }
+    const ripple = [[0.16, 0.34, 34], [0.56, 0.2, 26], [0.34, 0.58, 44], [0.78, 0.46, 30], [0.1, 0.72, 26], [0.64, 0.78, 42], [0.88, 0.66, 22], [0.42, 0.42, 20], [0.24, 0.86, 30], [0.5, 0.9, 18]];
+    const ripples = ripple.map(([fx, fy, rw]) => {
+      const rx = fx * W, ry = horizon + 14 + fy * (seaH - 26);
+      return `<path d="M${rx} ${ry} q ${rw / 2} -4 ${rw} 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".5"/>`;
+    }).join('');
+
+    // 浅水带波纹
+    const shallowH = wetTop - seaB;
+    const sw = [];
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 149 + 40) % (W - 60)) - 10;
+      const y = seaB + 22 + (i % 3) * (shallowH / 3.4) + (i % 2) * 8;
+      const w2 = 30 + (i % 3) * 12;
+      sw.push(`<path d="M${x} ${y} q ${w2 / 2} -7 ${w2} 0" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity=".55"/>`);
+    }
+
+    // 各条带边界
+    const shallowPath = ridge(seaB + 8, 7, 138, W, wetTop + 6);
+    const wetRidgeLine = ridgeLine(wetTop, 6, 176, W, false);
+    const wetPath = wetRidgeLine + ` L${W} ${dryTop + 60} L0 ${dryTop + 60} Z`;
+    const dryRidgeLine = ridgeLine(dryTop, 5, 204, W, true);
+    const dryPath = dryRidgeLine + ` L${W} ${H} L0 ${H} Z`;
+
+    // 湿沙反光（淡淡的斜向亮面）
+    const shine = land
+      ? `<polygon points="${W * 0.06},${wetTop + 10} ${W * 0.2},${wetTop + 10} ${W * 0.11},${dryTop - 2} ${W * 0.01},${dryTop - 2}" fill="#fff" opacity=".13"/>
+         <polygon points="${W * 0.34},${wetTop + 6} ${W * 0.44},${wetTop + 6} ${W * 0.35},${dryTop - 2} ${W * 0.26},${dryTop - 2}" fill="#fff" opacity=".1"/>
+         <polygon points="${W * 0.68},${wetTop + 6} ${W * 0.82},${wetTop + 6} ${W * 0.71},${dryTop - 2} ${W * 0.6},${dryTop - 2}" fill="#fff" opacity=".12"/>`
+      : `<polygon points="6,${wetTop + 16} 96,${wetTop + 16} 44,${dryTop - 4} -14,${dryTop - 4}" fill="#fff" opacity=".13"/>
+         <polygon points="168,${wetTop + 10} 228,${wetTop + 10} 196,${dryTop - 4} 132,${dryTop - 4}" fill="#fff" opacity=".1"/>
+         <polygon points="296,${wetTop + 10} 386,${wetTop + 10} 328,${dryTop - 4} 252,${dryTop - 4}" fill="#fff" opacity=".11"/>`;
+
+    // 海鸥
+    const gull = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" d="M-16 2 Q-8 -9 0 0 Q8 -9 16 2" fill="none" stroke="#8a6c56" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>`;
+    const gulls = land ? gull(W * 0.7, 150, 1) + gull(W * 0.745, 122, 0.72) : gull(120, 196, 0.86) + gull(160, 216, 0.6);
+
+    bg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    bg.innerHTML = `
+      <defs>
+        <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#9fd3e8"/><stop offset=".58" stop-color="#cfeaf3"/><stop offset="1" stop-color="#fbf0da"/>
+        </linearGradient>
+        <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stop-color="#fff3b8" stop-opacity=".95"/><stop offset=".55" stop-color="#ffe58f" stop-opacity=".5"/><stop offset="1" stop-color="#ffe58f" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="seaG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#6fb3c9"/><stop offset=".45" stop-color="#8ac6d6"/><stop offset="1" stop-color="#a9dbe3"/>
+        </linearGradient>
+        <linearGradient id="shallowG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#b9e7e2"/><stop offset=".5" stop-color="#cdeee3"/><stop offset=".86" stop-color="#e9e9cc"/><stop offset="1" stop-color="#f2e2bf"/>
+        </linearGradient>
+        <linearGradient id="wetG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#d3b187"/><stop offset=".35" stop-color="#dfc095"/><stop offset="1" stop-color="#e9cda5"/>
+        </linearGradient>
+        <linearGradient id="dryG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#f2dcb0"/><stop offset="1" stop-color="#fbf0d6"/>
+        </linearGradient>
+      </defs>
+
+      <rect width="${W}" height="${horizon + 12}" fill="url(#skyG)"/>
+      <circle cx="${sunX}" cy="${sunY}" r="${sunR * 2.6}" fill="url(#sunGlow)"/>
+      <circle cx="${sunX}" cy="${sunY}" r="${sunR}" fill="#ffe5a6" stroke="#fff4d2" stroke-width="6"/>
+      ${clouds}
+      ${island}
+      ${gulls}
+
+      <rect x="0" y="${horizon}" width="${W}" height="${H - horizon}" fill="url(#wetG)"/>
+      <path d="${dryPath}" fill="url(#dryG)"/>
+      <path d="${dryRidgeLine}" fill="none" stroke="#d9bd8f" stroke-width="3" opacity=".7"/>
+
+      <rect x="0" y="${horizon}" width="${W}" height="${seaB - horizon + 12}" fill="url(#seaG)"/>
+      <path d="${wave(horizon + 14, 5, 120, W, seaB + 10, 0)}" fill="#78b8ca"/>
+      <path d="${wave(horizon + 34, 6, 96, W, seaB + 10, 2)}" fill="#8fc9d8"/>
+      <path d="${wave(horizon + 56, 7, 132, W, seaB + 10, 4)}" fill="#aadbe4"/>
+      ${glint.join('')}
+      ${ripples}
+
+      <path d="${shallowPath}" fill="url(#shallowG)"/>
+      <path d="${waveLine(seaB + 7, 5, 118, W, 0)}" fill="none" stroke="#fff" stroke-width="4" opacity=".55" stroke-linecap="round"/>
+      ${sw.join('')}
+
+      <path d="${wetPath}" fill="url(#wetG)"/>
+      <path d="${wetRidgeLine}" fill="none" stroke="#ecd6b3" stroke-width="5" opacity=".85"/>
+      ${shine}
+    `;
+
+    // 浪花白沫带
+    let fd = `M0 23`;
+    for (let x = 0; x < W + 60; x += 30) fd += ` q 7.5 ${x % 60 ? -7 : 7} 15 0 q 7.5 ${x % 60 ? 7 : -7} 15 0`;
+    $('#foam').style.top = (seaB - 24) + 'px';
+    $('#foam').innerHTML = `<svg viewBox="0 0 ${W} 46" preserveAspectRatio="none">
+      <path d="${fd}" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" opacity=".95"/>
+      <path d="${fd}" fill="none" stroke="#dcf3f7" stroke-width="4" stroke-linecap="round" opacity=".85" transform="translate(0 8)"/>
+      <g fill="#ffffff" opacity=".9">
+        ${Array.from({ length: 14 }, (_, i) => `<circle cx="${(i * 97 + 23) % W}" cy="${28 + (i % 3) * 4}" r="${2.6 + (i % 3)}"/>`).join('')}
+      </g>
+    </svg>`;
+
+    // 涨潮涌浪层
+    const sTop = seaB - 12;
+    const sH = L.lanes[0] + 30 - sTop;
+    const surgeEl = $('#surge');
+    surgeEl.style.top = sTop + 'px';
+    surgeEl.style.height = sH + 'px';
+    surgeEl.classList.remove('on');
+    const sd = waveLine(sH - 16, 7, 132, W);
+    $('#surgeIn').innerHTML = `<svg viewBox="0 0 ${W} ${sH}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="surgeG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#8bcbdc" stop-opacity=".8"/>
+          <stop offset=".55" stop-color="#a6dde8" stop-opacity=".7"/>
+          <stop offset="1" stop-color="#c9eef2" stop-opacity=".78"/>
+        </linearGradient>
+      </defs>
+      <path d="${sd} L${W} ${sH} L0 ${sH} Z" fill="url(#surgeG)"/>
+      <path d="${waveLine(sH - 52, 6, 170, W, 4)}" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity=".34"/>
+      <path d="${sd}" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" opacity=".95"/>
+      <path d="${waveLine(sH - 10, 6, 132, W)}" fill="none" stroke="#dcf3f7" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+      ${Array.from({ length: 10 }, (_, i) => `<circle cx="${(i * 113 + 40) % W}" cy="${sH - 36 - (i % 3) * 22}" r="${2.4 + (i % 3) * 0.9}" fill="#fff" opacity=".82"/>`).join('')}
+    </svg>`;
+
+    // 气泡/提示位置
+    const toast = $('#toast');
+    toast.style.top = (land ? 78 : 86) + 'px';
+  }
+
+  // ---- 地面装饰（3 屏各一组，随镜头平移）----
+  function buildDeco() {
+    const { W, wetTop, dryTop, seaB, H } = L;
+    const strip = (idx) => {
+      const items = [];
+      const rnd = (() => { let s = 7 + idx * 131; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+      // 干沙：小石子、小贝壳、沙纹、海星
+      for (let i = 0; i < 9; i++) {
+        const x = 20 + rnd() * (W - 50);
+        const y = dryTop + 36 + rnd() * (H - dryTop - 84);
+        const r = rnd();
+        if (r < 0.3) items.push(`<ellipse cx="${x}" cy="${y}" rx="${5 + rnd() * 5}" ry="${3 + rnd() * 2}" fill="#dec293" opacity=".8"/>`);
+        else if (r < 0.55) items.push(`<path d="M${x} ${y} q 9 -7 18 0" fill="none" stroke="#d9be93" stroke-width="3.2" stroke-linecap="round" opacity=".85"/>`);
+        else if (r < 0.72) items.push(`<g transform="translate(${x} ${y}) rotate(${Math.round(rnd() * 60 - 30)}) scale(.9)"><path d="M0 -9 2.6 -2.8 9 -2.6 4 1.4 5.6 7.8 0 4.2 -5.6 7.8 -4 1.4 -9 -2.6 -2.6 -2.8Z" fill="#f4b385" stroke="#5b3e2d" stroke-width="2.6" stroke-linejoin="round"/></g>`);
+        else items.push(`<ellipse cx="${x}" cy="${y}" rx="${9 + rnd() * 6}" ry="${4 + rnd() * 2}" fill="none" stroke="#eed9ad" stroke-width="3" opacity=".9"/>`);
+      }
+      // 湿沙：反光短线
+      for (let i = 0; i < 6; i++) {
+        const x = 30 + rnd() * (W - 70);
+        const y = wetTop + 26 + rnd() * (dryTop - wetTop - 50);
+        items.push(`<rect x="${x}" y="${y}" width="${18 + rnd() * 22}" height="4" rx="2" fill="#fff" opacity="${0.22 + rnd() * 0.15}"/>`);
+      }
+      // 浅水：小弧纹
+      for (let i = 0; i < 5; i++) {
+        const x = 20 + rnd() * (W - 70);
+        const y = seaB + 26 + rnd() * (wetTop - seaB - 44);
+        items.push(`<path d="M${x} ${y} q 12 -6 24 0" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".5"/>`);
+      }
+      return `<svg class="decoStrip" style="transform:translateX(${idx * W}px)" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${items.join('')}</svg>`;
+    };
+    deco.innerHTML = strip(0) + strip(1) + strip(2);
+    deco.style.transform = 'translateX(0px)';
+  }
+
+  // ---- 世界：3 屏宽的沙滩，60 秒自由推车捡海产 ----
+  const SCREENS = 3;
+  const ROUND = 60;
+  const GOOD = ['scallop', 'crab', 'hermit', 'shrimp'];
+  const BAD = ['rock', 'jelly', 'wood'];
+  let WW = 0;
+  let objects = [];
+  let cnt = 0;
+  let counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
+  let camX = 0;
+  let timeLeft = ROUND;
+  let shownTime = ROUND;
+  let ended = false;
+  let frozen = false;
+  let hurtT = 0;
+  let heroX = 26, heroY = 0, heroDir = 1;
+  let tgt = null;
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function addObj(type, lane, x) {
+    const sp = SPEC[type];
+    const size = sp.size * LANEK[lane];
+    const el = document.createElement('div');
+    el.className = 'obj';
+    const inner = document.createElement('div');
+    inner.className = 'objIn';
+    inner.innerHTML = ICON[type];
+    el.appendChild(inner);
+    world.appendChild(el);
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    const o = { el, inner, type, lane, x, size, y: L.lanes[lane] + (Math.random() - 0.5) * 12, kind: sp.kind, dead: false, name: sp.name };
+    objects.push(o);
+    place(o);
+    return o;
+  }
+
+  function place(o) {
+    const x = Math.round(o.x - camX);
+    const y = Math.round(o.y - o.size + 2);
+    o.el.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  // 铺满 3 屏沙滩
+  function buildBeach() {
+    // 第一屏：车头前方铺开四种海产与三种障碍
+    const start = heroX + 236 * L.heroK + 26;
+    const end0 = Math.max(L.W * 1.06, 560);
+    const n = Math.max(4, Math.round((end0 - start) / 54));
+    const order = [0, 2, 1, 0, 1, 2, 0];
+    const bads = ['', 'rock', '', 'jelly', '', 'wood', ''];
+    for (let i = 0; i < n; i++) {
+      const x = start + (i + 0.5) * (end0 - start) / n;
+      const lane = order[i % 7];
+      const bad = bads[i % 7];
+      addObj(bad && i > 1 ? bad : GOOD[(i + lane) % 4], lane, x);
+    }
+    // 第 2、3 屏：逐带铺开
+    for (let lane = 0; lane < 3; lane++) {
+      let x = end0 + 8 + lane * 30;
+      while (x < WW - 64) {
+        const bad = Math.random() < 0.2;
+        addObj(bad ? BAD[Math.floor(Math.random() * 3)] : GOOD[Math.floor(Math.random() * 4)], lane, x);
+        x += (lane === 0 ? 86 : 102) + Math.random() * 58;
+      }
+    }
+  }
+
+  // 小反馈音（WebAudio，无外部资源）
+  let ac = null;
+  function blip(freq = 660, dur = 0.08, type = 'sine', gain = 0.05) {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(gain, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+    } catch (e) {}
+  }
+  const sfxTap = () => blip(520, 0.05, 'triangle', 0.03);
+
+  function popAt(x, y, text, bad) {
+    const p = document.createElement('div');
+    p.className = 'pop' + (bad ? ' bad' : '');
+    p.textContent = text;
+    p.style.left = x + 'px';
+    p.style.top = y + 'px';
+    pops.appendChild(p);
+    setTimeout(() => p.remove(), 760);
+  }
+
+  function updateHud() {
+    $('#timeLeft').textContent = String(Math.max(0, Math.ceil(timeLeft)));
+    $('#cnt').textContent = String(cnt);
+    const bar = $('#timeBar');
+    if (bar) bar.style.width = clamp((timeLeft / ROUND) * 100, 0, 100) + '%';
+    $('#hudPill').classList.toggle('low', timeLeft <= 10 && !ended);
+  }
+
+  function collect(o) {
+    o.dead = true;
+    o.inner.classList.add('got');
+    setTimeout(() => o.el.remove(), 380);
+    cnt += 1;
+    counts[o.type] = (counts[o.type] || 0) + 1;
+    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, o.name + ' +1', false);
+    updateHud();
+    blip(640 + Math.min(cnt, 12) * 24, 0.09, 'sine', 0.055);
+  }
+
+  function bump(o) {
+    o.dead = true;
+    o.inner.classList.add('hit');
+    setTimeout(() => o.el.remove(), 400);
+    hurtT = 0.55;
+    hero.classList.add('hurt');
+    popAt(o.x - camX + o.size / 2, o.y - o.size - 14, '哎呀！', true);
+    blip(180, 0.16, 'sawtooth', 0.05);
+    $('#toastText').textContent = '绕开' + o.name + '！';
+    setTimeout(() => hero.classList.remove('hurt'), 400);
+    setTimeout(() => {
+      if (!ended) $('#toastText').textContent = (tide === 'rising' || tide === 'high') ? '浪大啦，等退潮再去浅水！' : '潮退啦，推车捡海产去！';
+    }, 1400);
+  }
+
+  // ---- 潮汐节拍：退潮捡海产 → 涨潮涌上来 → 等退潮浅水带刷新 ----
+  const TIDE_T = { low: 18, rising: 2, high: 3.6, ebb: 2.2 };
+  const TIDE_LABEL = { low: '退潮 · 捡海产', lowSoon: '快涨潮啦', rising: '涨潮啦！', high: '涨潮中 · 等退潮', ebb: '退潮啦 · 新海产' };
+  let tide = 'low';
+  let tideT = TIDE_T.low;
+
+  function setTideLabel(key, warn) {
+    $('#tideText').textContent = TIDE_LABEL[key];
+    $('#tide').classList.toggle('warn', !!warn);
+  }
+
+  function setTide(next) {
+    tide = next;
+    tideT = TIDE_T[next];
+    const surgeEl = $('#surge');
+    const toast = $('#toast');
+    if (next === 'rising') {
+      surgeEl.classList.add('on');
+      setTideLabel('rising', true);
+      toast.classList.add('warn');
+      $('#toastText').textContent = '涨潮啦，快往岸上跑！';
+      if (heroY < L.lanes[0] + 46) {
+        popAt(heroX - camX + 130 * L.heroK, L.lanes[0] - 90, '浪来啦！', true);
+        blip(260, 0.2, 'triangle', 0.05);
+      }
+    } else if (next === 'high') {
+      setTideLabel('high', true);
+      for (const o of objects) {
+        if (!o.dead && o.lane === 0) { o.dead = true; o.inner.classList.add('got'); setTimeout(() => o.el.remove(), 380); }
+      }
+      $('#toastText').textContent = '浪大啦，等退潮再去浅水！';
+    } else if (next === 'ebb') {
+      surgeEl.classList.remove('on');
+      setTideLabel('ebb', false);
+    } else {
+      setTideLabel('low', false);
+      toast.classList.remove('warn');
+      $('#toastText').textContent = '潮退啦，浅水带又有新海产！';
+      refillShallow();
+    }
+  }
+
+  // 退潮后浅水带补一批新海产（避开已有物体）
+  function refillShallow() {
+    let x = camX + L.W * 0.55;
+    while (x < WW - 64) {
+      if (!objects.some((o) => !o.dead && o.lane === 0 && Math.abs(o.x - x) < 52)) {
+        addObj(GOOD[Math.floor(Math.random() * 4)], 0, x);
+      }
+      x += 78 + Math.random() * 46;
+    }
+  }
+
+  // ---- 主角自由行走 ----
+  function stepHero(dt) {
+    const k = L.heroK;
+    // 涨潮时浅水带被浪占着，三花猫进不去（被浪慢慢推回岸）
+    const seaMin = (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
+    if (tgt && tgt.y < seaMin) tgt = { x: tgt.x, y: seaMin + 24 };
+
+    let running = false;
+    if (tgt) {
+      const dx = tgt.x - (heroX + 130 * k);
+      const dy = tgt.y - heroY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 2.5) {
+        running = true;
+        const v = hurtT > 0 ? 110 : 330;
+        const s = Math.min(dist, v * dt);
+        heroX += (dx / dist) * s;
+        heroY += (dy / dist) * s;
+        if (Math.abs(dx) > 3 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
+        setPetBack(dy < -8 && Math.abs(dy) > Math.abs(dx));
+      }
+    }
+    hero.classList.toggle('moving', running);
+    if (heroY < seaMin) heroY += Math.min(seaMin - heroY, 240 * dt);
+    heroY = clamp(heroY, seaMin, L.lanes[2] + 18);
+    heroX = clamp(heroX, 4, WW - 236 * k - 8);
+
+    // 镜头跟着三花猫往前挪
+    const want = clamp(heroX + 130 * k - L.W * 0.36, 0, WW - L.W);
+    camX += (want - camX) * Math.min(1, dt * 5);
+    if (Math.abs(want - camX) < 0.3) camX = want;
+  }
+
+  function layoutHero() {
+    const k = L.heroK;
+    const sx = heroX - camX;
+    hero.style.transform = `translate(${sx}px, ${heroY - 161 * k}px) scale(${heroDir * k}, ${k})`;
+    hero.classList.toggle('atSea', heroY < L.lanes[0] + 30 && tide !== 'high');
+  }
+
+  function step(dt) {
+    if (ended) return;
+    if (hurtT > 0) hurtT -= dt;
+
+    // 60 秒倒计时
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      updateHud();
+      finish();
+      return;
+    }
+    if (Math.ceil(timeLeft) !== shownTime) {
+      shownTime = Math.ceil(timeLeft);
+      updateHud();
+    }
+
+    // 潮汐倒计时
+    tideT -= dt;
+    if (tide === 'low' && tideT <= 2.6 && tideT > 0 && $('#tide').dataset.soon !== '1') {
+      $('#tide').dataset.soon = '1';
+      setTideLabel('lowSoon', true);
+      $('#toastText').textContent = '要涨潮啦，快回岸上！';
+    }
+    if (tideT <= 0) {
+      $('#tide').dataset.soon = '';
+      if (tide === 'low') setTide('rising');
+      else if (tide === 'rising') setTide('high');
+      else if (tide === 'high') setTide('ebb');
+      else setTide('low');
+    }
+
+    stepHero(dt);
+
+    // 小车前沿碰到就收，碰到障碍停一下
+    const k = L.heroK;
+    const frontX = heroX + (heroDir > 0 ? 240 : 20) * k;
+    for (const o of objects) {
+      if (o.dead) continue;
+      if (Math.abs(o.y - heroY) > 34 * k + o.size * 0.26) continue;
+      const cx = o.x + o.size / 2;
+      if (Math.abs(cx - frontX) < o.size * 0.42 + 26 * k) {
+        if (o.kind === 'good') collect(o);
+        else bump(o);
+      }
+    }
+
+    // 世界贴图跟随镜头
+    for (const o of objects) place(o);
+    deco.style.transform = `translateX(${-camX}px)`;
+  }
+
+  function finish() {
+    ended = true;
+    tgt = null;
+    if (dragId !== null) { dragId = null; }
+    const kinds = Object.values(counts).filter((n) => n > 0).length;
+    const stars = cnt + kinds * 3;
+    GOOD.forEach((t) => {
+      const el = document.getElementById('rc-' + t);
+      if (el) el.textContent = '×' + (counts[t] || 0);
+    });
+    const sb = document.querySelector('#result .resStars b');
+    if (sb) sb.textContent = '+' + stars;
+    const sub = document.querySelector('#result .sub');
+    if (sub) sub.textContent = cnt >= 18 ? '60 秒装满一大车！' : cnt >= 10 ? '60 秒收获真不少！' : '60 秒也捡到不少啦';
+    $('#result').hidden = false;
+  }
+
+  function resetWorld() {
+    world.innerHTML = '';
+    objects = [];
+    cnt = 0;
+    counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
+    ended = false;
+    hurtT = 0;
+    timeLeft = ROUND;
+    shownTime = ROUND;
+    WW = L.W * SCREENS;
+    camX = 0;
+    heroX = Math.round(L.W * 0.14);
+    heroY = L.lanes[1];
+    heroDir = 1;
+    tgt = null;
+    buildBeach();
+
+    tide = 'low';
+    tideT = TIDE_T.low;
+    $('#surge').classList.remove('on');
+    $('#tide').dataset.soon = '';
+    setTideLabel('low', false);
+    $('#toast').classList.remove('warn');
+    $('#toastText').textContent = '潮退啦，推车捡海产去！';
+    $('#result').hidden = true;
+    updateHud();
+    layoutHero();
+  }
+
+  // ---- 初始化 / 适配 ----
+  let raf = 0, last = 0;
+  function init() {
+    land = window.matchMedia('(orientation: landscape)').matches && window.innerWidth >= 640;
+    L = land ? LP.land : LP.port;
+    stage.classList.toggle('land', land);
+    const k = Math.min(window.innerWidth / L.W, window.innerHeight / L.H);
+    stage.style.width = L.W + 'px';
+    stage.style.height = L.H + 'px';
+    stage.style.transform = `scale(${k})`;
+
+    buildBg();
+    buildDeco();
+    hero.style.width = 260 * L.heroK + 'px';
+    hero.style.height = 170 * L.heroK + 'px';
+    resetWorld();
+    if (raf) cancelAnimationFrame(raf);
+    last = performance.now();
+    const loop = (t) => {
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      if (!frozen) step(dt);
+      layoutHero();
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+  }
+
+  // ---- 输入：手指按住沙滩拖动，小人推着车跟着走 ----
+  let dragId = null;
+  function toWorld(e) {
+    const r = stage.getBoundingClientRect();
+    const lx = (e.clientX - r.left) / r.width * L.W;
+    const ly = (e.clientY - r.top) / r.height * L.H;
+    return { x: lx + camX, y: ly };
+  }
+  function steer(e) {
+    if (ended) return;
+    const p = toWorld(e);
+    tgt = { x: clamp(p.x, 60, WW - 30), y: p.y };
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#hud, #result, #petBtn, #pickMask')) return;
+    dragId = e.pointerId;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    steer(e);
+    sfxTap();
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (dragId === e.pointerId) steer(e);
+  });
+  const release = (e) => {
+    if (dragId !== e.pointerId) return;
+    dragId = null;
+    tgt = null; setPetBack(false); // 松手就停下来
+  };
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+
+  // 键盘（桌面调试）：方向键 / WASD 走一段
+  window.addEventListener('keydown', (e) => {
+    if (ended) return;
+    const k = L.heroK;
+    const cur = tgt || { x: heroX + 130 * k, y: heroY };
+    const map = {
+      ArrowRight: [130, 0], d: [130, 0], ArrowLeft: [-130, 0], a: [-130, 0],
+      ArrowUp: [0, -64], w: [0, -64], ArrowDown: [0, 64], s: [0, 64],
+    };
+    const m = map[e.key];
+    if (!m) return;
+    tgt = { x: cur.x + m[0], y: cur.y + m[1] };
+    e.preventDefault();
+  });
+
+  window.addEventListener('resize', () => {
+    const nextLand = window.matchMedia('(orientation: landscape)').matches && window.innerWidth >= 640;
+    if (nextLand !== land) init();
+    else {
+      const k = Math.min(window.innerWidth / L.W, window.innerHeight / L.H);
+      stage.style.transform = `scale(${k})`;
+    }
+  });
+
+  // 结算图标
+  document.querySelectorAll('.resItem .pic').forEach((el) => { el.innerHTML = ICON[el.dataset.ic]; });
+
+  // ---- 选小镇居民 ----
+  const RESIDENTS = [
+    ['bear', '小熊', '力气大，推车最稳啦'], ['deer', '小鹿', '跑得快，不怕浪花'],
+    ['bunny', '小兔', '蹦蹦跳，捡贝壳高手'], ['cat', '小猫', '眼睛尖，找海产最准'],
+    ['dog', '小狗', '鼻子灵，闻得到海鲜'], ['pig', '小猪', '圆滚滚，篮子装得满'],
+    ['sheep', '小羊', '毛茸茸，慢悠悠也不慌'], ['cow', '小牛', '稳当当，顶得住大风'],
+    ['pony', '小马', '跑得远，三屏不喊累'], ['duckling', '小鸭', '小小个，钻缝捡漏'],
+  ];
+  let petKind = 'deer', pickSel = 'deer', petBackView = false;
+  // 立绘直接取自用户给的三视图：正面用于卡片，半侧面推车用两帧跑动图，朝海走时用背面
+  function petSmall(kind) {
+    return `<img src="residents2/front/${kind}.png" alt="">`;
+  }
+  function applyPetView() {
+    const useRef = petKind === 'deer' && !petBackView;
+    $('#heroRefImg').style.display = useRef ? '' : 'none';
+    $('#heroPetImg').style.display = useRef ? 'none' : '';
+    const f0 = petBackView ? `residents2/back/${petKind}.png` : `residents2/side-right/${petKind}.png`;
+    $('#heroPetImg').setAttribute('href', f0);
+    hero.classList.toggle('backView', petBackView);
+  }
+  function applyPet(kind) {
+    petKind = kind;
+    applyPetView();
+    $('#petBtnPic').innerHTML = petSmall(kind);
+  }
+  function setPetBack(v) {
+    if (petBackView === v) return;
+    petBackView = v;
+    applyPetView();
+  }
+  function renderPick() {
+    $('#pkGrid').innerHTML = RESIDENTS.map(([k, n]) => `<div class="pkCard${k === pickSel ? ' sel' : ''}" data-k="${k}"><div class="pkPic">${petSmall(k)}</div><span>${n}</span><i class="pkTick">✓</i></div>`).join('');
+    const r = RESIDENTS.find((x) => x[0] === pickSel);
+    $('#pkInfo').innerHTML = `已选 · <b>${r[1]}</b>　${r[2]}`;
+  }
+  function openPick() { pickSel = petKind; renderPick(); $('#pickMask').hidden = false; }
+  function closePick() { $('#pickMask').hidden = true; }
+  $('#petBtn').addEventListener('click', openPick);
+  $('#pkGrid').addEventListener('click', (e) => { const c = e.target.closest('.pkCard'); if (!c) return; pickSel = c.dataset.k; renderPick(); sfxTap(); });
+  $('#pkGo').addEventListener('click', () => { applyPet(pickSel); closePick(); blip(720, 0.09, 'sine', 0.05); });
+  $('#pickMask').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePick(); });
+  applyPet('deer');
+  $('#btnExit').addEventListener('click', () => { window.parent?.postMessage({ type: 'sea-exit' }, '*'); });
+
+  // 测试钩子
+  window.__mock = {
+    result() { counts = { scallop: 4, crab: 3, hermit: 3, shrimp: 4 }; cnt = 14; updateHud(); finish(); },
+    noresult() { $('#result').hidden = true; ended = false; },
+    freeze() { frozen = true; },
+    resume() { frozen = false; },
+    reset() { resetWorld(); },
+    tide(p) { setTide(p); },
+    tideT(n) { tideT = n; },
+    time(n) { timeLeft = n; updateHud(); },
+    moveTo(x, y) { tgt = { x, y }; },
+    pointer(x, y) { tgt = { x: x + camX, y }; },
+    stop() { tgt = null; },
+    pet(kind) { applyPet(kind); },
+    petBack(v) { setPetBack(v); },
+    petSrc() { return $('#heroRefImg').style.display !== 'none' ? $('#heroRefImg').getAttribute('href') : $('#heroPetImg').getAttribute('href'); },
+    pickOpen() { openPick(); },
+    pickClose() { closePick(); },
+    petName() { return petKind; },
+    state() { return { heroX, heroY, camX, cnt, timeLeft, ended, dir: heroDir }; },
+    goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
+    count() { return objects.filter((o) => !o.dead).length; },
+  };
+
+  init();
+})();
+</script>
+</body>
+</html>

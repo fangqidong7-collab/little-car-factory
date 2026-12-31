@@ -1054,7 +1054,7 @@ function truckPhoto(renderer) {
 
 const starTag = (n) => `<svg class="taskNo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5l8.5 17.2 19 2.8-13.7 13.4 3.2 18.9L32 48.4 15 57.3l3.2-18.9L4.5 25l19-2.8z" fill="#ffd84d" stroke="#17161d" stroke-width="4.5" stroke-linejoin="round"/><text x="32" y="43" text-anchor="middle" font-size="25" font-weight="900" fill="#17161d" font-family="Arial Black, Arial, sans-serif">${n}</text></svg>`;
 
-export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onOrders, onMake10 }) {
+export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onOrders, onMake10, onSea }) {
   if (!$('#taskPick')) {
     document.body.insertAdjacentHTML('beforeend', `
 <div id="taskPick" class="frMask" hidden><div class="frBox taskBox">
@@ -1066,6 +1066,7 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onOrde
     <button id="taskRace" class="taskCard" type="button"><img class="taskArt" src="art/task-race.jpg" alt=""><b class="taskName">赛车</b>${starTag(3)}</button>
     <button id="taskOrders" class="taskCard" type="button"><div class="taskEmoji">📋</div><b class="taskName">店铺委托</b>${starTag(4)}</button>
     <button id="taskMake10" class="taskCard" type="button"><img class="taskArt" src="art/task-make10.jpg" alt=""><b class="taskName">凑十乐</b>${starTag(5)}</button>
+    <button id="taskSea" class="taskCard" type="button"><img class="taskArt" src="art/task-sea.jpg" alt=""><b class="taskName">赶海小推车</b>${starTag(6)}</button>
   </div>
 </div></div>`);
     $('#taskClose').onclick = () => { sfx.pop(); $('#taskPick').hidden = true; };
@@ -1075,5 +1076,6 @@ export function askTask({ renderer, photos, onAdventure, onFruit, onRace, onOrde
   $('#taskRace').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; onRace?.(); };
   $('#taskOrders').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onOrders || onFruit)?.(); };
   $('#taskMake10').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onMake10 || onFruit)?.(); };
+  $('#taskSea').onclick = () => { sfx.ding(); $('#taskPick').hidden = true; (onSea || onFruit)?.(); };
   $('#taskPick').hidden = false;
 }

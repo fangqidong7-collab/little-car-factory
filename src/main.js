@@ -65,6 +65,7 @@ let cur = null;
 let buildGame = null;
 let race = null;
 let adventure = null;
+let seaActive = false;
 let fruit = null;
 let make10 = null;
 let site = null;
@@ -398,10 +399,10 @@ function leaveFactory() {
   controls.enabled = false;
 }
 const place = (cls) => {
-  ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing'].forEach((c) => document.body.classList.toggle(c, c === cls));
+  ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing', 'searing'].forEach((c) => document.body.classList.toggle(c, c === cls));
   $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
   // 离开某个玩法时顺手收起它的整层界面，避免切场景时残留叠在小镇上
-  [['#advUI', 'adventuring'], ['#fruitUI', 'fruiting'], ['#raceUI', 'racing'], ['#m10UI', 'make10ing']].forEach(([sel, mode]) => {
+  [['#advUI', 'adventuring'], ['#fruitUI', 'fruiting'], ['#raceUI', 'racing'], ['#m10UI', 'make10ing'], ['#seaUI', 'searing']].forEach(([sel, mode]) => {
     const el = $(sel);
     if (el && cls !== mode) el.hidden = true;
   });
@@ -461,6 +462,7 @@ function goTown(quiet = false) {
           delivery.open({ shop: o?.shop || (Math.random() < 0.5 ? 'fruit' : 'bakery'), stage: o && Orders.progress().done ? 'load' : 'ask' });
         },
         onMake10: () => { site.close(); openMake10(); },
+        onSea: () => { site.close(); openSea(); },
       });
     },
     onRepair: (i, next) => goRepair(i, () => { goTown(true); site.wake(false); next(); }),
@@ -507,6 +509,27 @@ function openAdventure(car = state.i) {
   place('adventuring');
   adventure.open(car);
 }
+
+// 赶海小推车：独立全屏玩法页，从「出任务」进入，退出回小镇
+function openSea() {
+  leaveFactory();
+  place('searing');
+  const el = document.getElementById('seaUI');
+  const f = document.getElementById('seaFrame');
+  if (!f) el.innerHTML = '<iframe id="seaFrame" src="sea/index.html" allow="autoplay"></iframe>';
+  else f.src = 'sea/index.html?r=' + Date.now(); // 每次进入重新开局
+  el.hidden = false;
+  seaActive = true;
+}
+function closeSea() {
+  if (!seaActive) return;
+  seaActive = false;
+  document.getElementById('seaUI').hidden = true;
+  goTown();
+}
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'sea-exit') closeSea();
+});
 
 // 凑十乐：从小镇出发的拍牌小游戏，全屏 DOM 图层，回小镇时保存当前这盘
 function openMake10() {
@@ -701,6 +724,7 @@ let nextBlink = 2;
 let hop = -9;
 function frame() {
   requestAnimationFrame(frame);
+  if (seaActive) return; // 赶海全屏玩法时暂停小镇 3D 循环
   const t = now();
   const dt = Math.min(t - last, 0.05);
   last = t;
@@ -980,7 +1004,7 @@ window.__appResume = resumeSound;
 
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
-  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
+  window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get sea() { return seaActive; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure, openRace,
     get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },

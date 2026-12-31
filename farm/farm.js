@@ -1,14 +1,16 @@
 // 阳光农场独立玩法页：动物、耗材、装饰全由 config.js 驱动；新增动物只需加配置与透明底素材
 import {
   FARM_GOODS, FARM_ACTIONS, FARM_ANIMALS, FARM_DECOR, FARM_UNITS_PER_PLOT,
+  FARM_CARE_DECAY, FARM_DAILY_BOND_CAP, FARM_DAILY_GOALS,
   animalDef, animalArt, goodDef, actionDef, farmSlotsOf, farmCanPlace, todayKey, hasRoof,
+  clamp100, bondOf, bondLevel, animalMood,
 } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const artPath = (p) => (p || '').replace(/^farm\//, '');
 const send = (msg) => { try { window.parent?.postMessage(msg, '*'); } catch {} };
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
-const blankFarm = () => ({ active: true, plots: [], animals: [], goods: {}, day: todayKey(), weather: 'sunny' });
+const blankFarm = () => ({ active: true, plots: [], animals: [], goods: {}, day: todayKey(), weather: 'sunny', careDays: 0, daily: { day: todayKey(), care: 0, harvest: 0, happy: 0, claimed: [] } });
 
 let stars = 0;
 let farm = blankFarm();
@@ -19,6 +21,7 @@ let adopt = null;   // { kind, variant, plot, slot }
 let reqId = 0;
 const pending = new Map();
 let toastTimer = null;
+let timeTimer = null;
 
 function toast(text) {
   const el = $('#toast');
@@ -56,6 +59,76 @@ function todaySync() {
   farm.day = day;
   for (const a of farm.animals || []) { a.day = day; a.count = 0; }
 }
+
+// 今日照顾目标：跨天时结算前一天，至少领过一项奖励才算完成一天日常
+function dailySync() {
+  const day = todayKey();
+  if (!farm.daily || farm.daily.day !== day) {
+    if (farm.daily?.day && (farm.daily.claimed || []).length > 0) farm.careDays = (Number(farm.careDays) || 0) + 1;
+    farm.daily = { day, care: 0, harvest: 0, happy: 0, claimed: [] };
+  }
+  farm.daily.happy = (farm.animals || []).filter((a) => clamp100(a.mood) >= 80).length;
+  return farm.daily;
+}
+
+// 按真实时间温和衰减：饱腹/清洁/心情慢慢降，状态都好时亲密度慢慢涨；单次最多结算 48 小时
+function timeSync() {
+  const now = Date.now();
+  for (const a of farm.animals || []) {
+    const last = Number.isFinite(a.lastTick) && a.lastTick > 0 ? a.lastTick : now;
+    a.lastTick = now;
+    const hours = Math.min(FARM_CARE_DECAY.maxGapHours, Math.max(0, (now - last) / 3600000));
+    if (hours <= 0) continue;
+    a.full = clamp100(a.full - hours * FARM_CARE_DECAY.full);
+    a.clean = clamp100(a.clean - hours * FARM_CARE_DECAY.clean);
+    const trough = (farm.plots || []).find((p) => p.key === a.plot)?.decor?.includes('trough');
+    let moodDrop = FARM_CARE_DECAY.mood
+      + (a.full < 25 ? FARM_CARE_DECAY.hungryExtra : 0)
+      + (a.clean < 25 ? FARM_CARE_DECAY.dirtyExtra : 0);
+    if (trough) moodDrop *= FARM_CARE_DECAY.troughMoodFactor;
+    a.mood = clamp100(a.mood - hours * moodDrop);
+    if (a.full >= 60 && a.clean >= 60 && a.mood >= 60) a.bond = clamp100(bondOf(a) + hours * FARM_CARE_DECAY.bondPerHour);
+  }
+  clearTimeout(timeTimer);
+  timeTimer = setTimeout(() => { timeSync(); render(); }, 30000);
+}
+
+// 照顾涨亲密度，每天每只有上限，避免一直刷
+function addBond(a, n) {
+  const day = todayKey();
+  if (a.bondGainDay !== day) { a.bondGainDay = day; a.bondGain = 0; }
+  const before = bondLevel(a.bond).level;
+  const delta = Math.min(n, Math.max(0, FARM_DAILY_BOND_CAP - (Number(a.bondGain) || 0)));
+  if (delta > 0) {
+    a.bond = clamp100(bondOf(a) + delta);
+    a.bondGain = (Number(a.bondGain) || 0) + delta;
+  }
+  return bondLevel(a.bond).level > before ? bondLevel(a.bond).level : 0;
+}
+
+const goalProgress = (d, id) => {
+  if (id === 'care3') return Math.min(3, Number(d?.care) || 0);
+  if (id === 'harvest2') return Math.min(2, Number(d?.harvest) || 0);
+  if (id === 'happy2') return Math.min(2, Number(d?.happy) || 0);
+  return 0;
+};
+async function claimGoal(id) {
+  const g = FARM_DAILY_GOALS.find((x) => x.id === id);
+  const d = dailySync();
+  if (!g || (d.claimed || []).includes(id) || goalProgress(d, id) < g.target) return;
+  d.claimed = [...(d.claimed || []), id]; // 先占位，避免连点重复领奖
+  render();
+  const ok = await askStars(g.reward);
+  if (!ok) {
+    d.claimed = (d.claimed || []).filter((x) => x !== id);
+    toast('星星没领到，稍后再试');
+    render();
+    return;
+  }
+  syncData();
+  render();
+  toast(`今日目标完成，领到 ${g.reward} 颗星！`);
+}
 const goodsOf = (id) => Math.max(0, Number(farm.goods?.[id]) || 0);
 function addGood(id, n) { farm.goods ||= {}; farm.goods[id] = Math.max(0, goodsOf(id) + n); }
 function snapshot() {
@@ -63,6 +136,8 @@ function snapshot() {
     animals: (farm.animals || []).map((a) => ({ ...a })),
     goods: { ...(farm.goods || {}) },
     plots: (farm.plots || []).map((p) => ({ key: p.key, decor: [...(p.decor || [])] })),
+    careDays: Number(farm.careDays) || 0,
+    daily: farm.daily ? { ...farm.daily, claimed: [...(farm.daily.claimed || [])] } : null,
   };
 }
 function syncData() { todaySync(); send({ type: 'farm-save', data: snapshot() }); }
@@ -76,6 +151,8 @@ const readyOutput = (a) => {
 /* ---------------- 渲染 ---------------- */
 function render() {
   todaySync();
+  timeSync();
+  dailySync();
   renderTop();
   renderField();
   renderPanel();
@@ -114,7 +191,10 @@ function animalEl(a, slotIdx) {
   img.alt = a.name || def?.name || a.kind;
   const tag = document.createElement('div');
   tag.className = 'nameTag';
-  tag.textContent = `${a.name || def?.name || a.kind}${a.wet ? ' · 湿' : ''}`;
+  const wetNow = a.wet || (weather === 'rain' && !hasRoof(farm.plots, a.plot));
+  const mood = animalMood(a, wetNow);
+  const moodSuffix = ['安', '乐'].includes(mood.tag) ? '' : ` · ${mood.tag}`;
+  tag.textContent = `${a.name || def?.name || a.kind}${wetNow ? ' · 湿' : ''}${moodSuffix}`;
   wrap.append(img, tag);
   const left = readyOutput(a);
   if (left > 0) {
@@ -229,9 +309,33 @@ function btn(text, cls, fn, disabled = false) {
   return b;
 }
 
+function dailyCard() {
+  const d = dailySync();
+  const card = el('div', 'card dailyCard');
+  const head = el('div', 'dailyHead');
+  head.append(el('b', '', '今日照顾目标'));
+  head.append(el('small', '', `已认真照顾 ${Number(farm.careDays) || 0} 天`));
+  card.append(head);
+  for (const g of FARM_DAILY_GOALS) {
+    const got = (d.claimed || []).includes(g.id);
+    const prog = goalProgress(d, g.id);
+    const row = el('div', 'goalRow');
+    const txt = el('div', 'txt');
+    txt.append(el('b', '', g.name));
+    txt.append(el('small', '', `${Math.min(prog, g.target)}/${g.target}`));
+    row.append(txt);
+    row.append(btn(got ? '已领 ✓' : prog >= g.target ? `领 ★${g.reward}` : '进行中',
+      got ? 'soft' : prog >= g.target ? 'green' : 'soft',
+      () => claimGoal(g.id), got || prog < g.target));
+    card.append(row);
+  }
+  return card;
+}
+
 function renderPanel() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   const p = $('#panel');
+  p.replaceChildren();
   if (tab === 'care') renderCare(p);
   else if (tab === 'store') renderStore(p);
   else renderDecor(p);
@@ -239,6 +343,7 @@ function renderPanel() {
 
 function renderCare(p) {
   if (adopt) { renderAdopt(p); return; }
+  p.append(dailyCard());
   const a = sel?.type === 'animal' ? animalById(sel.id) : null;
   if (!a) {
     const card = el('div', 'card');
@@ -256,7 +361,7 @@ function renderCare(p) {
       list.append(r);
     }
     card.append(list);
-    p.replaceChildren(card);
+    p.append(card);
     return;
   }
   const def = animalDef(a.kind);
@@ -285,7 +390,21 @@ function renderCare(p) {
     row.append(track);
     bars.append(row);
   });
+  const lv = bondLevel(a.bond);
+  const moodNow = animalMood(a, a.wet || (weather === 'rain' && !hasRoof(farm.plots, a.plot)));
+  const bRow = el('div', 'bar');
+  bRow.append(el('span', '', '亲密'));
+  const bTrack = el('i');
+  const bFill = el('b');
+  bFill.style.width = `${Math.round(bondOf(a))}%`;
+  bTrack.append(bFill);
+  bRow.append(bTrack);
+  bars.append(bRow);
   card.append(bars);
+  const bondLine = el('div', 'bondLine');
+  bondLine.append(el('b', '', `Lv.${lv.level} ${lv.name}`));
+  bondLine.append(el('span', '', `${Math.round(bondOf(a))}/100 · ${moodNow.line}`));
+  card.append(bondLine);
   const h = def?.harvest;
   if (h) {
     const gd = goodDef(h.good);
@@ -419,6 +538,7 @@ async function adoptAnimal() {
     kind: d.id, variant: req.variant, plot: req.plot, slot: req.slot,
     name: d.name, full: 60, clean: 80, mood: 70, wet: false,
     day: todayKey(), count: 0,
+    bond: 0, bondGain: 0, bondGainDay: '', lastTick: Date.now(),
   };
   farm.animals ||= [];
   farm.animals.push(a);
@@ -475,13 +595,17 @@ function finishAction(a, actionId) {
   for (const [k, v] of Object.entries(d.care || {})) a[k] = clamp((a[k] ?? 60) + v);
   if (actionId === 'wash' || actionId === 'dry') a.wet = false;
   for (const [g, n] of Object.entries(d.earn || {})) addGood(g, n);
+  const day = dailySync();
+  day.care = (Number(day.care) || 0) + 1;
   const h = animalDef(a.kind)?.harvest;
+  const isHarvest = !!(d.harvest || h?.action === actionId);
   let msg = `${d.name}完成啦！`;
-  if (d.harvest || h?.action === actionId) {
+  if (isHarvest) {
     if (a.day !== todayKey()) { a.day = todayKey(); a.count = 0; }
     if (a.count < h.daily) {
       a.count += 1;
       addGood(h.good, 1);
+      day.harvest = (Number(day.harvest) || 0) + 1;
       msg = `得到 ${goodDef(h.good)?.icon || ''}${goodDef(h.good)?.name || h.good} ×1！今日 ${a.count}/${h.daily} 次`;
     } else {
       msg = `${d.name}完成啦，不过今天已经产出 ${h.daily} 次，明天再来哦！`;
@@ -490,6 +614,8 @@ function finishAction(a, actionId) {
     const e = Object.entries(d.earn)[0];
     msg = `赚到 ${goodDef(e[0])?.icon || ''}${goodDef(e[0])?.name || e[0]} ×${e[1]}！`;
   }
+  const levelUp = addBond(a, d.bond ?? (isHarvest ? 3 : 5));
+  if (levelUp) msg += ` 亲密度升到「${bondLevel(a.bond).name}」啦！`;
   if (weather === 'rain' && !hasRoof(farm.plots, a.plot)) msg += ' 下雨没顶棚，小心淋湿哦！';
   syncData();
   render();
@@ -753,13 +879,17 @@ bindGesture();
 
 // 测试钩子（供自动化回归）
 window.__farm = {
-  state: () => ({ stars, weather, tab, farm: JSON.parse(JSON.stringify(farm)) }),
+  state: () => ({ stars, weather, tab, daily: dailySync(), careDays: Number(farm.careDays) || 0, farm: JSON.parse(JSON.stringify(farm)) }),
   sync: (s, f) => { stars = s; if (f) farm = f; render(); },
   adopt: (kind, variant, plot, slot) => { adopt = { kind, variant, plot, slot }; tab = 'care'; render(); },
   doAction: (id, actionId) => doAction(animalById(id), actionId),
+  applyAction: (id, actionId) => finishAction(animalById(id), actionId),
   finish: () => completeGesture(),
   earnGood,
   setWeather,
+  timeSync: () => { timeSync(); render(); },
+  claimGoal,
+  select: (id) => { sel = { type: 'animal', id }; tab = 'care'; adopt = null; render(); },
   exit: () => $('#exit').click(),
 };
 

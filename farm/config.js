@@ -17,14 +17,14 @@ export const FARM_GOODS = {
 
 // 照顾动作：gesture 决定手势交互，cost 是每次消耗的耗材
 export const FARM_ACTIONS = {
-  feed_cat:    { id: 'feed_cat',    name: '喂猫粮',   gesture: 'drag_to_bowl', cost: { catfood: 1 }, care: { full: 30, mood: 5 } },
-  litter:      { id: 'litter',      name: '清猫砂盆', gesture: 'drag_clumps',   cost: {},            care: { clean: 35, mood: 3 }, earn: { litter: 1 } },
-  pet:         { id: 'pet',         name: '撸猫',     gesture: 'stroke',        cost: {},            care: { mood: 20 } },
-  feed_grass:  { id: 'feed_grass',  name: '喂牧草',   gesture: 'drag_to_bowl', cost: { grass: 1 },   care: { full: 35, mood: 5 } },
-  wash:        { id: 'wash',        name: '洗澡',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 45, mood: 5 } },
-  shear:       { id: 'shear',       name: '剪羊毛',   gesture: 'drag_shears',   cost: {},            care: { clean: 5 },  harvest: true },
-  milk:        { id: 'milk',        name: '挤牛奶',   gesture: 'squeeze',       cost: {},            care: { mood: 3 },   harvest: true },
-  dry:         { id: 'dry',         name: '擦干',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 15, mood: 5 } },
+  feed_cat:    { id: 'feed_cat',    name: '喂猫粮',   gesture: 'drag_to_bowl', cost: { catfood: 1 }, care: { full: 30, mood: 5 }, bond: 5 },
+  litter:      { id: 'litter',      name: '清猫砂盆', gesture: 'drag_clumps',   cost: {},            care: { clean: 35, mood: 3 }, earn: { litter: 1 }, bond: 5 },
+  pet:         { id: 'pet',         name: '撸猫',     gesture: 'stroke',        cost: {},            care: { mood: 20 }, bond: 6 },
+  feed_grass:  { id: 'feed_grass',  name: '喂牧草',   gesture: 'drag_to_bowl', cost: { grass: 1 },   care: { full: 35, mood: 5 }, bond: 5 },
+  wash:        { id: 'wash',        name: '洗澡',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 45, mood: 5 }, bond: 6 },
+  shear:       { id: 'shear',       name: '剪羊毛',   gesture: 'drag_shears',   cost: {},            care: { clean: 5 },  harvest: true, bond: 3 },
+  milk:        { id: 'milk',        name: '挤牛奶',   gesture: 'squeeze',       cost: {},            care: { mood: 3 },   harvest: true, bond: 3 },
+  dry:         { id: 'dry',         name: '擦干',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 15, mood: 5 }, bond: 5 },
 };
 
 // 动物表：size=单位格数；scale=显示体型比例（猫<羊<牛，卡通化不夸张）；care=可用动作；harvest=产出限次（按自然日重置，不累积）
@@ -60,6 +60,49 @@ export const FARM_DECOR = {
   trough: { id: 'trough', name: '饮水槽',   icon: '槽', price: 12, roof: false, desc: '小动物喝水更开心，心情掉得慢一点' },
   hay:    { id: 'hay',    name: '草垛',     icon: '垛', price: 15, roof: false, desc: '农场里多一处暖暖的休息角' },
   windmill: { id: 'windmill', name: '小风车', icon: '车', price: 40, roof: false, desc: '转啊转，给农场添点风景' },
+};
+
+/* ---------- 养成深化：真实时间衰减、亲密度、每日照顾目标 ---------- */
+export const FARM_BOND_LEVELS = [
+  { level: 1, name: '初认识', min: 0 },
+  { level: 2, name: '有点熟', min: 20 },
+  { level: 3, name: '好朋友', min: 45 },
+  { level: 4, name: '很信赖', min: 75 },
+  { level: 5, name: '最佳伙伴', min: 100 },
+];
+export const FARM_CARE_DECAY = {
+  full: 6,           // 每小时饱腹下降
+  clean: 4,          // 每小时清洁下降
+  mood: 3,           // 每小时心情下降
+  hungryExtra: 3,    // 饱腹 < 25 时心情额外下降
+  dirtyExtra: 3,     // 清洁 < 25 时心情额外下降
+  bondPerHour: 1,    // 三项都 ≥ 60 时亲密度缓慢增长
+  troughMoodFactor: 0.5, // 饮水槽让心情下降减半
+  maxGapHours: 48,   // 单次结算最多按 48 小时算，隔久回来不会全归零
+};
+export const FARM_DAILY_BOND_CAP = 24; // 每只动物每天靠照顾最多涨 24 点亲密度
+export const FARM_DAILY_GOALS = [
+  { id: 'care3',    name: '照顾小动物 3 次',       target: 3, reward: 3 },
+  { id: 'harvest2', name: '收获 2 次产出',         target: 2, reward: 3 },
+  { id: 'happy2',   name: '让 2 只小动物心情达到 80', target: 2, reward: 4 },
+];
+
+export const clamp100 = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+export const bondOf = (a) => clamp100(a?.bond);
+export const bondLevel = (b) => {
+  const v = typeof b === 'number' ? clamp100(b) : bondOf(b);
+  let cur = FARM_BOND_LEVELS[0];
+  for (const l of FARM_BOND_LEVELS) if (v >= l.min) cur = l;
+  return cur;
+};
+export const animalMood = (a, wet = false) => {
+  if (wet) return { tag: '湿', line: '淋雨啦，给它擦干或加个顶棚吧' };
+  if (clamp100(a?.full) < 25) return { tag: '饿', line: '肚子咕咕叫，想吃点东西' };
+  if (clamp100(a?.clean) < 25) return { tag: '脏', line: '身上脏兮兮，想洗个澡' };
+  if (clamp100(a?.mood) < 30) return { tag: '闷', line: '有点无聊，陪它玩一会儿吧' };
+  if (clamp100(a?.mood) >= 85 && bondOf(a) >= 45) return { tag: '亲', line: '它好喜欢你，蹭蹭你的手' };
+  if (clamp100(a?.full) >= 60 && clamp100(a?.clean) >= 60) return { tag: '乐', line: '吃饱饱又干爽，今天很开心' };
+  return { tag: '安', line: '安安静静地陪着你' };
 };
 
 export const animalDef = (id) => FARM_ANIMALS[id] || null;

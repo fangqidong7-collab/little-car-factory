@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { PARTS, INTRO } from './data.js';
 import { VEHICLES } from './vehicles.js';
-import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, setMathStartLevel, buyShopDecor, townRoadPrice, NEW_LOT_STARS, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, ROAD_COST, CAR_PRICES, SHOP_DECOR } from './account.js';
+import { account, persistAccount, isCarUnlocked, carPrice, unlockCar, onAccountChange, exportBackupCode, importBackupCode, isTestAll, setTestAll, addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, setMathStartLevel, buyShopDecor, checkBadges, townRoadPrice, NEW_LOT_STARS, HOUSE_BUILD_STARS, PAINT_STARS, DECOR_STARS, ROAD_COST, CAR_PRICES, SHOP_DECOR } from './account.js';
 import { brokenParts, canDrive, dropMissing, recordTrip, fixPart, fixPrice, SMALL_FIX_PRICE, CORE_FIX_PRICE } from './fleet.js';
 import { Repair } from './repair.js';
 import { Builder, PAL, cyl } from './kit.js';
@@ -580,6 +580,7 @@ window.addEventListener('message', (e) => {
     e.source?.postMessage({ type: 'farm-sync', id: e.data.id, ok, stars: account.totalStars, weather: townWeather() }, '*');
   } else if (e.data.type === 'farm-save') {
     farmSave(e.data.data);
+    if (checkBadges()) say('farm_badge', '阳光农场的新徽章解锁啦，快去知识小铺「徽章图鉴」看看！', null);
   } else if (e.data.type === 'farm-weather-report') {
     const w = e.data.weather === 'rain' ? 'rain' : 'sunny';
     if (setTownWeather(w)) site?.applyWeather?.(w);

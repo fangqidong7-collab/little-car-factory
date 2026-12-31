@@ -3,6 +3,7 @@ import { chromium } from 'playwright-core';
 const URL = process.env.VERIFY_BASE || 'http://127.0.0.1:8080/';
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const ok = (n, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extra); if (!v) process.exitCode = 1; };
+const near = (v, t, e = 0.2) => Math.abs(Number(v) - t) <= e;
 
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 const page = await ctx.newPage();
@@ -90,8 +91,8 @@ const rainUi = await farmFrame.evaluate(() => ({
 }));
 ok('农场同步雨天且显示雨丝与天气标签', fs.weather === 'rain' && rainUi.field && rainUi.wrap && rainUi.weather === '下雨', JSON.stringify(rainUi));
 ok('顶棚地块不淋湿、无顶棚地块淋湿且干净度-8/心情-4',
-  byId('w1').wet === false && byId('w1').clean === 80 && byId('w1').mood === 80 &&
-  byId('w2').wet === true && byId('w2').clean === 72 && byId('w2').mood === 76 && rainUi.wetTags.length === 1,
+  byId('w1').wet === false && near(byId('w1').clean, 80) && near(byId('w1').mood, 80) &&
+  byId('w2').wet === true && near(byId('w2').clean, 72) && near(byId('w2').mood, 76) && rainUi.wetTags.length === 1,
   JSON.stringify({ w1: byId('w1'), w2: byId('w2'), wetTags: rainUi.wetTags }));
 
 // 3) 给无顶棚地块买顶棚 → 立刻干爽，再切晴→雨也不再淋湿
@@ -114,7 +115,7 @@ await farmFrame.evaluate(() => { window.__farm.setWeather('sunny'); window.__far
 await farmFrame.waitForTimeout(120);
 fs = await farmFrame.evaluate(() => window.__farm.state());
 ok('两块地都有顶棚后，晴→雨都不淋湿、干净度不再扣',
-  fs.farm.animals.every((a) => !a.wet && a.clean === (a.id === 'w1' ? 80 : 72)),
+  fs.farm.animals.every((a) => !a.wet && near(a.clean, a.id === 'w1' ? 80 : 72)),
   JSON.stringify(fs.farm.animals.map((a) => [a.id, a.wet, a.clean])));
 
 // 4) 退出农场回小镇，天气一致且雨丝仍在
@@ -139,7 +140,7 @@ const farmFrame2 = page.frames().find((f) => f.url().includes('farm/index.html')
 await farmFrame2.waitForFunction(() => window.__farm.state().weather === 'sunny', { timeout: 8000 });
 fs = await farmFrame2.evaluate(() => window.__farm.state());
 ok('再次进农场天气为晴天且动物干净度未被重复扣减',
-  fs.weather === 'sunny' && fs.farm.animals.every((a) => !a.wet) && fs.farm.animals.find((a) => a.id === 'w1').clean === 80 && fs.farm.animals.find((a) => a.id === 'w2').clean === 72,
+  fs.weather === 'sunny' && fs.farm.animals.every((a) => !a.wet) && near(fs.farm.animals.find((a) => a.id === 'w1').clean, 80) && near(fs.farm.animals.find((a) => a.id === 'w2').clean, 72),
   JSON.stringify(fs.farm.animals.map((a) => [a.id, a.wet, a.clean])));
 
 ok('全程无脚本报错', errs.length === 0, errs.join(' | '));

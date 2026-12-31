@@ -182,6 +182,10 @@ export const BADGE_DEFS = [
   { id: 'amb1', icon: '救', color: '#e35b5b', name: '急救小帮手', desc: '在救援中心救过 1 次伤员', check: (a) => (a.ambDone || 0) >= 1 },
   { id: 'm10ten', icon: '十', color: '#f2a33c', name: '凑十小玩家', desc: '在凑十乐里消掉 10 组牌', check: (a) => (a.make10?.pairsTotal || 0) >= 10 },
   { id: 'm10all', icon: '满', color: '#e96b5b', name: '凑十大满贯', desc: '通关凑十乐全部 6 关', check: (a) => (a.make10?.passed || []).length >= 6 },
+  { id: 'farm_first', icon: '宠', color: '#68b86b', name: '小小牧场主', desc: '在阳光农场领养第 1 只小动物', check: (a) => (a.farm?.animals || []).length >= 1 },
+  { id: 'farm_care3', icon: '护', color: '#59a98e', name: '细心饲养员', desc: '一天内照顾小动物 3 次', check: (a) => (a.farm?.daily?.care || 0) >= 3 },
+  { id: 'farm_bond', icon: '伴', color: '#e88a6b', name: '动物好朋友', desc: '有 1 只小动物亲密度达到「好朋友」', check: (a) => (a.farm?.animals || []).some((x) => Number(x.bond || 0) >= 45) },
+  { id: 'farm_days3', icon: '牧', color: '#7ab84d', name: '阳光牧场主', desc: '累计完成 3 天农场日常', check: (a) => (a.farm?.careDays || 0) >= 3 },
 ];
 
 export const learnedWordCount = (a = account) => Object.values(a.wordMastery || {}).filter((n) => Number(n) > 0).length;
@@ -272,7 +276,7 @@ function defaults() {
 
 // 阳光农场存档：只收结构干净的数据，坏档不让孩子卡住；旧存档自动初始化
 function readFarm(raw) {
-  const def = { active: false, plots: [], animals: [], goods: {}, day: '', weather: 'sunny' };
+  const def = { active: false, plots: [], animals: [], goods: {}, day: '', weather: 'sunny', careDays: 0, daily: { day: '', care: 0, harvest: 0, happy: 0, claimed: [] } };
   if (!raw || typeof raw !== 'object') return def;
   const keyRe = /^-?\d+,-?\d+$/;
   const plots = Array.isArray(raw.plots) ? raw.plots.filter((p) => p && typeof p.key === 'string' && keyRe.test(p.key) && inGrid(...p.key.split(',').map(Number))).slice(0, 16).map((p) => ({
@@ -294,6 +298,10 @@ function readFarm(raw) {
     count: clampInt(a.count, 0, 99),
     readyAt: Number.isFinite(a.readyAt) ? a.readyAt : 0,
     wet: a.wet === true,
+    bond: clampInt(a.bond, 0, 100),
+    bondGain: clampInt(a.bondGain, 0, 99),
+    bondGainDay: typeof a.bondGainDay === 'string' ? a.bondGainDay.slice(0, 10) : '',
+    lastTick: Number.isFinite(a.lastTick) ? Math.max(0, Math.floor(a.lastTick)) : 0,
   })) : [];
   const goods = {};
   if (raw.goods && typeof raw.goods === 'object') {
@@ -301,6 +309,17 @@ function readFarm(raw) {
       goods[k] = clampInt(raw.goods[k], 0, 9999);
     }
   }
+  const dailyRaw = raw.daily && typeof raw.daily === 'object' ? raw.daily : {};
+  const claimed = Array.isArray(dailyRaw.claimed)
+    ? [...new Set(dailyRaw.claimed.filter((x) => typeof x === 'string' && x.length <= 24))].slice(0, 8)
+    : [];
+  const daily = {
+    day: typeof dailyRaw.day === 'string' ? dailyRaw.day.slice(0, 10) : '',
+    care: clampInt(dailyRaw.care, 0, 99),
+    harvest: clampInt(dailyRaw.harvest, 0, 99),
+    happy: clampInt(dailyRaw.happy, 0, 99),
+    claimed,
+  };
   return {
     active: raw.active === true,
     plots,
@@ -308,6 +327,8 @@ function readFarm(raw) {
     goods,
     day: typeof raw.day === 'string' ? raw.day.slice(0, 10) : '',
     weather: ['sunny', 'rain'].includes(raw.weather) ? raw.weather : 'sunny',
+    careDays: clampInt(raw.careDays, 0, 9999),
+    daily,
   };
 }
 

@@ -134,6 +134,19 @@ export function farmSave(data) {
       if (cur && Array.isArray(p.decor)) cur.decor = [...new Set(p.decor.filter((x) => typeof x === 'string'))].slice(0, 12);
     }
   }
+  if (Number.isFinite(data.careDays)) f.careDays = Math.max(0, Math.min(9999, Math.floor(data.careDays)));
+  const d = data.daily;
+  if (d && typeof d === 'object' && typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day)) {
+    f.daily = {
+      day: d.day.slice(0, 10),
+      care: Math.max(0, Math.min(99, Math.floor(Number(d.care) || 0))),
+      harvest: Math.max(0, Math.min(99, Math.floor(Number(d.harvest) || 0))),
+      happy: Math.max(0, Math.min(99, Math.floor(Number(d.happy) || 0))),
+      claimed: Array.isArray(d.claimed)
+        ? [...new Set(d.claimed.filter((x) => typeof x === 'string' && x.length <= 24))].slice(0, 8)
+        : [],
+    };
+  }
   farmTodaySync();
   persistAccount();
   return true;

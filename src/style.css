@@ -7,6 +7,8 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body.racing > :not(#scene):not(#raceUI) { visibility: hidden; }
+body.adventuring > :not(#scene):not(#advUI) { visibility: hidden; }
+body.fruiting > :not(#scene):not(#fruitUI) { visibility: hidden; }
 [hidden] { display: none !important; }
 html, body {
   margin: 0;
@@ -77,7 +79,10 @@ svg .line { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap:
 #racers img.me { width: 84px; height: 56px; opacity: 1; z-index: 1; }
 #score { display: flex; align-items: center; gap: 8px; padding: 6px 18px 6px 12px; font-size: 30px; background: var(--paper); border: 3.5px solid var(--ink); border-radius: 99px; }
 #score .star { width: 34px; height: 34px; }
-#count { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-content: center; font-size: 170px; font-weight: 900; color: #fff; -webkit-text-stroke: 22px var(--ink); paint-order: stroke fill; }
+#count { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; pointer-events: none; }
+.countSticker { display: grid; place-items: center; min-width: 184px; height: 184px; padding: 0 30px; font-size: 112px; font-weight: 900; line-height: 1; color: var(--ink); background: var(--paper); border: 6px solid var(--ink); border-radius: 52px; box-shadow: 0 10px 0 var(--ink); animation: stickerPop .32s cubic-bezier(.2, 1.5, .45, 1); }
+.countSticker.go { min-width: 0; height: 132px; padding: 0 46px; font-size: 64px; letter-spacing: 6px; background: var(--sun); border-radius: 99px; }
+@keyframes stickerPop { from { transform: scale(.62); opacity: .2; } to { transform: scale(1); opacity: 1; } }
 #pick { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: 96vw; max-width: 860px; padding: 14px 18px 20px; background: var(--paper); border: 4px solid var(--ink); border-radius: 28px; box-shadow: 0 7px 0 var(--ink); text-align: center; }
 #pick h2 { margin: 0 0 10px; font-size: 28px; }
 #pickGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
@@ -146,7 +151,8 @@ body.booting #cover, body.booting .tools, body.booting #bankBar, body.booting .g
   #pickGrid { grid-template-columns: repeat(3, 1fr); }
   #pickGrid button { font-size: 14px; }
   #pickGrid img { max-width: 96px; }
-  #count { font-size: 110px; }
+  .countSticker { min-width: 140px; height: 140px; font-size: 82px; border-width: 5px; border-radius: 40px; box-shadow: 0 7px 0 var(--ink); }
+  .countSticker.go { min-width: 0; height: 104px; padding: 0 34px; font-size: 48px; letter-spacing: 4px; border-radius: 99px; }
   #hud { gap: 12px; left: 12px; right: 132px; }
   #raceTools { top: 10px; right: 10px; gap: 6px; }
   #raceExit, #raceMute { width: 46px; height: 46px; font-size: 24px; }
@@ -180,15 +186,18 @@ body.gaming .subbar { bottom: 14px; }
 body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.adventuring .garage, body.adventuring #garageBar, body.adventuring #bankBar, body.adventuring #power, body.adventuring #card, body.adventuring #game, body.adventuring #fixBtn { display: none; }
 #advUI { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 22; pointer-events: none; }
 #advUI button, #advUI input, #advDex { pointer-events: auto; }
-#advTopBar { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-#advHud { display: flex; align-items: center; gap: 14px; padding: 8px 18px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; font-size: 22px; }
-.advScore { display: inline-flex; align-items: center; gap: 6px; font-size: 26px; }
+#advTopBar { position: absolute; top: 14px; left: 16px; right: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; row-gap: 8px; }
+#advHud { grid-column: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 7px 16px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; font-size: 20px; white-space: nowrap; overflow: hidden; }
+#advLvName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advScore { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; font-size: 26px; }
 .advScore .star { width: 28px; height: 28px; }
-.advTopBtns { display: flex; gap: 8px; margin-left: auto; }
-.advMini { min-width: 54px; height: 54px; padding: 0 14px; border-radius: 99px; font-size: 20px; background: var(--paper); }
+#advPass { flex: 0 0 auto; }
+#advFruit { flex: 0 0 auto; min-width: 0; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advTopBtns { grid-column: 3; display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+.advMini { min-width: 54px; height: 54px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border-radius: 99px; font-size: 20px; background: var(--paper); white-space: nowrap; flex: 0 0 auto; }
 .advMini.off { background: #e5dfd2; }
 .topRight { display: flex; align-items: center; gap: 8px; }
-#advBubble { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; max-width: min(580px, 90vw); padding: 10px 22px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; font-size: 24px; font-weight: 900; text-align: center; box-shadow: 0 5px 0 var(--ink); }
+#advBubble { position: absolute; top: var(--advTopH, 82px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; max-width: min(580px, 90vw); padding: 10px 22px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; font-size: 24px; font-weight: 900; text-align: center; box-shadow: 0 5px 0 var(--ink); }
 
 #advPick { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: 96vw; max-width: 900px; padding: 14px 18px 18px; background: var(--paper); border: 4px solid var(--ink); border-radius: 28px; box-shadow: 0 7px 0 var(--ink); }
 .advPickHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -219,8 +228,8 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 #advCarGrid img { width: 100%; max-width: 78px; height: auto; pointer-events: none; }
 #advCarGrid small { font-size: 12px; color: #2b5d56; }
 
-#advGarage { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: 95vw; max-width: 760px; display: grid; justify-items: center; gap: 12px; }
-#advWeatherTag { padding: 6px 18px; background: var(--sun); border: 3.5px solid var(--ink); border-radius: 99px; font-size: 20px; font-weight: 900; }
+#advGarage { position: absolute; left: 50%; bottom: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: 95vw; max-width: 760px; display: grid; justify-items: center; gap: 12px; }
+#advWeatherTag { max-width: 94vw; padding: 6px 18px; background: var(--sun); border: 3.5px solid var(--ink); border-radius: 99px; font-size: 20px; font-weight: 900; text-align: center; }
 #advCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; }
 .advCard { min-height: 148px; display: grid; justify-items: center; gap: 4px; padding: 10px 8px; background: var(--paper); font-size: 20px; }
 .advCard img { width: 92px; height: 92px; pointer-events: none; }
@@ -291,13 +300,15 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 @media (max-width: 820px) {
   #advCarGrid { grid-template-columns: repeat(auto-fit, minmax(84px, 118px)); }
   #advDexGrid { grid-template-columns: repeat(3, 1fr); }
-  #advBubble { font-size: 19px; top: 74px; }
+  #advBubble { font-size: 19px; }
   .advCard { min-height: 126px; font-size: 17px; }
   .advCard img { width: 72px; height: 72px; }
+  #advWeatherTag { font-size: 16px; padding: 5px 14px; }
 }
 
 /* 大冒险：自由路线小地图、路线节点圆点进度条与暂停遮罩 */
-#advNodes { display: flex; align-items: center; padding: 5px 14px; background: var(--paper); border: 3.5px solid var(--ink); border-radius: 99px; box-shadow: 0 4px 0 var(--ink); }
+#advNodes { grid-column: 2; display: flex; align-items: center; min-width: 0; max-width: 34vw; overflow-x: auto; padding: 5px 14px; background: var(--paper); border: 3.5px solid var(--ink); border-radius: 99px; box-shadow: 0 4px 0 var(--ink); white-space: nowrap; scrollbar-width: none; }
+#advNodes::-webkit-scrollbar { display: none; }
 .advNode { display: inline-flex; align-items: center; font-size: 14px; font-weight: 900; color: #5b6470; }
 .advNode .dot { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--ink); background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; margin-right: 4px; }
 .advNode.done { color: #227a4d; }
@@ -306,6 +317,19 @@ body.adventuring #head, body.adventuring #chips, body.adventuring .tools, body.a
 .advNode.now .dot { background: var(--sun); transform: scale(1.14); box-shadow: 0 0 0 4px rgba(249, 181, 43, .45); }
 .advNodeLine { width: 18px; height: 4px; background: #cbd5e1; border-radius: 4px; margin: 0 6px; }
 .advNodeLine.done { background: #52d681; }
+
+/* 竖屏：第一行 HUD + 按钮，第二行节点条，互不挤压 */
+@media (max-width: 620px) {
+  #advTopBar { top: calc(10px + env(safe-area-inset-top, 0px)); left: 10px; right: 10px; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "hud hud" "nodes btns"; column-gap: 8px; row-gap: 7px; }
+  #advHud { grid-area: hud; gap: 8px; padding: 5px 12px; font-size: 17px; border-width: 3.5px; }
+  #advNodes { grid-area: nodes; justify-self: start; max-width: 100%; padding: 4px 12px; }
+  .advTopBtns { grid-area: btns; gap: 6px; }
+  .advMini { min-width: 44px; height: 44px; padding: 0 10px; font-size: 17px; border-width: 3px; box-shadow: 0 4px 0 var(--ink); }
+  .advScore { font-size: 22px; }
+  .advScore .star { width: 24px; height: 24px; }
+  #advDexBtn .advMiniTxt { display: none; }
+  #advBubble { padding: 8px 16px; border-width: 3.5px; box-shadow: 0 4px 0 var(--ink); }
+}
 #advRouteBar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 15px; font-weight: 900; color: #2d5c55; margin: 0 0 8px; padding: 6px 12px; background: #eef7f4; border: 2.5px solid var(--ink); border-radius: 14px; }
 #advRouteBar b { color: var(--ink); font-size: 17px; }
 #advRouteBar span { font-weight: 800; font-size: 14px; color: #3f6b62; }
@@ -421,6 +445,7 @@ body.building #head, body.building #chips, body.building .tools, body.building .
 #siteUI { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 22; pointer-events: none; }
 #siteUI button { pointer-events: auto; }
 #siteTop { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: center; }
+#siteBtns { display: flex; align-items: center; flex: 0 0 auto; }
 #siteTop button { margin-left: 8px; }
 #siteSteps { display: flex; margin-right: auto; padding: 4px 8px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; }
 #siteSteps span { position: relative; width: 60px; height: 42px; margin: 0 2px; border-radius: 22px; opacity: .4; }
@@ -659,11 +684,11 @@ body.fruiting #head, body.fruiting #chips, body.fruiting .tools, body.fruiting .
 body.fruiting { overscroll-behavior: none; -webkit-touch-callout: none; touch-action: none; }
 #fruitUI { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 22; pointer-events: none; }
 #fruitUI button { pointer-events: auto; }
-#fruitTop { position: absolute; top: 0; left: 0; right: 0; padding: 12px 16px 6px; padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px)); display: flex; align-items: center; justify-content: center; min-height: 92px; }
-#fruitTools { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); display: flex; align-items: center; gap: 8px; }
+#fruitTop { position: absolute; top: 0; left: 0; right: 0; padding: 12px 16px 6px; padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 6px calc(16px + env(safe-area-inset-left, 0px)); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 92px; }
+#fruitTools { grid-column: 2; justify-self: end; display: flex; align-items: center; gap: 8px; }
 #fruitExit { flex: 0 0 auto; width: 64px; height: 64px; padding: 0; border-radius: 50%; font-size: 36px; line-height: 1; }
 #fruitMute { flex: 0 0 auto; width: 60px; height: 60px; padding: 0; border-radius: 50%; font-size: 28px; line-height: 1; }
-#fruitHud { flex: 1; display: flex; align-items: center; justify-content: center; margin-right: 0; }
+#fruitHud { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 0; min-width: 0; }
 .frPill { display: flex; align-items: center; margin: 0 10px; padding: 6px 24px; font-size: 36px; font-weight: 900; line-height: 1.2; white-space: nowrap; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; box-shadow: 0 5px 0 var(--ink); }
 .frPill b { min-width: 1.15em; margin-left: 10px; text-align: center; }
 .frPill .star { width: 38px; height: 38px; }
@@ -671,7 +696,10 @@ body.fruiting { overscroll-behavior: none; -webkit-touch-callout: none; touch-ac
 .frTime.hurry { color: #fff; background: var(--red); }
 .frPill.beat { animation: frBeat .35s; }
 @keyframes frBeat { 40% { transform: scale(1.18); } }
-#fruitBig { position: absolute; top: 50%; left: 0; right: 0; margin-top: -120px; text-align: center; font-size: 200px; line-height: 240px; font-weight: 900; color: #fff; -webkit-text-stroke: 24px var(--ink); paint-order: stroke fill; }
+#fruitBig { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); min-width: 184px; height: 184px; padding: 0 30px; display: grid; place-items: center; font-size: 112px; font-weight: 900; line-height: 1; letter-spacing: 2px; white-space: nowrap; color: var(--ink); background: var(--paper); border: 6px solid var(--ink); border-radius: 52px; box-shadow: 0 10px 0 var(--ink); }
+#fruitBig.go { min-width: 0; height: 132px; padding: 0 46px; font-size: 64px; letter-spacing: 6px; background: var(--sun); border-radius: 99px; }
+#fruitBig.pop { animation: frBigPop .32s cubic-bezier(.2, 1.5, .45, 1); }
+@keyframes frBigPop { from { transform: translate(-50%, -50%) scale(.62); opacity: .2; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 #fruitToast { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); padding: 10px 22px; background: #ffe46b; border: 4px solid var(--ink); border-radius: 99px; font-size: 24px; font-weight: 900; white-space: nowrap; box-shadow: 0 5px 0 var(--ink); z-index: 5; }
 #fruitPick { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: 96vw; max-width: 1040px; max-height: calc(100% - 104px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; pointer-events: auto; padding: 16px 18px 20px; text-align: center; background: var(--paper); border: 4px solid var(--ink); border-radius: 28px; box-shadow: 0 7px 0 var(--ink); }
 #fruitPick h2 { margin: 0 0 12px; font-size: 32px; }
@@ -699,13 +727,14 @@ body.fruiting { overscroll-behavior: none; -webkit-touch-callout: none; touch-ac
   #fruitTop { min-height: 62px; padding: 6px 8px 4px; padding: calc(6px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px)); }
   #fruitExit { width: 50px; height: 50px; font-size: 28px; }
   #fruitMute { width: 46px; height: 46px; font-size: 22px; }
-  #fruitTools { top: calc(6px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); gap: 6px; }
-  #fruitHud { margin-right: 0; }
-  .frPill { margin: 0 4px; padding: 3px 12px; font-size: 24px; border-width: 3px; box-shadow: 0 3px 0 var(--ink); }
+  #fruitTools { gap: 6px; }
+  #fruitHud { gap: 4px 0; }
+  .frPill { margin: 0 3px; padding: 3px 10px; font-size: 24px; border-width: 3px; box-shadow: 0 3px 0 var(--ink); }
   .frPill b { margin-left: 5px; }
   .frPill .star { width: 24px; height: 24px; }
   .frTime { padding: 0 16px; font-size: 36px; }
-  #fruitBig { font-size: 120px; line-height: 150px; margin-top: -60px; -webkit-text-stroke-width: 16px; }
+  #fruitBig { min-width: 140px; height: 140px; font-size: 82px; border-width: 5px; border-radius: 40px; box-shadow: 0 7px 0 var(--ink); }
+  #fruitBig.go { min-width: 0; height: 104px; padding: 0 34px; font-size: 48px; letter-spacing: 4px; border-radius: 99px; }
   #fruitToast { top: 66px; font-size: 16px; padding: 6px 14px; }
   #fruitPick { max-height: calc(100% - 78px); padding: 10px 12px 14px; }
   #fruitPick h2 { margin-bottom: 8px; font-size: 24px; }
@@ -1123,4 +1152,20 @@ body.delivering #head, body.delivering #chips, body.delivering .tools, body.deli
   .rbCard span { font-size: 12px; }
   .rbFoot button { font-size: 17px; }
   #rbToast { font-size: 15px; padding: 8px 14px; }
+}
+
+/* 小镇竖屏：顶部收拢成两行（名牌+星星 / 按钮），出任务与缩放条分左右，避免叠放 */
+@media (max-width: 620px) {
+  #siteTop { top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; flex-wrap: wrap; row-gap: 6px; }
+  #townName { max-width: 40vw; margin-right: 4px; padding: 4px 10px; font-size: 15px; border-width: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #siteStars { margin-left: auto; padding: 4px 9px; font-size: 15px; border-width: 3px; white-space: nowrap; }
+  #siteBtns { flex-basis: 100%; justify-content: flex-end; }
+  #siteTop .advMini { min-width: 36px; height: 36px; padding: 0 8px; margin-left: 5px; font-size: 15px; border-width: 3px; box-shadow: 0 3px 0 var(--ink); }
+  #siteSteps { width: 100%; justify-content: center; }
+  #siteTop.stepsOn #siteBtns { display: none; }
+  #siteText { top: calc(94px + env(safe-area-inset-top, 0px)); max-width: 94vw; padding: 7px 16px; font-size: 17px; border-width: 3.5px; box-shadow: 0 4px 0 var(--ink); }
+  #siteTask { left: 10px; right: auto; bottom: 72px; padding: 9px 16px; font-size: 19px; }
+  #siteZoomBar { right: 10px; bottom: 72px; gap: 6px; }
+  #siteZoomBar button { width: 42px; height: 42px; font-size: 24px; border-width: 3.5px; }
+  #siteZoomBar .rotRow button { width: 36px; height: 36px; font-size: 19px; }
 }

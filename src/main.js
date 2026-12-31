@@ -400,6 +400,11 @@ function leaveFactory() {
 const place = (cls) => {
   ['factorying', 'building', 'racing', 'adventuring', 'fruiting', 'make10ing'].forEach((c) => document.body.classList.toggle(c, c === cls));
   $('#factoryUI').hidden = cls !== 'factorying'; // [hidden] 会盖掉样式，进工厂时要拿掉
+  // 离开某个玩法时顺手收起它的整层界面，避免切场景时残留叠在小镇上
+  [['#advUI', 'adventuring'], ['#fruitUI', 'fruiting'], ['#raceUI', 'racing'], ['#m10UI', 'make10ing']].forEach(([sel, mode]) => {
+    const el = $(sel);
+    if (el && cls !== mode) el.hidden = true;
+  });
 };
 
 // 知识小铺：词卡架、徽章图鉴、星星布置与家长周报（小镇里的 3D 小铺或右上角 📚 都能打开）
@@ -976,7 +981,7 @@ window.__appResume = resumeSound;
 // 仅供 tools/shot.mjs 自检使用
 if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
-    get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure,
+    get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure, openRace,
     get make10() { return make10; }, openMake10,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, buyShopDecor, fixPart, exportBackupCode, importBackupCode },

@@ -155,9 +155,9 @@ export class Race {
     $('#starCount').textContent = '0';
     this.ui('count');
     say('race_go');
-    const steps = ['3', '2', '1', '出发!'];
+    const steps = ['3', '2', '1', '出发！'];
     const tick = (n) => {
-      $('#count').textContent = steps[n];
+      $('#count').innerHTML = `<span class="countSticker${n === 3 ? ' go' : ''}">${steps[n]}</span>`;
       if (n < 3) sfx.pop(); else { sfx.honk(); this.ui('run'); $('#count').hidden = false; }
       this.timer = setTimeout(() => (n < 3 ? tick(n + 1) : ($('#count').hidden = true)), 850);
     };

@@ -240,6 +240,10 @@ export class Adventure {
       if (e.key === ' ' && this.eventState?.active) { e.preventDefault(); this.tapEvent(); }
       if (e.key === 'm' || e.key === 'M') this.toggleMute();
     });
+    window.addEventListener('resize', () => {
+      this.applyLvName();
+      if (this.active) this.fitTop();
+    });
     $('#advExit').onclick = $('#advQuit').onclick = () => this.close();
     bindMute($('#advMute'));
     $('#advDexBtn').onclick = $('#advDoneDex').onclick = () => this.openDex();
@@ -342,6 +346,7 @@ export class Adventure {
     $('#advFruit').hidden = phase !== 'run';
     $('#advDone').hidden = phase !== 'done';
     $('#advBubble').hidden = phase === 'pick' || phase === 'done';
+    this.fitTop();
   }
 
   renderNodes(doneCurrent = false) {
@@ -357,12 +362,14 @@ export class Adventure {
       parts.push(`<span class="advNode${done ? ' done' : now ? ' now' : ''}"><i class="dot">${done ? '✓' : i + 1}</i><span>${lvNode(LEVELS[lvIdx])}</span></span>`);
     });
     el.innerHTML = parts.join('');
+    this.fitTop();
   }
 
   bubble(text) {
     this.bubbleUntil = (this.time || 0) + 4;
     $('#advBubble').textContent = text;
     $('#advBubble').hidden = !text;
+    if (text) this.fitTop();
   }
 
   /* ---------- 1. 选任务（城市）& 选车 ---------- */
@@ -720,8 +727,26 @@ export class Adventure {
     }
 
     const wNow = this.mainWeather ? WEATHERS[this.mainWeather] : null;
-    $('#advLvName').textContent = `${wNow ? `${wNow.icon} ${wNow.name} · ` : `${lv.weatherIcon} `}${lvName(lv)} · ${lv.task?.name || lv.weather}`;
+    this.lvNameFull = `${wNow ? `${wNow.icon} ${wNow.name} · ` : `${lv.weatherIcon} `}${lvName(lv)} · ${lv.task?.name || lv.weather}`;
+    this.lvNameShort = `${wNow ? `${wNow.icon} ` : `${lv.weatherIcon} `}${lv.scene || lv.place}`;
+    this.applyLvName();
     this.updateStarHud();
+  }
+
+  // 窄屏只留天气图标和场景名，完整标题放 title 里；顶部栏两行排，气泡跟着栏底走
+  applyLvName() {
+    const el = $('#advLvName');
+    if (!el || !this.lvNameFull) return;
+    el.textContent = window.innerWidth <= 620 ? this.lvNameShort : this.lvNameFull;
+    el.title = this.lvNameFull;
+  }
+
+  fitTop() {
+    const ui = $('#advUI');
+    const bar = $('#advTopBar');
+    if (!ui || !bar) return;
+    const bottom = bar.getBoundingClientRect().bottom;
+    if (bottom > 0) ui.style.setProperty('--advTopH', `${Math.round(bottom + 10)}px`);
   }
 
   /* ---------- 每种车的专属场景：一关遇到两次 ---------- */

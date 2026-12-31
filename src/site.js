@@ -317,6 +317,7 @@ export class Site {
     this.pendingHouse = null;
     this.lotPick = null;
     $('#siteSteps').hidden = true;
+    $('#siteTop')?.classList.remove('stepsOn');
     this.phase = 'map';
     this.at = -1;
     this.wait = 0;
@@ -1162,12 +1163,14 @@ export class Site {
       return d;
     }));
     box.hidden = false;
+    $('#siteTop')?.classList.add('stepsOn');
   }
   markSteps(done, now) {
     [...$('#siteSteps').children].forEach((d, i) => { d.className = i < done ? 'ok' : i === now ? 'now' : ''; });
   }
   hideSteps() {
     $('#siteSteps').hidden = true;
+    $('#siteTop')?.classList.remove('stepsOn');
     $('#townName').hidden = false;
   }
   // 长按按钮（修路工程车用）
@@ -1464,6 +1467,7 @@ export class Site {
     $('#siteExit').hidden = false;
     // 做完的任务亮出小车照片，没做的只画圆点，不提前告诉答案
     $('#siteSteps').hidden = false;
+    $('#siteTop')?.classList.add('stepsOn');
     $('#siteSteps').replaceChildren(...this.steps.map((s) => {
       const d = document.createElement('span');
       const img = document.createElement('img');

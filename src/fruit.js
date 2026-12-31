@@ -442,9 +442,20 @@ export class FruitRush {
     this.ui('count');
     this.hud();
     this.beeped = null;
-    $('#fruitBig').textContent = '3';
+    this.big('3');
     this.resize();
     this.pose(0);
+  }
+
+  // 倒计时贴纸：3/2/1 是圆角数字牌，最后一拍换成太阳黄「出发！」胶囊
+  big(text, go = false) {
+    const el = $('#fruitBig');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('go', go);
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    el.classList.add('pop');
   }
 
   /* ---------- 水果和星星 ---------- */
@@ -705,7 +716,7 @@ export class FruitRush {
       if (n !== this.beeped) {
         if (n > 0) sfx.pop(); else sfx.honk();
         this.beeped = n;
-        $('#fruitBig').textContent = n > 0 ? String(n) : '出发！';
+        this.big(n > 0 ? String(n) : '出发！', n <= 0);
       }
       if (this.count <= 0) this.ui('run');
       this.pose(dt);

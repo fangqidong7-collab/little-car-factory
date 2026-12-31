@@ -742,25 +742,50 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     }
   }
 
-  // 每次涨潮把一批新海产从海面推上沙滩（镜头前方，带浪推上来的动效）
+  // 每次涨潮把一批新海产和障碍一起从海面推上沙滩（带浪推上来的动效）
+  let washRound = 0;
+  let washStats = { goods: 0, bads: 0 };
   function washUp() {
-    const from = Math.max(camX + L.W * 0.25, heroX + 70);
-    const to = Math.min(WW - 70, camX + L.W * 1.15);
-    let added = 0;
-    for (let lane = 1; lane <= 2 && added < 14; lane++) {
-      let x = from + (lane === 1 ? 0 : 28);
-      while (x < to && added < 14) {
+    const k = L.heroK;
+    const from = Math.max(24, camX + L.W * 0.12);
+    const to = Math.min(WW - 70, camX + L.W * 1.12);
+    const cartL = heroX - 24, cartR = heroX + 260 * k + 24;
+    // 潮水先把前方旧的一批卷走（掉落物不动），再铺上新的海产与障碍，保证每次涨潮都有新东西上岸
+    for (const o of objects) {
+      if (o.dead || o.dropped || o.lane < 1) continue;
+      if (o.x >= from - 34 && o.x <= to + 34) {
+        o.dead = true;
+        o.inner.classList.add('got');
+        setTimeout(() => o.el.remove(), 380);
+      }
+    }
+    let placed = 0, goods = 0, bads = 0;
+    const seen = new Set(); // 记录刚放下的，避免同一批内部重叠
+    for (let lane = 1; lane <= 2 && placed < 16; lane++) {
+      let x = from + (lane === 1 ? 0 : 26);
+      while (x < to && placed < 16) {
         const ly = L.lanes[lane];
-        if (!objects.some((o) => !o.dead && Math.abs(o.y - ly) < 26 && Math.abs(o.x - x) < 46)) {
-          const o = addObj(GOOD[Math.floor(Math.random() * 4)], lane, x);
+        const nearCart = x > cartL && x < cartR && Math.abs(ly - heroY) < 78;
+        const blocked = nearCart || objects.some((o) => !o.dead && !seen.has(o) && Math.abs(o.y - ly) < 26 && Math.abs(o.x - x) < 46);
+        if (!blocked) {
+          // 每 4 件里放 1 件障碍（漂流木 / 水母 / 礁石），其余为海产
+          const isBad = placed % 4 === 2;
+          const type = isBad ? BAD[(washRound + bads) % BAD.length] : GOOD[Math.floor(Math.random() * 4)];
+          const o = addObj(type, lane, x);
           o.inner.classList.add('washed');
           setTimeout(() => o.inner.classList.remove('washed'), 620);
-          added++;
+          seen.add(o);
+          placed++;
+          if (isBad) bads++; else goods++;
         }
         x += 54 + Math.random() * 30;
       }
     }
-    if (added) popAt(camX + L.W * 0.58, L.lanes[1] - 86, '新海产上岸 +' + added, false);
+    washRound++;
+    washStats = { goods, bads };
+    if (placed) {
+      popAt(camX + L.W * 0.58, L.lanes[1] - 86, bads ? `新海产 +${goods} · 障碍 +${bads}` : `新海产上岸 +${goods}`, false);
+    }
   }
 
   // ---- 主角自由行走 ----
@@ -921,6 +946,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     objects = [];
     cnt = 0;
     lastStars = 0;
+    washRound = 0;
+    washStats = { goods: 0, bads: 0 };
     counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
     ended = false;
     dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
@@ -1136,7 +1163,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     pickOpen() { openPick(); },
     pickClose() { closePick(); },
     petName() { return petKind; },
-    state() { return { heroX, heroY, camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir }; },
+    state() { return { heroX, heroY, camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir, washRound, washStats: { ...washStats } }; },
     bads() { return objects.filter((o) => !o.dead && o.kind === 'bad' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
     goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type, dropped: !!o.dropped })); },
     count() { return objects.filter((o) => !o.dead).length; },

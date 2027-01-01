@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>赶海小推车 · 样式样机</title>
+<link rel="icon" href="data:," />
 <style>
 :root { --ink: #5b3e2d; --paper: #fffaf0; --sun: #f7bf56; --red: #d9695a; --W: 390px; --H: 844px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -270,9 +271,9 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   // ---- 两套布局：竖屏 / 横屏 ----
   const LP = {
-    // 沙滩上沿落在半屏高（wetTop ≈ H/2），天空/海面/浅水整体上移，海产带相对位置不变
-    port: { W: 390, H: 844, horizon: 230, seaB: 318, wetTop: 422, dryTop: 536, lanes: [390, 478, 578], heroX: 14, heroK: 0.9 },
-    land: { W: 1024, H: 640, horizon: 150, seaB: 232, wetTop: 320, dryTop: 404, lanes: [282, 366, 466], heroX: 182, heroK: 0.9 },
+    // 沙滩上沿落在半屏高（wetTop ≈ H/2），海产从浅水一直铺到干沙下段，覆盖约 2/3 屏幕，总数不变、分布更散
+    port: { W: 390, H: 844, horizon: 230, seaB: 318, wetTop: 422, dryTop: 536, lanes: [340, 530, 700], heroX: 14, heroK: 0.9 },
+    land: { W: 1024, H: 640, horizon: 150, seaB: 232, wetTop: 320, dryTop: 404, lanes: [250, 383, 516], heroX: 182, heroK: 0.9 },
   };
   let L, land, lastL = null;
 
@@ -564,7 +565,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     world.appendChild(el);
     el.style.width = size + 'px';
     el.style.height = size + 'px';
-    const o = { el, inner, type, lane, x, size, y: L.lanes[lane] + (Math.random() - 0.5) * 12, kind: sp.kind, dead: false, name: sp.name };
+    const o = { el, inner, type, lane, x, size, y: L.lanes[lane] + (Math.random() - 0.5) * 24, kind: sp.kind, dead: false, name: sp.name };
     objects.push(o);
     place(o);
     return o;
@@ -1115,18 +1116,24 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     const t = e.changedTouches[0];
     if (dragId === null) startDrag(localPt(t), 't' + t.identifier);
   }, { passive: false });
+  // 结算卡 / 选人弹窗等 UI 上的触摸不要 preventDefault，否则浏览器不会合成 click，按钮会点不动
   stage.addEventListener('touchmove', (e) => {
-    e.preventDefault();
-    const t = e.changedTouches[0];
-    if (dragId !== null) moveDrag(localPt(t), dragId);
+    if (blocked(e.target)) return;
+    if (dragId !== null) {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      moveDrag(localPt(t), dragId);
+    }
   }, { passive: false });
   stage.addEventListener('touchend', (e) => {
-    e.preventDefault();
+    if (blocked(e.target)) return;
+    if (dragId !== null || touchRescue) e.preventDefault();
     if (touchRescue || (dragId && dragId[0] === 't')) endDrag(dragId);
     touchRescue = false;
   }, { passive: false });
   stage.addEventListener('touchcancel', (e) => {
-    e.preventDefault();
+    if (blocked(e.target)) return;
+    if (dragId !== null || touchRescue) e.preventDefault();
     endDrag(dragId);
     touchRescue = false;
   }, { passive: false });

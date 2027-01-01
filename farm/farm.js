@@ -1,8 +1,11 @@
-// 阳光农场独立玩法页：动物、耗材、装饰全由 config.js 驱动；新增动物只需加配置与透明底素材
+// 阳光农场独立玩法页：动物、耗材、设施全由 config.js 驱动；新增动物只需加配置与透明底素材
 import {
-  FARM_GOODS, FARM_ACTIONS, FARM_ANIMALS, FARM_DECOR, FARM_UNITS_PER_PLOT, FARM_CAP_PER_UNIT, capLabel, farmCapUsed,
-  FARM_CARE_DECAY, FARM_DAILY_BOND_CAP, FARM_DAILY_GOALS,
-  animalDef, animalArt, animalStateArt, animalStateOf, goodDef, actionDef, farmSlotsOf, farmCanPlace, todayKey, hasRoof,
+  FARM_GOODS, FARM_ACTIONS, FARM_ANIMALS, FARM_DECOR, FARM_UNITS_PER_PLOT, FARM_CAP_PER_UNIT,
+  FARM_MAX_PLOTS, FARM_CAP_PER_PLOT, FARM_FACILITIES, FARM_CYCLE_HOURS, FARM_OUTPUT_HOURS, FARM_FEED_FULL,
+  FARM_CARE_DECAY, FARM_DAILY_BOND_CAP, FARM_DAILY_GOALS, capLabel, farmCapUsed,
+  restockUnitsOf, outputUnitsOf, targetCareNetOf, carePayOf, facilityCover, facilityNextTier, facilityLevel,
+  feedIdOfKind, scoopActionOfKind, sellPriceOf, capOf, farmCapTotal, farmCapUsedTotal,
+  animalDef, animalArt, animalStateArt, animalStateOf, goodDef, actionDef, farmSlotsOf, farmCanPlace, farmSlotFor, todayKey, hasRoof,
   clamp100, bondOf, bondLevel, animalMood,
 } from './config.js';
 
@@ -10,7 +13,15 @@ const $ = (s) => document.querySelector(s);
 const artPath = (p) => (p || '').replace(/^farm\//, '');
 const send = (msg) => { try { window.parent?.postMessage(msg, '*'); } catch {} };
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
-const blankFarm = () => ({ active: true, plots: [], animals: [], goods: {}, layout: { props: {}, animals: {} }, day: todayKey(), weather: 'sunny', careDays: 0, daily: { day: todayKey(), care: 0, harvest: 0, happy: 0, claimed: [] } });
+const newCycle = () => ({ key: '', fed: false, washed: false, scooped: false, paid: false });
+const blankFarm = () => ({
+  active: true, plots: [], animals: [], goods: {},
+  layout: { v: 3, props: {}, animals: {}, zones: [] },
+  facilities: { roof: 0, trough: 0, hay: 0, windmill: 0 },
+  zones: [], cycle: newCycle(), lastRestock: 0, lastOutput: 0,
+  day: todayKey(), weather: 'sunny', careDays: 0,
+  daily: { day: todayKey(), care: 0, harvest: 0, happy: 0, claimed: [] },
+});
 
 let stars = 0;
 let farm = blankFarm();
@@ -18,6 +29,7 @@ let weather = 'sunny';
 let tab = 'care';
 let sel = null;     // { type: 'animal', id } | { type: 'plot', key }
 let adopt = null;   // { kind, variant, plot, slot }
+let swapFrom = null; // 以旧换新时待转让的动物 id
 let sideCollapsed = false;
 let layoutMode = false;
 const runtime = new Map(); // 每只动物的临时行为态与位置（不写进存档的数值字段）
@@ -25,6 +37,69 @@ let reqId = 0;
 const pending = new Map();
 let toastTimer = null;
 let timeTimer = null;
+let carPhotos = {};   // 小镇传来的翻斗车 / 洒水车 / 垃圾车真实照片
+let dispatching = null; // 当前正在作业的小镇派车
+
+/* ---------- 全局容量池 / 设施 / 照顾周期 ---------- */
+const cycleKey = () => String(Math.floor(Date.now() / (FARM_CYCLE_HOURS * 3600000)));
+const facilities = () => (farm.facilities ||= { roof: 0, trough: 0, hay: 0, windmill: 0 });
+const zones = () => {
+  const L = layout();
+  if (!Array.isArray(L.zones)) L.zones = Array.isArray(farm.zones) ? farm.zones : [];
+  farm.zones = L.zones;
+  return L.zones;
+};
+const zoneOf = (a) => zones().find((z) => z.id === (a?.zone || `z-${a?.kind}`)) || zones().find((z) => z.kind === a?.kind) || null;
+const totalPoints = () => farmCapTotal(farm.plots);
+const usedPoints = () => farmCapUsedTotal(farm.animals);
+const roofCover = () => facilityCover(facilities(), 'roof');
+const imgHeightFor = (W) => (W > 900 ? 96 : 80);
+// 按当前视口和真实贴图尺寸估算屏幕可容纳的中型动物只数（双上限之一）
+function maxAnimals() {
+  const yard = $('#yard');
+  const W = Math.max(320, yard?.clientWidth || 900);
+  const H = Math.max(320, yard?.clientHeight || 700);
+  const imgH = imgHeightFor(W);
+  const availW = W * 0.82, availH = H * 0.43, gapX = W * 0.025, gapY = H * 0.06;
+  const w = imgH * 0.62 * 1.65, h = imgH * 0.62;
+  const perRow = Math.max(1, Math.floor((availW + gapX) / (w + gapX)));
+  const rows = Math.max(1, Math.floor((availH + gapY) / (h + gapY)));
+  return Math.max(4, Math.round(perRow * rows * 0.85));
+}
+const canAdopt = (kind, excludeId = null) => {
+  const old = excludeId ? animalById(excludeId) : null;
+  const p = usedPoints() - (old ? capOf(old.kind) : 0);
+  const n = (farm.animals || []).length - (old ? 1 : 0);
+  return p + capOf(kind) <= totalPoints() && n < maxAnimals();
+};
+// 老存档兜底迁移：独立打开农场页时也把地块装饰合并为唯一设施、旧格位展开为全局槽位
+function migrateFarm() {
+  farm.layout ||= { v: 3, props: {}, animals: {}, zones: [] };
+  farm.layout.props ||= {};
+  farm.layout.animals ||= {};
+  farm.layout.zones ||= [];
+  farm.facilities ||= { roof: 0, trough: 0, hay: 0, windmill: 0 };
+  const tierMax = { roof: 4, trough: 3, hay: 3, windmill: 3 };
+  for (const id of Object.keys(tierMax)) {
+    const n = (farm.plots || []).reduce((s, p) => s + ((p.decor || []).includes(id) ? 1 : 0), 0);
+    farm.facilities[id] = Math.max(facilityLevel(farm.facilities, id), Math.min(tierMax[id], n));
+  }
+  (farm.animals || []).forEach((a) => {
+    if (!a.gslot) a.gslot = Math.min(14, Math.max(0, (farm.plots || []).findIndex((p) => p.key === a.plot)) * 3 + (Number(a.slot) || 0));
+    if (!a.zone) a.zone = `z-${a.kind}`;
+  });
+  if (!zones().length) {
+    const kinds = [...new Set((farm.animals || []).map((a) => a.kind))];
+    kinds.forEach((kind, i) => zones().push({
+      id: `z-${kind}`, kind,
+      x: Math.round(9 + (82 / kinds.length) * i + 1), y: 42,
+      w: Math.round(82 / kinds.length - 2), h: 34,
+    }));
+  }
+  farm.cycle ||= newCycle();
+  farm.lastRestock ||= 0;
+  farm.lastOutput ||= 0;
+}
 
 function toast(text) {
   const el = $('#toast');
@@ -74,7 +149,20 @@ function dailySync() {
   return farm.daily;
 }
 
-// 按真实时间温和衰减：饱腹/清洁/心情慢慢降，状态都好时亲密度慢慢涨；单次最多结算 48 小时
+// 设施按体型点数覆盖：按动物顺序累计点数，落在覆盖范围内的动物享受该设施效果
+function inCoverage(a, id) {
+  const cover = facilityCover(facilities(), id);
+  if (cover <= 0) return false;
+  let used = 0;
+  for (const x of farm.animals || []) {
+    const c = capOf(x.kind);
+    if (used + c > cover) break;
+    used += c;
+    if (x.id === a.id) return true;
+  }
+  return false;
+}
+// 按真实时间温和衰减：饱腹/清洁按体型点数计算，设施只覆盖覆盖范围内的动物；单次最多结算 48 小时
 function timeSync() {
   const now = Date.now();
   for (const a of farm.animals || []) {
@@ -82,15 +170,19 @@ function timeSync() {
     a.lastTick = now;
     const hours = Math.min(FARM_CARE_DECAY.maxGapHours, Math.max(0, (now - last) / 3600000));
     if (hours <= 0) continue;
-    a.full = clamp100(a.full - hours * FARM_CARE_DECAY.full);
-    a.clean = clamp100(a.clean - hours * FARM_CARE_DECAY.clean);
-    const trough = (farm.plots || []).find((p) => p.key === a.plot)?.decor?.includes('trough');
+    const cap = capOf(a.kind);
+    a.full = clamp100(a.full - hours * FARM_CARE_DECAY.fullPerCap * cap);
+    a.clean = clamp100(a.clean - hours * FARM_CARE_DECAY.cleanPerCap * cap);
     let moodDrop = FARM_CARE_DECAY.mood
       + (a.full < 25 ? FARM_CARE_DECAY.hungryExtra : 0)
       + (a.clean < 25 ? FARM_CARE_DECAY.dirtyExtra : 0);
-    if (trough) moodDrop *= FARM_CARE_DECAY.troughMoodFactor;
+    if (inCoverage(a, 'trough')) moodDrop *= FARM_CARE_DECAY.troughMoodFactor;
     a.mood = clamp100(a.mood - hours * moodDrop);
-    if (a.full >= 60 && a.clean >= 60 && a.mood >= 60) a.bond = clamp100(bondOf(a) + hours * FARM_CARE_DECAY.bondPerHour);
+    if (a.full >= 60 && a.clean >= 60 && a.mood >= 60) {
+      const bonus = inCoverage(a, 'hay') ? 1.5 : 1;
+      const windmill = inCoverage(a, 'windmill') ? 0.5 : 0;
+      a.bond = clamp100(bondOf(a) + hours * (FARM_CARE_DECAY.bondPerHour * bonus + windmill));
+    }
   }
   clearTimeout(timeTimer);
   timeTimer = setTimeout(() => { timeSync(); render(); }, 30000);
@@ -138,7 +230,17 @@ function snapshot() {
   return {
     animals: (farm.animals || []).map((a) => ({ ...a })),
     goods: { ...(farm.goods || {}) },
-    layout: { props: { ...(farm.layout?.props || {}) }, animals: { ...(farm.layout?.animals || {}) } },
+    layout: {
+      v: 3,
+      props: { ...(farm.layout?.props || {}) },
+      animals: { ...(farm.layout?.animals || {}) },
+      zones: (farm.layout?.zones || []).map((z) => ({ ...z })),
+    },
+    facilities: { ...facilities() },
+    zones: zones().map((z) => ({ ...z })),
+    cycle: { ...(farm.cycle || newCycle()) },
+    lastRestock: Number(farm.lastRestock) || 0,
+    lastOutput: Number(farm.lastOutput) || 0,
     plots: (farm.plots || []).map((p) => ({ key: p.key, decor: [...(p.decor || [])] })),
     careDays: Number(farm.careDays) || 0,
     daily: farm.daily ? { ...farm.daily, claimed: [...(farm.daily.claimed || [])] } : null,
@@ -147,20 +249,33 @@ function snapshot() {
 function syncData() { todaySync(); send({ type: 'farm-save', data: snapshot() }); }
 const animalById = (id) => (farm.animals || []).find((a) => a.id === id) || null;
 const plotByKey = (key) => (farm.plots || []).find((p) => p.key === key) || null;
+// 每 2 小时结算一次产出，单次上线最多补 2 片，避免离线回来领爆
+const outputSlots = () => {
+  const now = Date.now();
+  const cur = Math.floor(now / (FARM_OUTPUT_HOURS * 3600000));
+  const last = Number(farm.lastOutput) || 0;
+  return last ? Math.min(2, Math.max(0, cur - last)) : 1;
+};
 const readyOutput = (a) => {
-  const h = animalDef(a?.kind)?.harvest;
-  return h ? Math.max(0, h.daily - (Number(a.count) || 0)) : 0;
+  if (!a || !animalDef(a.kind)?.harvest) return 0;
+  if (clamp100(a.full) < 60 || clamp100(a.clean) < 40 || wetOf(a)) return 0;
+  return Math.max(1, Math.ceil(capOf(a.kind) / 4)) * outputSlots();
 };
 
 /* ---------------- 渲染 ---------------- */
+let enteredOnce = false;
 function render() {
   todaySync();
+  migrateFarm();
   timeSync();
   dailySync();
+  normalizeLayout();
+  if (!enteredOnce && (farm.animals || []).length) { enteredOnce = true; enterStateSync(); }
   if (adopt && sideCollapsed) setSideCollapsed(false);
   renderTop();
   renderYard();
   renderPanel();
+  syncQuickTools();
 }
 
 function renderTop() {
@@ -223,7 +338,7 @@ function propPos(id) {
 }
 function rtOf(a) {
   let r = runtime.get(a.id);
-  if (!r) { r = { state: '', until: 0 }; runtime.set(a.id, r); }
+  if (!r) { r = { state: '', until: 0, say: '', sayUntil: 0 }; runtime.set(a.id, r); }
   return r;
 }
 function visualState(a, wet = false) {
@@ -231,19 +346,111 @@ function visualState(a, wet = false) {
   if (r.state && Date.now() < r.until) return r.state;
   return animalStateOf(a, wet);
 }
-function setVisualState(a, state, ms = 2200) {
+function setVisualState(a, state, ms = 2200, say = '') {
   const r = rtOf(a);
   r.state = state;
   r.until = Date.now() + ms;
+  if (say) { r.say = say; r.sayUntil = Date.now() + Math.max(ms, 2000); }
   renderYard();
 }
-function animalPos(a, idx) {
-  const saved = layout().animals[a.id];
-  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return { x: saved.x, y: saved.y };
-  const total = Math.max(1, (farm.animals || []).length);
-  return { x: 14 + (idx + 0.5) * (72 / total), y: 76 + (idx % 2) * 5 };
+/* 地块分区：与 #yardPlotBar 严格对齐（左右各留 9% 给侧视栏杆），每块地内部再给每只动物分独立槽位 */
+const YARD_PAD = 9;
+function plotBounds(key) {
+  const plots = farm.plots || [];
+  const n = Math.max(1, plots.length);
+  const idx = Math.max(0, plots.findIndex((p) => p.key === key));
+  const span = (100 - YARD_PAD * 2) / n;
+  return { idx, n, span, x0: YARD_PAD + idx * span, x1: YARD_PAD + (idx + 1) * span };
 }
-const wetOf = (a) => !!(a.wet || (weather === 'rain' && !hasRoof(farm.plots, a.plot)));
+// 同种类聚在所属小围栏区域内，按真实贴图宽高分行装箱；雨天躲进顶棚覆盖区，始终防重叠
+function animalSlots() {
+  const yard = $('#yard');
+  const W = Math.max(320, yard?.clientWidth || 900);
+  const H = Math.max(320, yard?.clientHeight || 700);
+  const imgH = imgHeightFor(W);
+  // CSS 与排布计算共用同一个贴图高度，避免窄屏少算宽度导致动物重叠
+  yard.style.setProperty('--imgH', `${imgH}px`);
+  yard.style.setProperty('--roofH', `${Math.round(imgH * 1.375)}px`);
+  const out = new Map();
+  const gapX = 2.5, gapY = 6;
+  const sizeOf = (a) => {
+    const def = animalDef(a.kind);
+    const sc = def?.scale || 0.6;
+    const ratio = def?.size === 2 ? 1.75 : 1.65;
+    return { w: (imgH * sc * ratio) / W * 100, h: (imgH * sc) / H * 100 };
+  };
+  const pack = (list, x0, y0, x1, y1) => {
+    if (!list.length || x1 - x0 < 4) return;
+    const usableW = x1 - x0 - 2;
+    let bottom = y1 - 2;
+    let i = 0;
+    while (i < list.length) {
+      const row = [];
+      let used = 0;
+      while (i < list.length) {
+        const a = list[i], s = sizeOf(a), need = s.w + (row.length ? gapX : 0);
+        if (row.length && used + need > usableW) break;
+        row.push(a); used += need; i++;
+      }
+      const rowH = Math.max(...row.map((a) => sizeOf(a).h)) + gapY;
+      if (bottom - rowH < y0) break;
+      let cur = x0 + 1 + (usableW - used) / 2;
+      for (const a of row) {
+        const s = sizeOf(a);
+        out.set(a.id, { x: cur + s.w / 2, y: bottom });
+        cur += s.w + gapX;
+      }
+      bottom -= rowH;
+    }
+  };
+  const zs = zones();
+  const groups = zs.map((z) => ({
+    z, list: (farm.animals || []).filter((a) => (a.zone || `z-${a.kind}`) === z.id || (!a.zone && z.kind === a.kind)),
+  }));
+  const assigned = new Set(groups.flatMap((g) => g.list.map((a) => a.id)));
+  const rest = (farm.animals || []).filter((a) => !assigned.has(a.id));
+  if (rest.length) groups.push({ z: { x: 9, y: 42, w: 82, h: 34 }, list: rest });
+  for (const g of groups) {
+    const z = g.z;
+    const x0 = Math.max(9, z.x), y0 = Math.max(42, z.y), x1 = Math.min(91, z.x + z.w), y1 = Math.min(76, z.y + z.h);
+    if (weather === 'rain' && roofCover() > 0) {
+      const cover = g.list.filter((a) => inCoverage(a, 'roof'));
+      const wet = g.list.filter((a) => !inCoverage(a, 'roof'));
+      const coverW = Math.max(12, Math.min(82, roofCover() / Math.max(1, totalPoints()) * 82));
+      const cx = 50 - coverW / 2;
+      pack(cover, cx, y0, cx + coverW, y1);
+      if ((cx + coverW - x0) >= (x1 - cx)) pack(wet, x0, y0, cx, y1);
+      else pack(wet, cx + coverW, y0, x1, y1);
+    } else {
+      pack(g.list, x0, y0, x1, y1);
+    }
+  }
+  return out;
+}
+function animalSlot(a) {
+  return animalSlots().get(a.id) || { x: 50, y: 80 };
+}
+// 老存档里动物按地块/区域重新归位，升级到 v3 布局
+function normalizeLayout() {
+  const L = layout();
+  if (L.v === 3) return;
+  L.v = 3;
+  L.animals = {};
+  (farm.animals || []).forEach((a) => {
+    const s = animalSlot(a);
+    L.animals[a.id] = { x: Math.round(s.x * 10) / 10, y: Math.round(s.y * 10) / 10 };
+  });
+}
+function animalPos(a, idx) {
+  normalizeLayout();
+  const slot = animalSlot(a);
+  const saved = layout().animals[a.id];
+  // 存档里的微调坐标只用于熟悉后的小范围活动；分区/顶棚变动后必须回到新的装箱槽位，避免叠在一起
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)
+    && Math.hypot(saved.x - slot.x, saved.y - slot.y) < 6) return { x: saved.x, y: saved.y };
+  return slot;
+}
+const wetOf = (a) => !!(a.wet || (weather === 'rain' && !inCoverage(a, 'roof')));
 function nearestAnimal(id) {
   const p = propPos(id);
   const list = farm.animals || [];
@@ -308,19 +515,22 @@ function propEl(p) {
   return d;
 }
 function yardProps() {
-  const decor = (farm.plots || []).flatMap((p) => p.decor || []);
   const ids = ['bowl', 'litterBox', 'bed'];
-  for (const id of ['trough', 'hay', 'windmill']) if (decor.includes(id)) ids.push(id);
+  for (const id of ['trough', 'hay', 'windmill']) if (facilityLevel(facilities(), id) > 0) ids.push(id);
   ids.push('tree');
-  return ids.map(propPos);
+  return ids.map((id) => {
+    const p = propPos(id);
+    const lv = facilityLevel(facilities(), id);
+    if (lv > 0) {
+      const scale = 1 + lv * 0.22; // 设施扩建只把同一座变大，不新增第二座
+      p.w = Math.round(p.w * scale);
+      p.h = Math.round(p.h * scale);
+      p.label = `${p.label.split(' · ')[0]} · Lv.${lv} / 覆盖 ${facilityCover(facilities(), id)} 点`;
+    }
+    return p;
+  });
 }
 
-const MOOD_BUBBLE = {
-  eat:   { text: '嚼嚼~ 真好吃', cls: 'eat' },
-  sleep: { text: 'Zzz… 睡得香', cls: 'sleep' },
-  sad:   { text: '有点难过…', cls: 'sad' },
-  happy: { text: '嘿嘿，好开心', cls: '' },
-};
 function animalYardEl(a, idx) {
   const def = animalDef(a.kind);
   const wetNow = wetOf(a);
@@ -331,7 +541,7 @@ function animalYardEl(a, idx) {
   wrap.style.left = `${pos.x}%`;
   wrap.style.top = `${pos.y}%`;
   wrap.style.setProperty('--scale', String(def?.scale || 1));
-  wrap.style.setProperty('--aw', `${Math.round(76 * (def?.scale || 1))}px`);
+  wrap.style.setProperty('--aw', `${Math.round(52 * (def?.scale || 1))}px`);
   wrap.append(el('span', 'aura'));
   const img = el('img');
   img.src = artPath(animalStateArt(a.kind, a.variant, state) || animalArt(a.kind, a.variant));
@@ -340,68 +550,82 @@ function animalYardEl(a, idx) {
   const moodSuffix = ['安', '乐'].includes(mood.tag) ? '' : ` · ${mood.tag}`;
   const tag = el('div', 'nameTag', `${a.name || def?.name || a.kind}${wetNow ? ' · 湿' : ''}${moodSuffix}`);
   wrap.append(img, tag);
-  const bubCfg = MOOD_BUBBLE[state];
-  if (bubCfg) wrap.append(el('div', `moodBubble ${bubCfg.cls}`, bubCfg.text));
+  const r = rtOf(a);
+  if (r.say && Date.now() < r.sayUntil) wrap.append(el('div', 'moodBubble', r.say));
   const left = readyOutput(a);
   if (left > 0) wrap.append(el('span', 'ready', `可产出 ×${left}`));
   wrap.addEventListener('click', (e) => {
     e.stopPropagation();
     if (layoutMode) return;
     petAnimal(a);
+    showPop(a);
   });
   return wrap;
 }
 
+function renderZones() {
+  const layer = $('#yardZones');
+  if (!layer) return;
+  layer.replaceChildren(...zones().map((z) => {
+    const d = el('div', 'yardZone');
+    d.dataset.zone = z.id;
+    d.style.left = `${z.x}%`;
+    d.style.top = `${z.y}%`;
+    d.style.width = `${z.w}%`;
+    d.style.height = `${z.h}%`;
+    d.append(el('span', 'zoneTag', z.kind ? `${animalDef(z.kind)?.name || z.kind}的小围栏` : '小动物区域'));
+    const handle = el('span', 'zoneResize', '↘');
+    handle.dataset.zoneResize = z.id;
+    d.append(handle);
+    return d;
+  }));
+}
+function renderRoof() {
+  const node = $('#yardRoof');
+  if (!node) return;
+  const lv = facilityLevel(facilities(), 'roof');
+  if (!lv) { node.hidden = true; return; }
+  node.hidden = false;
+  const cover = roofCover();
+  const w = Math.max(12, Math.min(82, cover / Math.max(1, totalPoints()) * 82));
+  const x = clampPos(layout().props.roof?.x ?? 50, 9 + w / 2, 91 - w / 2);
+  node.style.setProperty('--roofW', `${w}%`);
+  node.style.left = `${x}%`;
+  node.replaceChildren(el('span', 'roofTag', `☂ 遮雨顶棚 · 覆盖 ${cover} 点`));
+}
 function renderYard() {
   const bar = $('#yardPlotBar');
   bar.replaceChildren(...(farm.plots || []).map((pl, idx) => {
-    const roofed = (pl.decor || []).includes('roof');
-    const wet = weather === 'rain' && !roofed;
     const selected = sel?.type === 'plot' && sel.key === pl.key;
-    const d = el('div', `yardPlot${roofed ? ' roofed' : ''}${wet ? ' wet' : ''}${selected ? ' selected' : ''}`);
+    const d = el('div', `yardPlot${selected ? ' selected' : ''}`);
     d.dataset.plot = pl.key;
-    d.append(el('span', 'plotTag', `第 ${idx + 1} 块地 · ${FARM_UNITS_PER_PLOT} 格`));
-    if (roofed) d.append(el('span', 'roofTag', '☂ 有顶棚 · 下雨不淋湿'));
-    if (wet) d.append(el('span', 'wetTag', '淋雨中'));
-    d.append(el('span', 'plotLegs'));
-    d.title = layoutMode && roofed ? '点顶棚再点另一块地，即可把顶棚挪过去' : `点选第 ${idx + 1} 块地，给它添装饰`;
+    d.append(el('span', 'plotTag', `第 ${idx + 1} 块地`));
     d.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (layoutMode && roofed) { moveRoofTo(pl.key); return; }
       sel = { type: 'plot', key: pl.key };
       adopt = null;
-      tab = 'decor';
+      tab = 'facilities';
       setSideCollapsed(false);
       render();
-      toast(`已选中第 ${idx + 1} 块地，可以给这块地添装饰啦`);
     });
     return d;
   }));
+  renderZones();
+  renderRoof();
   $('#yardProps').replaceChildren(...yardProps().map(propEl));
   const animals = farm.animals || [];
   const nodes = animals.map(animalYardEl);
-  // 每块地给一个领养入口（找第一个能放下的格）
-  (farm.plots || []).forEach((pl, plotIdx) => {
-    for (let s = 0; s < FARM_UNITS_PER_PLOT; s++) {
-      if (!Object.values(FARM_ANIMALS).some((d) => farmCanPlace(d.id, pl.key, s, animals))) continue;
-      const used = farmCapUsed(pl.key, animals);
-      const total = FARM_UNITS_PER_PLOT * FARM_CAP_PER_UNIT;
-      const left = total - used.reduce((x, y) => x + y, 0);
-      const add = el('div', 'yardAdd', `＋ 领养 · 空 ${left}/${total}`);
-      add.style.left = `${Math.min(86, 22 + plotIdx * 44)}%`;
-      add.style.top = '42%';
-      add.addEventListener('click', (e) => {
-        e.stopPropagation();
-        sel = { type: 'plot', key: pl.key };
-        adopt = { kind: 'cat', variant: FARM_ANIMALS.cat.variants?.[0]?.id, plot: pl.key, slot: s };
-        tab = 'care';
-        setSideCollapsed(false);
-        render();
-      });
-      nodes.push(add);
-      break;
-    }
+  const add = el('div', 'yardAdd', `＋ 领养 · ${usedPoints()}/${totalPoints()} 点 · ${animals.length}/${maxAnimals()} 只`);
+  add.style.left = '50%';
+  add.style.top = '90%';
+  add.style.transform = 'translate(-50%, -100%)';
+  add.addEventListener('click', (e) => {
+    e.stopPropagation();
+    tab = 'adopt';
+    setSideCollapsed(false);
+    render();
   });
+  nodes.push(add);
   $('#yardAnimals').replaceChildren(...nodes);
   document.body.classList.toggle('layoutMode', layoutMode);
   $('#layoutBtn').classList.toggle('on', layoutMode);
@@ -423,21 +647,94 @@ function updateYardPositions() {
     const img = node.querySelector('img');
     const want = artPath(animalStateArt(a.kind, a.variant, state) || animalArt(a.kind, a.variant));
     if (img && img.getAttribute('src') !== want) img.src = want;
-    const bubCfg = MOOD_BUBBLE[state];
+    const r = rtOf(a);
+    const say = r.say && Date.now() < r.sayUntil ? r.say : '';
     const old = node.querySelector('.moodBubble');
-    if (bubCfg && !old) node.append(el('div', `moodBubble ${bubCfg.cls}`, bubCfg.text));
-    else if (bubCfg && old) { old.className = `moodBubble ${bubCfg.cls}`; old.textContent = bubCfg.text; }
-    else if (!bubCfg && old) old.remove();
+    if (say && !old) node.append(el('div', 'moodBubble', say));
+    else if (say && old) old.textContent = say;
+    else if (!say && old) old.remove();
   }
 }
 
-// 院子主界面直接互动：摸摸 / 喂食 / 铲屎 / 软窝睡觉 / 草垛休息
+// 院子主界面直接互动：碰到小动物直接摸摸变开心，不弹手势窗、不打断视线
+const petCooldown = new Map();
+function petHeart(a) {
+  const fx = $('#yardFx');
+  if (!fx) return;
+  const pos = animalPos(a, (farm.animals || []).indexOf(a));
+  for (let i = 0; i < 2; i++) {
+    const h = el('span', 'petHeart', i ? '♡' : '♥');
+    h.style.left = `${pos.x + (i ? 5 : -5)}%`;
+    h.style.top = `${pos.y - 12 + i * 3}%`;
+    h.style.animationDelay = `${i * 120}ms`;
+    fx.append(h);
+    setTimeout(() => h.remove(), 1100);
+  }
+}
 function petAnimal(a) {
-  sel = { type: 'animal', id: a.id };
-  adopt = null;
-  tab = 'care';
-  renderPanel();
-  doAction(a, 'pet');
+  if (!a || !animalById(a.id)) return;
+  const now = Date.now();
+  if (now - (petCooldown.get(a.id) || 0) < 900) return;
+  petCooldown.set(a.id, now);
+  finishAction(a, 'pet', true);
+  setVisualState(a, 'happy', 2200, '嘿嘿，好开心');
+  petHeart(a);
+  setTimeout(updateYardPositions, 2300);
+}
+function hidePop() {
+  const p = $('#yardPop');
+  if (p) { p.hidden = true; p.replaceChildren(); }
+}
+// 点小动物：默认已经摸过了，再浮出贴身的小动作条（喂 / 铲屎 / 陪它玩 / 洗澡 …）
+function showPop(a) {
+  const p = $('#yardPop');
+  if (!p || !a) return;
+  const def = animalDef(a.kind);
+  const ids = [...(def?.care || [])].sort((x, y) => {
+    const order = ['pet', 'feed_cat', 'feed_grass', 'litter', 'play', 'wash'];
+    return order.indexOf(x) - order.indexOf(y);
+  }).slice(0, 5);
+  p.replaceChildren(el('span', 'popName', `${a.name || def?.name || a.kind}：`));
+  for (const id of ids) {
+    const d = actionDef(id);
+    if (!d) continue;
+    const lack = Object.entries(d.cost || {}).some(([g, n]) => goodsOf(g) < n);
+    const cls = id === 'pet' ? 'primary' : id === 'play' || id === 'wash' ? 'green' : '';
+    const b = btn(lack ? `${d.name}·缺` : d.name, cls, () => {
+      hidePop();
+      if (lack) { toast('耗材不够啦，去仓库赚一点或补货吧！'); return; }
+      if (id === 'pet') petAnimal(a); else doAction(a, id);
+    });
+    p.append(b);
+  }
+  const pos = animalPos(a, (farm.animals || []).indexOf(a));
+  const H = $('#yard').clientHeight || 700;
+  p.style.left = `${clampPos(pos.x, 26, 74)}%`;
+  p.style.top = `${Math.max(6, pos.y - (H > 500 ? 30 : 38))}%`;
+  p.hidden = false;
+}
+function bindPetTouch() {
+  const yard = $('#yard');
+  let touching = false;
+  const hit = (e) => {
+    if (layoutMode) return;
+    if (e.target.closest?.('#yardTools, #yardPlotBar, #yardPop, #yardProps')) return;
+    const node = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.yardAnimal');
+    if (!node) return;
+    const a = (farm.animals || []).find((x) => x.id === node.dataset.id);
+    if (a) petAnimal(a);
+  };
+  yard.addEventListener('pointerdown', (e) => {
+    touching = true;
+    if (e.target.closest?.('#yardPop, #yardTools, #yardPlotBar, #yardProps')) return;
+    const node = e.target.closest?.('.yardAnimal');
+    if (!node) { hidePop(); return; }
+    const a = (farm.animals || []).find((x) => x.id === node.dataset.id);
+    if (a) { petAnimal(a); showPop(a); }
+  });
+  yard.addEventListener('pointermove', (e) => { if (touching) hit(e); });
+  window.addEventListener('pointerup', () => { touching = false; });
+  window.addEventListener('pointercancel', () => { touching = false; });
 }
 function propInteract(id) {
   const target = nearestAnimal(id) || (sel?.type === 'animal' ? animalById(sel.id) : null) || (farm.animals || [])[0];
@@ -477,30 +774,22 @@ function propIndexAt(x) {
   return Math.min(n - 1, Math.max(0, Math.floor((x - 3) / (94 / n))));
 }
 function migrateTrough(x) {
-  const plots = farm.plots || [];
-  if (!plots.length) return;
-  const idx = propIndexAt(x);
-  for (let i = 0; i < plots.length; i++) {
-    plots[i].decor = (plots[i].decor || []).filter((d) => d !== 'trough');
-    if (i === idx) plots[i].decor.push('trough');
-  }
+  // 饮水槽不再绑定地块：全农场只有一座，覆盖能力由设施档位决定，只保存自身位置
+  layout().props.trough = { ...propPos('trough'), x: clampPos(x, 6, 94) };
 }
-function moveRoofTo(key) {
-  const plots = farm.plots || [];
-  const from = plots.find((p) => (p.decor || []).includes('roof'));
-  const to = plots.find((p) => p.key === key);
-  if (!from || !to || from.key === key) return;
-  from.decor = (from.decor || []).filter((d) => d !== 'roof');
-  to.decor = [...(to.decor || []), 'roof'];
-  if (weather === 'rain') {
-    for (const a of farm.animals || []) {
-      if (a.plot === from.key) a.wet = true;
-      if (a.plot === to.key) a.wet = false;
-    }
+function moveRoofTo(keyOrX) {
+  // 兼容旧测试传地块 key；新玩法按顶棚中心百分比移动唯一一座顶棚
+  let x = Number(keyOrX);
+  if (!Number.isFinite(x)) {
+    const b = plotBounds(keyOrX);
+    x = (b.x0 + b.x1) / 2;
   }
+  const w = Math.max(12, Math.min(82, roofCover() / Math.max(1, totalPoints()) * 82));
+  layout().props.roof = { x: Math.round(clampPos(x, 9 + w / 2, 91 - w / 2)) };
+  if (weather === 'rain') for (const a of farm.animals || []) a.wet = !inCoverage(a, 'roof');
   syncData();
   render();
-  toast('顶棚挪过去啦，现在保护那一块地的小动物～');
+  toast('顶棚挪过去啦，现在保护那一处的小动物～');
 }
 function bindLayout() {
   const props = $('#yardProps');
@@ -552,6 +841,74 @@ function bindLayout() {
     const node = e.target.closest('.yardProp');
     if (node) propInteract(node.dataset.prop);
   });
+  // 布局模式：拖动/缩放小围栏区域，拖动单座顶棚
+  const zLayer = $('#yardZones');
+  let zDrag = null;
+  zLayer.addEventListener('pointerdown', (e) => {
+    if (!layoutMode) return;
+    const node = e.target.closest('.yardZone');
+    if (!node) return;
+    e.preventDefault();
+    const z = zones().find((x) => x.id === node.dataset.zone);
+    if (!z) return;
+    const rect = $('#yard').getBoundingClientRect();
+    zDrag = { node, z, rect, sx: e.clientX, sy: e.clientY, orig: { ...z }, resize: !!e.target.closest('.zoneResize') };
+    try { zLayer.setPointerCapture(e.pointerId); } catch {}
+  });
+  zLayer.addEventListener('pointermove', (e) => {
+    if (!zDrag) return;
+    e.preventDefault();
+    const dx = (e.clientX - zDrag.sx) / zDrag.rect.width * 100;
+    const dy = (e.clientY - zDrag.sy) / zDrag.rect.height * 100;
+    const o = zDrag.orig;
+    if (zDrag.resize) {
+      zDrag.z.w = Math.round(Math.max(10, Math.min(91 - o.x, o.w + dx)));
+      zDrag.z.h = Math.round(Math.max(10, Math.min(76 - o.y, o.h + dy)));
+    } else {
+      zDrag.z.x = Math.round(Math.max(9, Math.min(91 - o.w, o.x + dx)));
+      zDrag.z.y = Math.round(Math.max(42, Math.min(76 - o.h, o.y + dy)));
+    }
+    zDrag.node.style.left = `${zDrag.z.x}%`;
+    zDrag.node.style.top = `${zDrag.z.y}%`;
+    zDrag.node.style.width = `${zDrag.z.w}%`;
+    zDrag.node.style.height = `${zDrag.z.h}%`;
+  });
+  const zEnd = () => {
+    if (!zDrag) return;
+    zDrag = null;
+    syncData();
+    renderYard();
+    toast('小围栏位置已保存 ✓');
+  };
+  zLayer.addEventListener('pointerup', zEnd);
+  zLayer.addEventListener('pointercancel', zEnd);
+  const roof = $('#yardRoof');
+  let rDrag = null;
+  roof.addEventListener('pointerdown', (e) => {
+    if (!layoutMode) return;
+    e.preventDefault();
+    const rect = $('#yard').getBoundingClientRect();
+    const w = Math.max(12, Math.min(82, roofCover() / Math.max(1, totalPoints()) * 82));
+    rDrag = { rect, w, sx: e.clientX, orig: clampPos(layout().props.roof?.x ?? 50, 9 + w / 2, 91 - w / 2) };
+    try { roof.setPointerCapture(e.pointerId); } catch {}
+  });
+  roof.addEventListener('pointermove', (e) => {
+    if (!rDrag) return;
+    e.preventDefault();
+    const x = clampPos(rDrag.orig + (e.clientX - rDrag.sx) / rDrag.rect.width * 100, 9 + rDrag.w / 2, 91 - rDrag.w / 2);
+    roof.style.left = `${x}%`;
+    rDrag.x = Math.round(x);
+  });
+  const rEnd = () => {
+    if (!rDrag) return;
+    if (Number.isFinite(rDrag.x)) layout().props.roof = { x: rDrag.x };
+    rDrag = null;
+    syncData();
+    renderYard();
+    toast('顶棚位置已保存 ✓');
+  };
+  roof.addEventListener('pointerup', rEnd);
+  roof.addEventListener('pointercancel', rEnd);
 }
 
 function setSideCollapsed(v) {
@@ -564,35 +921,70 @@ function toggleLayout(v) {
   renderYard();
 }
 
-// 小动物自主行为：觅食 / 打盹 / 漫步，定时平滑更新位置与状态图
+// 小动物自主行为：只在自己地块的槽位附近漫步，下雨时自动走进本块地的雨棚下躲避
 let stepCount = 0;
+const hashNum = (s) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967295;
+};
+const phaseOf = () => Math.floor(Date.now() / (5 * 60000)); // 5 分钟一个状态相位片
+const familiarHours = (a) => (Date.now() - (a.bornAt || a.lastTick || Date.now())) / 3600000;
+// 进入农场立刻编排一次状态：真实需求优先，其余按相位错开，保证同时能看到吃、睡、开心、站立
+function enterStateSync() {
+  const now = Date.now();
+  const ph = phaseOf();
+  (farm.animals || []).forEach((a, idx) => {
+    const r = rtOf(a);
+    const wet = wetOf(a);
+    let state = '';
+    const pool = ['eat', 'sleep', 'happy', '', 'sleep', ''];
+    if (wet || clamp100(a.clean) < 25) state = 'sad';
+    else if (clamp100(a.full) < 40) state = 'eat';
+    else if (clamp100(a.mood) < 30) state = 'sleep';
+    else state = pool[(idx + Math.floor(hashNum(`${a.id}:${ph}`) * pool.length)) % pool.length];
+    r.state = state;
+    r.phase = ph;
+    r.until = now + 7000 + Math.round(hashNum(`${a.id}:u:${ph}`) * 8000);
+  });
+  updateYardPositions();
+}
 function stepAnimals() {
   if (!farm.animals?.length) return;
+  normalizeLayout();
   const now = Date.now();
+  const ph = phaseOf();
   farm.animals.forEach((a, idx) => {
     const r = rtOf(a);
     const pos = animalPos(a, idx);
+    const slot = animalSlot(a);
     const wet = wetOf(a);
-    if (r.state && now >= r.until) r.state = '';
-    let state = r.state || '';
-    let tx = pos.x, ty = pos.y;
-    if (wet || clamp100(a.clean) < 25) {
-      state = 'sad';
-    } else if (clamp100(a.full) < 40) {
-      const p = propPos('bowl'); tx = p.x + (Math.random() - .5) * 5; ty = p.y - 8;
-      state = 'eat';
-    } else if (clamp100(a.mood) < 30) {
-      const p = propPos('bed'); tx = p.x + (Math.random() - .5) * 6; ty = p.y - 6;
-      state = 'sleep';
-    } else {
-      if (Math.random() < .45) { tx = 12 + Math.random() * 76; ty = 68 + Math.random() * 16; }
-      if (!state && clamp100(a.mood) >= 80 && Math.random() < .25) state = 'happy';
+    const sheltered = weather === 'rain' && roofCover() > 0 && inCoverage(a, 'roof');
+    // 临时行为态（点食盆 / 洗澡 / 抚摸 / 打盹）到期后必须清零计时器，否则状态机从此卡死
+    const temp = !!(r.state && now < r.until);
+    if (r.state && now >= r.until) { r.state = ''; r.until = 0; }
+    // 熟悉度：刚进场站定聚群，久了允许在所属区域内小范围活动，始终不重叠
+    const fam = familiarHours(a);
+    const roam = fam < 2 ? 0 : fam < 12 ? 0.6 : 1.0;
+    const beat = `${Math.floor(now / 16000)}:${stepCount % 10}`;
+    let tx = slot.x + (hashNum(`${a.id}:x:${beat}`) - .5) * roam;
+    let ty = slot.y + (hashNum(`${a.id}:y:${beat}`) - .5) * roam * 0.8;
+    if (!temp) {
+      const pool = ['eat', 'sleep', 'happy', '', 'sleep', ''];
+      const pick = pool[(idx + Math.floor(hashNum(`${a.id}:${ph}:${Math.floor(now / 12000)}`) * pool.length)) % pool.length];
+      if (wet || clamp100(a.clean) < 25) { r.state = 'sad'; r.until = now + 10000; }
+      else if (clamp100(a.full) < 40) {
+        const p = propPos('bowl');
+        tx = clampPos(slot.x + (p.x - slot.x) * .12, 12, 88);
+        r.state = 'eat'; r.until = now + 8000;
+      } else if (clamp100(a.mood) < 30) { r.state = 'sleep'; r.until = now + 9000; }
+      else if (sheltered && pick === 'eat') { r.state = 'sleep'; r.until = now + 8000; }
+      else { r.state = pick; r.until = now + 8000 + Math.round(hashNum(`${a.id}:d:${ph}`) * 6000); }
+      r.phase = ph;
     }
-    const nx = clampPos(pos.x + (tx - pos.x) * .18, 8, 92);
-    const ny = clampPos(pos.y + (ty - pos.y) * .18, 60, 90);
+    const nx = clampPos(pos.x + (tx - pos.x) * .18, slot.x - 1.0, slot.x + 1.0);
+    const ny = clampPos(pos.y + (ty - pos.y) * .18, slot.y - 1.0, slot.y + 1.0);
     layout().animals[a.id] = { x: Math.round(nx * 10) / 10, y: Math.round(ny * 10) / 10 };
-    r.state = state;
-    if (state && !r.until) r.until = now + 2200;
   });
   stepCount++;
   if (stepCount % 6 === 0) syncData();
@@ -640,13 +1032,125 @@ function renderPanel() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   const p = $('#panel');
   p.replaceChildren();
-  if (tab === 'care') renderCare(p);
+  if (tab === 'overview') renderOverview(p);
+  else if (tab === 'care') renderCare(p);
+  else if (tab === 'facilities') renderFacilities(p);
+  else if (tab === 'adopt') renderAdopt(p);
   else if (tab === 'store') renderStore(p);
-  else renderDecor(p);
+}
+function cycleState() {
+  const c = farm.cycle || newCycle();
+  if (c.key !== cycleKey()) return { key: cycleKey(), fed: false, washed: false, scooped: false, paid: false };
+  return c;
+}
+function markCycle(kind) {
+  const c = { ...cycleState() };
+  c.key = cycleKey();
+  c[kind] = true;
+  farm.cycle = c;
+}
+function renderOverview(p) {
+  const P = usedPoints(), T = totalPoints(), N = (farm.animals || []).length, M = maxAnimals();
+  const c = cycleState();
+  const card = el('div', 'card');
+  card.append(el('h3', '', '农场总览'));
+  const grid = el('div', 'statGrid');
+  const stat = (b, s) => { const d = el('div', 'statBox'); d.append(el('b', '', b), el('small', '', s)); return d; };
+  grid.append(
+    stat(`${P}/${T} 点`, `容量池 · ${(farm.plots || []).length}/${FARM_MAX_PLOTS} 块地`),
+    stat(`${N}/${M} 只`, `屏幕可显示 · 超出需转让`),
+  );
+  card.append(grid);
+  card.append(el('p', '', '每块地给整个农场 +12 点，喂/洗/铲屎全部完成才算一次完整照顾。'));
+  const steps = el('div', 'careSteps');
+  [['fed', '🚚 喂'], ['washed', '🚿 洗'], ['scooped', '🗑 铲屎']].forEach(([k, t]) => {
+    const s = el('span', c[k] ? 'done' : '', `${c[k] ? '✓ ' : ''}${t}`);
+    steps.append(s);
+  });
+  card.append(steps);
+  const pay = carePayOf(P), out = outputUnitsOf(P), restock = restockUnitsOf(P);
+  const line = el('div', 'payLine', P
+    ? `本轮完整照顾：报酬 ★${pay} + 产出 ★${out} − 补货 ★${restock} = 净 ★${targetCareNetOf(P)}（只收产物仅 ★${out}）`
+    : '领养小动物后解锁每轮 30~50★ 完整照顾收益');
+  card.append(line);
+  p.append(card);
+  const cov = el('div', 'card');
+  cov.append(el('h3', '', '设施覆盖 · 按体型点数'));
+  for (const def of Object.values(FARM_FACILITIES)) {
+    const cover = facilityCover(facilities(), def.id);
+    const row = el('div', 'coverBar');
+    row.append(el('span', '', `${def.icon} ${def.name}`));
+    const bar = el('i');
+    const fill = el('b', cover < P ? 'short' : '');
+    fill.style.width = `${Math.min(100, T ? Math.round(cover / T * 100) : 0)}%`;
+    bar.append(fill);
+    row.append(bar, el('em', '', cover < P ? `${cover}/${P} 点` : `${cover} 点 ✓`));
+    cov.append(row);
+  }
+  cov.append(btn('去扩建设施 ›', 'soft', () => { tab = 'facilities'; render(); }));
+  p.append(cov);
+  p.append(dispatchCard());
+  p.append(collectCard());
+}
+function renderFacilities(p) {
+  const card = el('div', 'card');
+  card.append(el('h3', '', '农场设施'));
+  card.append(el('p', '', `每类设施全农场只有一座，扩建会让它变大、覆盖更多体型点数。当前饲养 ${usedPoints()} 点 / 容量 ${totalPoints()} 点。`));
+  for (const def of Object.values(FARM_FACILITIES)) {
+    const lv = facilityLevel(facilities(), def.id);
+    const cover = facilityCover(facilities(), def.id);
+    const next = facilityNextTier(facilities(), def.id);
+    const row = el('div', 'item');
+    row.append(el('div', 'ico', def.icon));
+    const t = el('div', 'txt');
+    t.append(el('b', '', `${def.name}${lv ? ` · Lv.${lv}` : ' · 未建'}`));
+    t.append(el('small', '', `${def.desc} 当前覆盖 ${cover} 点${cover < usedPoints() ? `，还差 ${usedPoints() - cover} 点` : ''}`));
+    row.append(t);
+    row.append(btn(next ? `扩至 ${next.cover} 点 · ★${next.price}` : '已满级', next ? 'primary' : 'soft',
+      () => upgradeFacility(def.id), !next || stars < next.price));
+    card.append(row);
+  }
+  p.append(card);
+  const zc = el('div', 'card');
+  zc.append(el('h3', '', '小围栏区域'));
+  zc.append(el('p', '', '同类动物默认聚在自己的小围栏里。点「布置院子」可拖动区域、拖右下角调整大小，位置会自动保存。'));
+  for (const z of zones()) {
+    const n = (farm.animals || []).filter((a) => (a.zone || `z-${a.kind}`) === z.id).length;
+    const row = el('div', 'item');
+    row.append(el('div', 'ico', animalDef(z.kind)?.name?.slice(-1) || '栏'));
+    const t = el('div', 'txt');
+    t.append(el('b', '', z.kind ? `${animalDef(z.kind)?.name || z.kind}的小围栏` : '小动物区域'));
+    t.append(el('small', '', `${n} 只小动物 · 宽 ${z.w}% × 高 ${z.h}%`));
+    row.append(t);
+    row.append(btn('移除', 'sellBtn', () => {
+      const idx = zones().findIndex((x) => x.id === z.id);
+      if (idx >= 0) zones().splice(idx, 1);
+      for (const a of farm.animals || []) if (a.zone === z.id) a.zone = '';
+      syncData(); render();
+    }));
+    zc.append(row);
+  }
+  const kinds = [...new Set((farm.animals || []).map((a) => a.kind))];
+  const addable = Object.keys(FARM_ANIMALS).filter((k) => !zones().some((z) => z.kind === k));
+  if (addable.length) {
+    const row = el('div', 'row');
+    for (const k of addable.slice(0, 4)) {
+      row.append(btn(`＋ ${FARM_ANIMALS[k].name}围栏`, 'green', () => {
+        const i = zones().length;
+        zones().push({ id: `z-${k}`, kind: k, x: Math.round(9 + (82 / (i + 1)) * i + 1), y: 42, w: Math.round(82 / (i + 1) - 2), h: 34 });
+        for (const a of farm.animals || []) if (a.kind === k && !a.zone) a.zone = `z-${k}`;
+        syncData(); render();
+      }));
+    }
+    zc.append(row);
+  }
+  p.append(zc);
 }
 
 function renderCare(p) {
   if (adopt) { renderAdopt(p); return; }
+  p.append(dispatchCard());
+  p.append(collectCard());
   p.append(dailyCard());
   const a = sel?.type === 'animal' ? animalById(sel.id) : null;
   if (!a) {
@@ -660,7 +1164,7 @@ function renderCare(p) {
       r.append(el('div', 'ico', def?.name?.slice(-1) || '宠'));
       const t = el('div', 'txt');
       t.append(el('b', '', x.name || def?.name || x.kind));
-      t.append(el('small', '', `今日还可产出 ${readyOutput(x)}/${def?.harvest?.daily || 0} 次`));
+      t.append(el('small', '', `每 2 小时产出 · 当前可收 ${readyOutput(x)} 份`));
       r.append(t, btn('照顾', 'green', () => { sel = { type: 'animal', id: x.id }; render(); }));
       list.append(r);
     }
@@ -673,14 +1177,15 @@ function renderCare(p) {
   const head = el('div', 'row');
   head.style.cssText = 'align-items:center;flex-wrap:nowrap;';
   const img = el('img');
-  const wetHead = a.wet || (weather === 'rain' && !hasRoof(farm.plots, a.plot));
+  const wetHead = wetOf(a);
   img.src = artPath(animalStateArt(a.kind, a.variant, animalStateOf(a, wetHead)) || animalArt(a.kind, a.variant));
   img.style.cssText = 'height:72px;width:auto;max-width:80px;object-fit:contain;flex:none;';
   const title = el('div', 'txt');
   title.style.cssText = 'flex:1;';
   title.append(el('b', '', a.name || def?.name || a.kind));
   const vname = def?.variants?.find((v) => v.id === a.variant)?.name;
-  title.append(el('small', '', `${vname ? vname + ' · ' : ''}占 ${capLabel(def?.cap)} · 第 ${(farm.plots || []).findIndex((pl) => pl.key === a.plot) + 1} 块地`));
+  const z = zoneOf(a);
+  title.append(el('small', '', `${vname ? vname + ' · ' : ''}占 ${capLabel(def?.cap)} · ${z?.kind ? `${animalDef(z.kind)?.name || z.kind}的小围栏` : '公共区域'}`));
   head.append(img, title);
   card.append(head);
   const bars = el('div', 'bars');
@@ -696,7 +1201,7 @@ function renderCare(p) {
     bars.append(row);
   });
   const lv = bondLevel(a.bond);
-  const moodNow = animalMood(a, a.wet || (weather === 'rain' && !hasRoof(farm.plots, a.plot)));
+  const moodNow = animalMood(a, wetOf(a));
   const bRow = el('div', 'bar');
   bRow.append(el('span', '', '亲密'));
   const bTrack = el('i');
@@ -713,7 +1218,7 @@ function renderCare(p) {
   const h = def?.harvest;
   if (h) {
     const gd = goodDef(h.good);
-    card.append(el('span', 'badgeLine', `今日${gd?.name || h.good}：${a.count || 0}/${h.daily} 次（没领不累积）`));
+    card.append(el('span', 'badgeLine', `每 2 小时产出 ${gd?.name || h.good} · 饱腹 ≥ 60 才产出`));
   }
   p.append(card);
 
@@ -726,16 +1231,16 @@ function renderCare(p) {
     if (!d) continue;
     const costText = Object.entries(d.cost || {}).map(([g, n]) => `${goodDef(g)?.icon || ''}${goodDef(g)?.name || g}×${n}`).join(' ');
     const earnText = Object.entries(d.earn || {}).map(([g, n]) => `赚 ${goodDef(g)?.icon || ''}${goodDef(g)?.name || g}×${n}`).join(' ');
-    const isHarvest = !!(d.harvest || h?.action === id);
-    const note = [costText ? `用 ${costText}` : '', earnText, isHarvest ? `产出 ${goodDef(h.good)?.icon || ''}${goodDef(h.good)?.name || ''}（今日剩 ${readyOutput(a)} 次）` : ''].filter(Boolean).join(' · ');
+    const note = [costText ? `用 ${costText}` : '', earnText, h ? '产出每 2 小时统一结算' : ''].filter(Boolean).join(' · ');
     const row = el('div', 'item');
     const t = el('div', 'txt');
-    t.append(el('b', '', `${d.name}${isHarvest ? ' · 产出' : ''}`));
+    t.append(el('b', '', d.name));
     t.append(el('small', '', note || '轻柔照顾一下'));
     row.append(t);
     const lack = Object.entries(d.cost || {}).some(([g, n]) => goodsOf(g) < n);
     row.append(btn(lack ? '缺耗材' : '开始', lack ? 'soft' : 'primary', () => {
       if (lack) { tab = 'store'; render(); toast('耗材不够啦，去仓库赚一点或补货吧！'); return; }
+      if (id === 'pet') { petAnimal(a); return; }
       doAction(a, id);
     }, lack));
     actCard.append(row);
@@ -745,89 +1250,99 @@ function renderCare(p) {
 }
 
 function renderAdopt(p) {
-  const def = animalDef(adopt.kind);
+  const P = usedPoints(), T = totalPoints(), N = (farm.animals || []).length, M = maxAnimals();
+  if (swapFrom && !animalById(swapFrom)) swapFrom = null;
+  const swap = swapFrom ? animalById(swapFrom) : null;
   const card = el('div', 'card');
-  card.append(el('h3', '', `领养 · 第 ${(farm.plots || []).findIndex((pl) => pl.key === adopt.plot) + 1} 块地第 ${adopt.slot + 1} 格`));
-  card.append(el('p', '', `每块地有 ${FARM_UNITS_PER_PLOT} 个单位格，每格可容纳 ${FARM_CAP_PER_UNIT} 点体型：荷兰猪/鹦鹉占 1/4 格，小兔/乌龟占半格，小猫/小狗/小羊占 1 格，小牛/小马占 2 格。`));
+  card.append(el('h3', '', '领养与转让'));
+  card.append(el('p', '', `全农场容量池 ${P}/${T} 点（${(farm.plots || []).length}/${FARM_MAX_PLOTS} 块地），屏幕可显示 ${N}/${M} 只。屏幕放不下时可转让旧动物换养新动物，转让返还 60% 星星。`));
+  if (swap) {
+    const credit = sellPriceOf(swap.kind);
+    const sc = el('div', 'payLine', `正在以旧换新：转让 ${swap.name || animalDef(swap.kind)?.name} 抵 ★${credit}，选下面的新动物直接补差价。`);
+    card.append(sc);
+    card.append(btn('取消以旧换新', 'soft', () => { swapFrom = null; render(); }));
+  }
   const list = el('div');
   for (const d of Object.values(FARM_ANIMALS)) {
-    const can = farmCanPlace(d.id, adopt.plot, adopt.slot, farm.animals);
-    const opt = el('button', `animalOpt${d.id === adopt.kind ? ' primary' : ''}`);
+    const credit = swap ? sellPriceOf(swap.kind) : 0;
+    const need = Math.max(0, d.price - credit);
+    const ok = canAdopt(d.id, swapFrom) && stars >= need;
+    const opt = el('button', `animalOpt${adopt?.kind === d.id ? ' primary' : ''}`);
     opt.type = 'button';
-    opt.disabled = !can || stars < d.price;
+    opt.disabled = !ok;
     const img = el('img');
-    img.src = artPath(animalArt(d.id, d.id === adopt.kind ? adopt.variant : d.variants?.[0]?.id));
+    img.src = artPath(animalArt(d.id, adopt?.kind === d.id ? adopt.variant : d.variants?.[0]?.id));
     const t = el('div', 'txt');
+    const note = !canAdopt(d.id, swapFrom) ? ' · 容量或屏幕位不够，先转让一只' : stars < need ? ' · 星星不够' : credit ? ` · 抵 ★${credit} 后补 ★${need}` : '';
     t.append(el('b', '', `${d.name} · ★${d.price}`));
-    t.append(el('small', '', `占 ${capLabel(d.cap)} · 每天可产出 ${d.harvest?.daily || 0} 次${can ? '' : ' · 这里放不下'}`));
+    t.append(el('small', '', `占 ${d.cap} 点 · 每 2 小时产出 · 转让返 ★${sellPriceOf(d.id)}${note}`));
     opt.append(img, t);
-    opt.onclick = () => { adopt.kind = d.id; adopt.variant = d.variants?.[0]?.id; render(); };
+    opt.onclick = () => { adopt = { kind: d.id, variant: d.variants?.[0]?.id, plot: farm.plots?.[0]?.key || '', slot: 0 }; render(); };
     list.append(opt);
   }
   card.append(list);
+  const def = adopt ? animalDef(adopt.kind) : null;
   if (def?.variants?.length) {
-    card.append(el('p', 'hint', '选花色：'));
     const vs = el('div', 'variants');
-    for (const v of def.variants) {
-      vs.append(btn(v.name, v.id === adopt.variant ? 'primary' : 'soft', () => { adopt.variant = v.id; render(); }));
-    }
+    for (const v of def.variants) vs.append(btn(v.name, v.id === adopt.variant ? 'primary' : 'soft', () => { adopt.variant = v.id; render(); }));
     card.append(vs);
   }
-  card.append(btn(`花 ${def?.price || 0} 颗星领养`, 'green', () => adoptAnimal(), stars < (def?.price || 0) || !farmCanPlace(adopt.kind, adopt.plot, adopt.slot, farm.animals)));
-  card.append(btn('先不领了', 'soft', () => { adopt = null; render(); }));
-  p.replaceChildren(card);
+  if (adopt) {
+    const credit = swap ? sellPriceOf(swap.kind) : 0;
+    const need = Math.max(0, def.price - credit);
+    card.append(btn(`领养 ${def.name} · ★${need}${credit ? `（已抵 ★${credit}）` : ''}`, 'green', () => adoptAnimal(), !canAdopt(def.id, swapFrom) || stars < need));
+    card.append(btn('先不领了', 'soft', () => { adopt = null; render(); }));
+  }
+  p.append(card);
+  const mine = el('div', 'card');
+  mine.append(el('h3', '', '转让小动物'));
+  mine.append(el('p', '', '不想养了就转让回小镇，释放点数与屏幕位；也可以点「换养」直接挑新动物。'));
+  for (const a of farm.animals || []) {
+    const d = animalDef(a.kind);
+    const row = el('div', 'item');
+    row.append(el('div', 'ico', d?.name?.slice(-1) || '宠'));
+    const t = el('div', 'txt');
+    t.append(el('b', '', a.name || d?.name || a.kind));
+    t.append(el('small', '', `${d?.name || a.kind} · 占 ${d?.cap || 4} 点 · 转让返 ★${sellPriceOf(a.kind)}`));
+    row.append(t);
+    row.append(btn('换养', 'soft', () => { swapFrom = a.id; adopt = null; tab = 'adopt'; render(); }));
+    row.append(btn(`卖 ★${sellPriceOf(a.kind)}`, 'sellBtn', () => sellAnimal(a.id)));
+    mine.append(row);
+  }
+  p.append(mine);
 }
 
 function renderStore(p) {
   const card = el('div', 'card');
   card.append(el('h3', '', '农场仓库'));
-  card.append(el('p', '', '产出只按「每只动物每天最多 2 次」控制，当天没领不累积；兑换成星星不限次数。'));
+  const need = feedNeed();
+  const feedTxt = Object.entries(need).map(([g, n]) => `${goodDef(g)?.name || g} ×${n}`).join('、') || '无需饲料';
+  card.append(el('p', '', `翻斗车一次补够接下来 4 小时消耗（${feedTxt}），不用一份一份点；产出由收货车一次收走并折星。`));
   for (const g of Object.values(FARM_GOODS)) {
     const row = el('div', 'item');
     row.append(el('div', 'ico', g.icon));
     const t = el('div', 'txt');
     t.append(el('b', '', `${g.name} × ${goodsOf(g.id)}`));
-    t.append(el('small', '', g.sell > 0 ? `兑换 ${g.sell} 颗星/个（不限次数）` : `花 ${g.buy} 颗星补货，或去农场劳动赚取`));
+    t.append(el('small', '', g.sell > 0 ? `产出 · 可兑换 ★${g.sell}/个` : `饲料 · ★${g.buy}/份 · 4h 需 ${need[g.id] || 0} 份`));
     row.append(t);
-    if (g.sell > 0) {
-      row.append(btn(`换 ★${g.sell}`, 'green', () => exchange(g.id), goodsOf(g.id) < 1));
-    } else {
-      row.append(btn('去赚', 'primary', () => earnGood(g.id)));
-      row.append(btn(`补 ★${g.buy}`, 'soft', () => buyGood(g.id), stars < g.buy));
-    }
+    if (need[g.id]) row.append(btn('派翻斗车补货', 'primary', () => dispatchNow('dump'), !!dispatching));
     card.append(row);
   }
+  const totalSell = Object.values(FARM_GOODS).reduce((s, g) => s + (g.sell > 0 ? goodsOf(g.id) * g.sell : 0), 0);
+  card.append(btn(`一键兑换全部产出 · ★${totalSell}`, 'green', () => exchangeAll(), !totalSell));
   p.replaceChildren(card);
 }
+function renderDecor(p) { renderFacilities(p); }
 
-function renderDecor(p) {
-  const card = el('div', 'card');
-  card.append(el('h3', '', '给农场添装饰'));
-  card.append(el('p', '', '点院子里的地块标签，或点下面的按钮选中地块后添装饰。下雨时，有遮雨顶棚的那一块地不会淋湿小动物；点「布置院子」可拖动摆放，顶棚也能挪到别的地块。'));
-  const pick = el('div', 'row');
-  if (!sel || sel.type !== 'plot' || !plotByKey(sel.key)) sel = { type: 'plot', key: farm.plots?.[0]?.key };
-  for (let i = 0; i < (farm.plots || []).length; i++) {
-    const pl = farm.plots[i];
-    pick.append(btn(`第 ${i + 1} 块地`, sel.key === pl.key ? 'primary' : 'soft', () => { sel = { type: 'plot', key: pl.key }; render(); }));
+// 4 小时饲料需求：按每种食性分组的体型点数计算
+function feedNeed() {
+  const need = {};
+  for (const a of farm.animals || []) {
+    const g = feedIdOfKind(a.kind);
+    need[g] = (need[g] || 0) + capOf(a.kind);
   }
-  card.append(pick);
-  p.append(card);
-  const pl = plotByKey(sel?.key);
-  if (!pl) return;
-  const list = el('div', 'card');
-  list.append(el('h3', '', `第 ${(farm.plots || []).findIndex((x) => x.key === pl.key) + 1} 块地的装饰`));
-  for (const d of Object.values(FARM_DECOR)) {
-    const has = (pl.decor || []).includes(d.id);
-    const row = el('div', 'item');
-    row.append(el('div', 'ico', d.icon));
-    const t = el('div', 'txt');
-    t.append(el('b', '', `${d.name}${d.roof ? ' · 防雨' : ''}`));
-    t.append(el('small', '', d.desc));
-    row.append(t);
-    row.append(btn(has ? '已摆好 ✓' : `★${d.price}`, has ? 'soft' : 'primary', () => buyDecor(pl, d.id), has || stars < d.price));
-    list.append(row);
-  }
-  p.append(list);
+  for (const g of Object.keys(need)) need[g] = restockUnitsOf(need[g]);
+  return need;
 }
 
 /* ---------------- 业务动作 ---------------- */
@@ -835,23 +1350,66 @@ async function adoptAnimal() {
   if (!adopt) return;
   const req = { ...adopt }; // 先快照，避免等星星回执期间被下一次选择覆盖
   const d = animalDef(req.kind);
-  if (!d || !farmCanPlace(req.kind, req.plot, req.slot, farm.animals)) { toast('这里放不下这只小动物哦'); return; }
-  const ok = await askStars(-d.price);
+  if (!d || !canAdopt(req.kind, swapFrom)) { toast('容量或屏幕位不够，先转让一只小动物吧'); return; }
+  const old = swapFrom ? animalById(swapFrom) : null;
+  const credit = old ? sellPriceOf(old.kind) : 0;
+  const cost = Math.max(0, d.price - credit);
+  const ok = await askStars(-cost);
   if (!ok) { toast('星星不够啦，先去兑换一点吧！'); render(); return; }
+  if (old) {
+    delete layout().animals[old.id];
+    runtime.delete(old.id);
+    farm.animals = farm.animals.filter((x) => x.id !== old.id);
+    swapFrom = null;
+  }
   const a = {
     id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    kind: d.id, variant: req.variant, plot: req.plot, slot: req.slot,
-    name: d.name, full: 60, clean: 80, mood: 70, wet: false,
+    kind: d.id, variant: req.variant, plot: farm.plots?.[0]?.key || '', slot: 0,
+    gslot: Math.max(0, ...(farm.animals || []).map((x) => Number(x.gslot) || 0)) + 1,
+    zone: `z-${d.id}`, bornAt: Date.now(),
+    name: d.name, full: 70, clean: 80, mood: 70, wet: false,
     day: todayKey(), count: 0,
     bond: 0, bondGain: 0, bondGainDay: '', lastTick: Date.now(),
   };
   farm.animals ||= [];
   farm.animals.push(a);
+  if (!zones().some((z) => z.id === a.zone)) {
+    const i = zones().length;
+    zones().push({ id: a.zone, kind: d.id, x: Math.round(9 + (82 / (i + 1)) * i + 1), y: 42, w: Math.round(82 / (i + 1) - 2), h: 34 });
+  }
   syncData();
-  if (adopt && adopt.plot === req.plot && adopt.slot === req.slot) adopt = null;
+  adopt = null;
   sel = { type: 'animal', id: a.id };
   render();
   toast(`${d.name}来农场啦！`);
+}
+
+async function sellAnimal(id) {
+  const a = animalById(id);
+  if (!a) return;
+  const refund = sellPriceOf(a.kind);
+  const ok = await askStars(refund);
+  if (!ok) { toast('星星没到账，稍后再试'); return; }
+  delete layout().animals[a.id];
+  runtime.delete(a.id);
+  farm.animals = farm.animals.filter((x) => x.id !== id);
+  if (swapFrom === id) swapFrom = null;
+  if (sel?.id === id) sel = null;
+  syncData();
+  render();
+  toast(`${a.name || animalDef(a.kind)?.name}回小镇啦，收到 ★${refund}`);
+}
+
+async function exchangeAll() {
+  const list = Object.values(FARM_GOODS).filter((g) => g.sell > 0 && goodsOf(g.id) > 0);
+  const total = list.reduce((s, g) => s + goodsOf(g.id) * g.sell, 0);
+  if (!total) return;
+  const ok = await askStars(total);
+  if (!ok) { toast('星星没领到，稍后再试'); return; }
+  for (const g of list) addGood(g.id, -goodsOf(g.id));
+  syncData();
+  render();
+  toast(`收货车把产出换成 ★${total} 啦！`);
 }
 
 async function exchange(id) {
@@ -876,55 +1434,65 @@ async function buyGood(id) {
   toast(`补货 ${g.name} ×1`);
 }
 
-async function buyDecor(pl, id) {
-  const d = FARM_DECOR[id];
-  if (!d || !pl || (pl.decor || []).includes(id) || stars < d.price) return;
-  const ok = await askStars(-d.price);
+async function upgradeFacility(id) {
+  const next = facilityNextTier(facilities(), id);
+  if (!next || stars < next.price) return;
+  const ok = await askStars(-next.price);
   if (!ok) { toast('星星不够啦！'); render(); return; }
-  pl.decor ||= [];
-  pl.decor.push(id);
-  if (d.roof) {
-    for (const a of farm.animals || []) if (a.plot === pl.key) a.wet = false;
-  }
+  facilities()[id] = next.level;
+  if (id === 'roof') for (const a of farm.animals || []) a.wet = false;
   syncData();
   render();
-  toast(d.roof ? '遮雨顶棚摆好啦！这块地的小动物不会淋湿了～' : `${d.name}摆好啦！`);
+  toast(`${FARM_FACILITIES[id].name}扩建到覆盖 ${next.cover} 点啦！`);
+}
+async function buyDecor(pl, id) { return upgradeFacility(id); }
+
+// 喂 + 洗 + 铲屎全部完成，才发这一轮照顾报酬；只收产物不触发
+async function maybePayCare() {
+  const c = cycleState();
+  const P = usedPoints();
+  if (P <= 0 || !(c.fed && c.washed && c.scooped) || c.paid) return false;
+  const pay = carePayOf(P);
+  farm.cycle = { ...c, key: cycleKey(), paid: true };
+  const ok = await askStars(pay);
+  if (!ok) { farm.cycle = { ...c, paid: false }; toast('照顾报酬没到账，稍后再试'); return false; }
+  syncData();
+  render();
+  toast(`喂、洗、铲屎全做完！照顾报酬 ★${pay}，本轮净收益约 ★${targetCareNetOf(P)}`);
+  return true;
 }
 
-function finishAction(a, actionId) {
+function finishAction(a, actionId, quiet = false) {
   const d = actionDef(actionId);
-  if (!d || !animalById(a.id)) return;
+  if (!d || !animalById(a.id)) return false;
   const lack = Object.entries(d.cost || {}).some(([g, n]) => goodsOf(g) < n);
-  if (lack) { toast('耗材不够啦！'); return; }
+  if (lack) { toast('耗材不够啦！'); return false; }
   for (const [g, n] of Object.entries(d.cost || {})) addGood(g, -n);
   for (const [k, v] of Object.entries(d.care || {})) a[k] = clamp((a[k] ?? 60) + v);
   if (actionId === 'wash' || actionId === 'dry') a.wet = false;
   for (const [g, n] of Object.entries(d.earn || {})) addGood(g, n);
   const day = dailySync();
   day.care = (Number(day.care) || 0) + 1;
-  const h = animalDef(a.kind)?.harvest;
-  const isHarvest = !!(d.harvest || h?.action === actionId);
+  // 产出统一按 2 小时结算，单次照顾动作不再直接掉产物
   let msg = `${d.name}完成啦！`;
-  if (isHarvest) {
-    if (a.day !== todayKey()) { a.day = todayKey(); a.count = 0; }
-    if (a.count < h.daily) {
-      a.count += 1;
-      addGood(h.good, 1);
-      day.harvest = (Number(day.harvest) || 0) + 1;
-      msg = `得到 ${goodDef(h.good)?.icon || ''}${goodDef(h.good)?.name || h.good} ×1！今日 ${a.count}/${h.daily} 次`;
-    } else {
-      msg = `${d.name}完成啦，不过今天已经产出 ${h.daily} 次，明天再来哦！`;
-    }
-  } else if (Object.keys(d.earn || {}).length) {
+  if (Object.keys(d.earn || {}).length) {
     const e = Object.entries(d.earn)[0];
     msg = `赚到 ${goodDef(e[0])?.icon || ''}${goodDef(e[0])?.name || e[0]} ×${e[1]}！`;
   }
   const levelUp = addBond(a, d.bond ?? (isHarvest ? 3 : 5));
   if (levelUp) msg += ` 亲密度升到「${bondLevel(a.bond).name}」啦！`;
-  if (weather === 'rain' && !hasRoof(farm.plots, a.plot)) msg += ' 下雨没顶棚，小心淋湿哦！';
+  if (weather === 'rain' && !inCoverage(a, 'roof')) msg += ' 下雨顶棚没覆盖到，小心淋湿哦！';
+  if (actionId.startsWith('feed_')) markCycle('fed');
+  else if (actionId === 'wash' || actionId === 'dry') markCycle('washed');
+  else if (actionId === 'scoop' || actionId === 'litter') markCycle('scooped');
   syncData();
   render();
-  toast(msg);
+  // 喂食 / 洗澡后立刻切到「吃东西 / 开心」状态图，让照顾有看得见的反馈
+  if (actionId.startsWith('feed_')) setVisualState(a, 'eat', 2600);
+  else if (actionId === 'wash' || actionId === 'dry') setVisualState(a, 'happy', 2200);
+  if (!quiet) toast(msg);
+  if (!quiet) maybePayCare();
+  return true;
 }
 
 function doAction(a, actionId) {
@@ -934,11 +1502,246 @@ function doAction(a, actionId) {
   openGesture({
     title: `${a.name || def?.name} · ${d.name}`,
     hint: gestureHint(d.gesture),
+    steps: d.steps,
     gesture: d.gesture,
     toolIcon: gestureIcon(d.gesture),
     targetImg: artPath(animalArt(a.kind, a.variant)),
     done: () => finishAction(a, actionId),
   });
+}
+
+/* ---------------- 小镇车辆联动：洒水车批量洗澡 / 翻斗车批量送粮 ---------------- */
+// 派车动画直接用小镇同一套 3D 车车建模渲染的透明小图，不再画假车
+function truckImg(vehicle, alt) {
+  if (!carPhotos[vehicle]) return null;
+  const img = el('img');
+  img.src = carPhotos[vehicle];
+  img.alt = alt;
+  return img;
+}
+function truckEl(vehicle, tag) {
+  const truck = el('div', 'dispatchTruck');
+  truck.dataset.car = vehicle;
+  const img = truckImg(vehicle, tag);
+  if (img) truck.append(img);
+  else truck.append(el('span', 'truckWait', '小镇车车赶来中'));
+  truck.append(el('span', 'truckTag', tag));
+  return truck;
+}
+function truckPic(vehicle) {
+  const img = truckImg(vehicle, VEHICLE_TAG[vehicle] || '小镇车车');
+  if (img) { img.className = 'truckPic'; return img; }
+  const s = el('span', 'truckPic truckWait');
+  s.textContent = '车车赶来中';
+  return s;
+}
+const VEHICLE_TAG = { dump: '小镇翻斗车', sprinkler: '小镇洒水车', garbage: '小镇垃圾车' };
+function dispatchPlan(vehicle) {
+  const animals = [...(farm.animals || [])];
+  const need = vehicle === 'dump' ? feedNeed() : {};
+  return { vehicle, animals, need };
+}
+function dispatchMissing(plan) {
+  return Object.entries(plan.need || {}).filter(([g, n]) => goodsOf(g) < n)
+    .map(([g, n]) => `${goodDef(g)?.name || g} ×${n - goodsOf(g)}`);
+}
+function dispatchCard() {
+  const card = el('div', 'card dispatchCard');
+  card.append(el('h3', '', '小镇车车来帮忙'));
+  card.append(el('p', '', '三辆车一次照顾全院子：翻斗车补 4 小时货并喂饱、洒水车洗澡、垃圾车铲屎清圈。三项全做完才发本轮照顾报酬。'));
+  const row = el('div', 'dispatchRow');
+  const n = (farm.animals || []).length;
+  const plan = dispatchPlan('dump');
+  const missing = dispatchMissing(plan);
+  const needTxt = Object.entries(plan.need).map(([g, c]) => `${goodDef(g)?.name || g} ×${c}`).join('、') || '无需耗材';
+  const items = [
+    ['dump', 'primary', '派翻斗车 · 补货 4h + 喂', missing.length ? `还缺 ${missing.join('、')}` : `${n} 只一次喂饱 · ${needTxt}`],
+    ['sprinkler', 'green', '派洒水车 · 批量洗澡', n ? `${n} 只小动物一次洗香香 · 免费` : '先领养小动物吧'],
+    ['garbage', 'soft', '派垃圾车 · 批量铲屎', n ? `${n} 只小动物一次清圈 · 免费` : '先领养小动物吧'],
+  ];
+  for (const [v, cls, title, sub] of items) {
+    const b = el('button', cls);
+    b.type = 'button';
+    b.disabled = !n || !!dispatching || (v === 'dump' && missing.length > 0);
+    b.append(truckPic(v));
+    const t = el('span', 'truckTxt');
+    t.append(el('b', '', title), el('small', '', sub));
+    b.append(t);
+    b.onclick = () => dispatchNow(v);
+    row.append(b);
+  }
+  card.append(row);
+  return card;
+}
+function burstDispatchFx(kind, x, y, count = 5) {
+  const layer = $('#yardDispatch');
+  if (!layer) return;
+  for (let i = 0; i < count; i++) {
+    const d = el('span', `dispatchFx ${kind}`);
+    d.style.left = `${x + (Math.random() - .5) * 6}%`;
+    d.style.top = `${y - Math.random() * 4}%`;
+    d.style.animationDelay = `${i * 70}ms`;
+    layer.append(d);
+    setTimeout(() => d.remove(), 1200);
+  }
+}
+function serveSome(plan, q) {
+  const target = Math.floor(plan.animals.length * q);
+  while (plan.served < target) {
+    const a = plan.animals[plan.served];
+    const idx = plan.served;
+    const pos = animalPos(a, idx);
+    if (plan.vehicle === 'sprinkler') {
+      a.clean = 100;
+      a.wet = false;
+      markCycle('washed');
+      setVisualState(a, 'happy', 2200, '洗香香啦');
+      burstDispatchFx(Math.random() < .5 ? 'bubble' : 'water', pos.x, pos.y);
+    } else if (plan.vehicle === 'garbage') {
+      a.clean = clamp(a.clean + 50);
+      markCycle('scooped');
+      setVisualState(a, 'happy', 2200, '圈圈干净啦');
+      burstDispatchFx('sparkle', pos.x, pos.y);
+    } else {
+      a.full = 100;
+      markCycle('fed');
+      setVisualState(a, 'eat', 2200, '吃饱饱啦');
+      burstDispatchFx('food', pos.x, pos.y);
+    }
+    plan.served++;
+  }
+}
+function dispatchNow(vehicle) {
+  if (dispatching) return false;
+  const plan = dispatchPlan(vehicle);
+  if (!plan.animals.length) { toast('先领养小动物，再请小镇车车来帮忙吧～'); return false; }
+  const missing = dispatchMissing(plan);
+  if (missing.length) { toast(`还缺 ${missing.join('、')}，去「仓库」赚一点或补货吧！`); return false; }
+  plan.served = 0;
+  for (const [g, n] of Object.entries(plan.need)) addGood(g, -n);
+  hidePop();
+  toast(`叮咚～${VEHICLE_TAG[vehicle] || '小镇车车'}正往农场开过来！`);
+  send({ type: 'farm-dispatch', vehicle: plan.vehicle, count: plan.animals.length });
+  const layer = $('#yardDispatch');
+  const yard = $('#yard');
+  if (!layer || !yard) return false;
+  dispatching = plan;
+  const truck = truckEl(plan.vehicle, VEHICLE_TAG[plan.vehicle] || '小镇车车');
+  layer.replaceChildren(truck);
+  render();
+  const W = Math.max(320, yard.clientWidth || 900);
+  const H = Math.max(320, yard.clientHeight || 700);
+  const startX = -W * .12, endX = W * 1.12, roadY = H * .90;
+  const duration = 2400;
+  let t0 = 0;
+  const frame = (now) => {
+    if (!t0) t0 = now;
+    const q = Math.min(1, (now - t0) / duration);
+    truck.style.left = `${startX + (endX - startX) * q}px`;
+    truck.style.top = `${roadY}px`;
+    serveSome(plan, q);
+    if (q < 1) requestAnimationFrame(frame);
+    else {
+      layer.replaceChildren();
+      dispatching = null;
+      render();
+      const msg = plan.vehicle === 'sprinkler'
+        ? `小镇洒水车帮 ${plan.served} 只小动物洗得香香软软～`
+        : plan.vehicle === 'garbage'
+          ? `小镇垃圾车帮 ${plan.served} 只小动物铲屎清圈啦～`
+          : `小镇翻斗车补够 4 小时货，${plan.served} 只小动物吃饱啦`;
+      toast(msg);
+      maybePayCare();
+    }
+  };
+  requestAnimationFrame(frame);
+  return true;
+}
+
+// 每 2 小时按有效体型点数产出，只收产物不发照顾报酬
+function collectable() {
+  const slots = outputSlots();
+  if (!slots) return [];
+  const valid = (farm.animals || []).filter((a) => readyOutput(a) > 0);
+  const P = valid.reduce((s, a) => s + capOf(a.kind), 0);
+  const total = Math.floor(P / 4) * slots;
+  if (!total) return [];
+  const byGood = {};
+  for (const a of valid) {
+    const g = animalDef(a.kind)?.harvest?.good;
+    if (g) byGood[g] = (byGood[g] || 0) + capOf(a.kind);
+  }
+  const weight = Object.values(byGood).reduce((s, v) => s + v, 0);
+  const entries = Object.entries(byGood);
+  let left = total;
+  const out = [];
+  entries.forEach(([g, w], i) => {
+    const n = i === entries.length - 1 ? left : Math.min(left, Math.round(total * w / weight));
+    left -= n;
+    if (n > 0) out.push({ id: g, good: g, n });
+  });
+  return out;
+}
+function collectCard() {
+  const list = collectable();
+  const total = list.reduce((s, x) => s + x.n, 0);
+  const detail = list.map(({ good, n }) => `${goodDef(good)?.icon || ''}${goodDef(good)?.name || good} ×${n}`).join('、');
+  const card = el('div', 'card');
+  card.append(el('h3', '', '批量收取产物'));
+  card.append(el('p', '', total ? `每 2 小时结算一次，现在有 ${total} 份产出待收：${detail}。只收产物不会发照顾报酬，记得派齐三辆车哦。` : '暂无可收产出：每 2 小时结算一次，饱腹 ≥ 60、清洁 ≥ 40 且没淋雨才会产出～'));
+  const b = btn(total ? `一键收取全部 · ${total} 份（仅产物）` : '暂无可收产出', 'green', () => collectAll(), !total);
+  b.style.width = '100%';
+  card.append(b);
+  return card;
+}
+function runCollectTruck() {
+  const layer = $('#yardDispatch');
+  const yard = $('#yard');
+  if (!layer || !yard || dispatching) return;
+  const truck = truckEl('dump', '小镇收货车');
+  layer.replaceChildren(truck);
+  const W = Math.max(320, yard.clientWidth || 900), H = Math.max(320, yard.clientHeight || 700);
+  let t0 = 0;
+  const frame = (now) => {
+    if (!t0) t0 = now;
+    const q = Math.min(1, (now - t0) / 2200);
+    truck.style.left = `${-W * .12 + W * 1.24 * q}px`;
+    truck.style.top = `${H * .90}px`;
+    if (q < 1) requestAnimationFrame(frame);
+    else layer.replaceChildren();
+  };
+  requestAnimationFrame(frame);
+}
+function collectAll() {
+  todaySync();
+  const list = collectable();
+  if (!list.length) { toast('暂无可收产出，照顾好小动物等 2 小时吧～'); return null; }
+  const got = {};
+  let total = 0;
+  for (const { good, n } of list) {
+    addGood(good, n);
+    got[good] = n;
+    total += n;
+  }
+  for (const a of farm.animals || []) if (readyOutput(a) > 0) addBond(a, 2);
+  farm.lastOutput = Math.floor(Date.now() / (FARM_OUTPUT_HOURS * 3600000));
+  const day = dailySync();
+  day.harvest = (Number(day.harvest) || 0) + total;
+  hidePop();
+  syncData();
+  render();
+  const txt = Object.entries(got).map(([g, n]) => `${goodDef(g)?.icon || ''}${goodDef(g)?.name || g} ×${n}`).join('、');
+  toast(`收好啦！${txt}（共 ${total} 份产物，未发照顾报酬）`);
+  runCollectTruck();
+  return { got, total };
+}
+function syncQuickTools() {
+  const n = (farm.animals || []).length;
+  const w = $('#dispatchWashBtn'), f = $('#dispatchFeedBtn'), s = $('#dispatchScoopBtn'), c = $('#collectAllBtn');
+  if (w) w.disabled = !n || !!dispatching;
+  if (f) f.disabled = !n || !!dispatching || dispatchMissing(dispatchPlan('dump')).length > 0;
+  if (s) s.disabled = !n || !!dispatching;
+  if (c) c.disabled = !collectable().length;
 }
 
 const gestureHint = (g) => ({
@@ -960,6 +1763,8 @@ function earnGood(id) {
   const cfg = {
     litter: { gesture: 'drag_clumps', icon: '铲', count: 1, hint: '在猫砂盆里来回划拉，铲出干净猫砂' },
     catfood: { gesture: 'drag_to_bowl', icon: '拖', count: 1, hint: '把粮袋拖到食盆，整理好猫粮' },
+    dogfood: { gesture: 'drag_to_bowl', icon: '拖', count: 1, hint: '把狗粮袋拖到食盆，整理好狗粮' },
+    birdseed: { gesture: 'drag_to_bowl', icon: '拖', count: 1, hint: '把鸟食罐拖到食盆，添满鸟食' },
     grass: { gesture: 'scrub_bubbles', icon: '割', count: 2, hint: '在草地上来回割草，捆成牧草' },
   }[id];
   if (!cfg) return;
@@ -982,46 +1787,78 @@ let gDone = false;
 let gTouchRescue = false;
 let gHold = null;
 let gHoldStart = 0;
+let gStep = 0;
+let gFxTimer = null;
 
 function localPt(e) {
   const r = $('#gestureStage').getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
 }
 function setBar(pct) { $('#gestureBar').style.width = `${Math.min(100, Math.round(pct))}%`; }
-function bubble(x, y) {
+function bubble(x, y, kind = '') {
   const d = document.createElement('span');
-  d.className = 'fxDot';
+  d.className = `fxDot${kind ? ' ' + kind : ''}`;
   d.style.left = `${x - 8}px`;
   d.style.top = `${y - 8}px`;
+  if (kind === 'sparkle') d.textContent = '✦';
   $('#gestureFx').append(d);
   setTimeout(() => d.remove(), 820);
 }
-function openGesture(cfg) {
-  gestureCfg = cfg;
+function resetGestureInput() {
   gId = null; gLast = null; gDist = 0; gDone = false; gTouchRescue = false;
-  $('#gestureTitle').textContent = cfg.title;
-  $('#gestureHint').textContent = cfg.hint;
+  if (gHold) { clearInterval(gHold); gHold = null; }
+}
+function showGestureStep() {
+  const cfg = gestureCfg;
+  if (!cfg) return;
+  const steps = cfg.steps || [];
+  const cur = steps.length ? steps[gStep] : cfg;
+  cfg.gesture = cur.gesture || cfg.baseGesture || cfg.gesture;
+  $('#gestureTitle').textContent = steps.length
+    ? `${cfg.title} · 第 ${gStep + 1}/${steps.length} 步：${cur.name}` : cfg.title;
+  $('#gestureHint').textContent = cur.hint || cfg.hint || '照着提示动一动手指';
   const target = $('#gestureTarget');
   target.replaceChildren();
   if (cfg.targetImg) { const img = document.createElement('img'); img.src = cfg.targetImg; img.alt = ''; target.append(img); }
   else target.textContent = cfg.targetHtml || '小动物';
   const tool = $('#gestureTool');
-  tool.textContent = cfg.toolIcon || '动';
+  tool.textContent = cur.icon || cfg.toolIcon || '动';
   tool.style.transform = '';
   tool.dataset.dx = '0'; tool.dataset.dy = '0';
   tool.classList.toggle('drop', cfg.gesture === 'drag_to_bowl');
+  if (gFxTimer) { clearInterval(gFxTimer); gFxTimer = null; }
   $('#gestureFx').replaceChildren();
+  if (cur.fx) {
+    gFxTimer = setInterval(() => {
+      const r = $('#gestureStage').getBoundingClientRect();
+      bubble(r.width * (.35 + Math.random() * .3), r.height * (.3 + Math.random() * .35), cur.fx);
+    }, 260);
+  }
   setBar(0);
   $('#gesture').hidden = false;
 }
+function openGesture(cfg) {
+  gestureCfg = { ...cfg, baseGesture: cfg.gesture };
+  gStep = 0;
+  resetGestureInput();
+  showGestureStep();
+}
 function closeGesture() {
   if (gHold) { clearInterval(gHold); gHold = null; }
+  if (gFxTimer) { clearInterval(gFxTimer); gFxTimer = null; }
   gestureCfg = null;
   gId = null; gLast = null; gDist = 0; gDone = false; gTouchRescue = false;
   $('#gesture').hidden = true;
 }
-function completeGesture() {
+function completeGesture(all = false) {
   if (gDone || !gestureCfg) return;
+  const steps = gestureCfg.steps || [];
+  if (!all && gStep < steps.length - 1) {
+    gStep++;
+    resetGestureInput();
+    showGestureStep();
+    return;
+  }
   gDone = true;
   const done = gestureCfg.done;
   setBar(100);
@@ -1121,10 +1958,21 @@ function bindGesture() {
   window.addEventListener('touchend', endTouch, true);
   window.addEventListener('touchcancel', endTouch, true);
   $('#gestureClose').onclick = () => closeGesture();
-  $('#gestureSkip').onclick = () => completeGesture();
+  $('#gestureSkip').onclick = () => completeGesture(true);
 }
 
 /* ---------------- 与主程序同步 ---------------- */
+function applyCarPhotos(p) {
+  if (!p || typeof p !== 'object') return;
+  carPhotos = p;
+  // 补发照片时，正在院子里跑的车也立刻换成真实建模图
+  const cur = $('#yardDispatch .dispatchTruck');
+  if (!cur || !cur.dataset.car || !carPhotos[cur.dataset.car]) return;
+  let img = cur.querySelector('img');
+  if (!img) { img = el('img'); cur.prepend(img); }
+  img.src = carPhotos[cur.dataset.car];
+  cur.querySelector('.truckWait')?.remove();
+}
 window.addEventListener('message', (e) => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
@@ -1133,11 +1981,13 @@ window.addEventListener('message', (e) => {
       const fn = pending.get(d.id);
       pending.delete(d.id);
       if (Number.isFinite(d.stars)) stars = d.stars;
+      applyCarPhotos(d.carPhotos);
       fn(!!d.ok);
       render();
       return;
     }
     if (Number.isFinite(d.stars)) stars = d.stars;
+    applyCarPhotos(d.carPhotos);
     if (d.farm) { farm = d.farm; todaySync(); }
     setWeather(d.weather || farm.weather);
     render();
@@ -1145,6 +1995,65 @@ window.addEventListener('message', (e) => {
     setWeather(d.weather);
   }
 });
+/* 与主屏车车小镇同源的稀疏斜雨丝：雨棚下不落雨，棚外斜向飘落 */
+let rainRaf = null;
+let rainDrops = [];
+let lastRainT = 0;
+function tickYardRain(t = 0) {
+  const cv = $('#yardRain');
+  if (!cv) return;
+  if (weather !== 'rain') {
+    if (rainRaf) { cancelAnimationFrame(rainRaf); rainRaf = null; }
+    rainDrops = [];
+    lastRainT = 0;
+    if (cv.width) { cv.width = 0; cv.height = 0; }
+    return;
+  }
+  const rect = cv.getBoundingClientRect();
+  const W = Math.max(1, Math.round(rect.width)), H = Math.max(1, Math.round(rect.height));
+  if (cv.width !== W || cv.height !== H) {
+    cv.width = W; cv.height = H;
+    const n = Math.round(Math.min(260, Math.max(120, W * H / 2600)));
+    rainDrops = Array.from({ length: n }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      len: 12 + Math.random() * 10,
+      speed: H * (0.55 + Math.random() * 0.35),
+    }));
+  }
+  const dt = lastRainT ? Math.min(.05, (t - lastRainT) / 1000) : 1 / 60;
+  lastRainT = t;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, W, H);
+  // 雨效与唯一一座顶棚的实时宽度/位置对齐，顶棚下不画雨线
+  const roofNode = $('#yardRoof');
+  const zones = [];
+  if (roofNode && !roofNode.hidden) {
+    const wPct = parseFloat(getComputedStyle(roofNode).getPropertyValue('--roofW')) || 0;
+    const xPct = parseFloat(roofNode.style.left) || 50;
+    const rr = roofNode.getBoundingClientRect();
+    zones.push({
+      x0: (xPct - wPct / 2) / 100 * W,
+      x1: (xPct + wPct / 2) / 100 * W,
+      y0: rr.top - rect.top,
+      y1: rr.bottom - rect.top + 160,
+    });
+  }
+  ctx.strokeStyle = 'rgba(216,237,248,.72)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const d of rainDrops) {
+    d.y += d.speed * dt;
+    d.x -= d.speed * dt * .2;
+    if (d.y > H + d.len || d.x < -d.len) { d.y = -d.len; d.x = Math.random() * (W + 60); }
+    if (zones.some((z) => d.x >= z.x0 && d.x <= z.x1 && d.y >= z.y0 && d.y <= z.y1)) continue;
+    ctx.moveTo(d.x, d.y);
+    ctx.lineTo(d.x - d.len * .2, d.y + d.len);
+  }
+  ctx.stroke();
+  rainRaf = requestAnimationFrame(tickYardRain);
+}
 function setWeather(w) {
   const next = w === 'rain' ? 'rain' : 'sunny';
   const changed = weather !== next;
@@ -1153,14 +2062,14 @@ function setWeather(w) {
   if (changed) {
     if (weather === 'rain') {
       for (const a of farm.animals || []) {
-        if (!hasRoof(farm.plots, a.plot)) {
+        if (!inCoverage(a, 'roof')) {
           a.wet = true;
           a.clean = Math.max(0, clamp(a.clean) - 8);
           a.mood = Math.max(0, clamp(a.mood) - 4);
         }
       }
       syncData();
-      toast('下雨啦！没顶棚的小动物淋湿了，去「装饰」加个顶棚吧！');
+      toast('下雨啦！没顶棚覆盖的小动物淋湿了，去「设施」扩建顶棚吧！');
     } else {
       for (const a of farm.animals || []) a.wet = false;
       syncData();
@@ -1169,6 +2078,7 @@ function setWeather(w) {
     if (window.parent !== window) send({ type: 'farm-weather-report', weather });
   }
   render();
+  tickYardRain();
 }
 window.setWeather = setWeather; // 天气系统接口
 
@@ -1177,12 +2087,24 @@ document.querySelectorAll('#tabs button').forEach((b) => {
 });
 $('#sideCollapse').addEventListener('click', () => setSideCollapsed(true));
 $('#sideToggle').addEventListener('click', () => setSideCollapsed(!sideCollapsed));
+$('#dispatchWashBtn').addEventListener('click', () => dispatchNow('sprinkler'));
+$('#dispatchFeedBtn').addEventListener('click', () => dispatchNow('dump'));
+$('#dispatchScoopBtn').addEventListener('click', () => dispatchNow('garbage'));
+$('#collectAllBtn').addEventListener('click', () => collectAll());
 $('#layoutBtn').addEventListener('click', () => toggleLayout());
 $('#resetLayoutBtn').addEventListener('click', () => {
   layout().props = {};
   layout().animals = {};
+  zones().length = 0;
+  const kinds = [...new Set((farm.animals || []).map((a) => a.kind))];
+  kinds.forEach((kind, i) => zones().push({
+    id: `z-${kind}`, kind,
+    x: Math.round(9 + (82 / kinds.length) * i + 1), y: 44,
+    w: Math.round(82 / kinds.length - 2), h: 40,
+  }));
+  for (const a of farm.animals || []) a.zone = `z-${a.kind}`;
   syncData();
-  renderYard();
+  render();
   toast('已恢复默认布局');
 });
 $('#exit').addEventListener('click', () => {
@@ -1192,6 +2114,7 @@ $('#exit').addEventListener('click', () => {
 });
 bindGesture();
 bindLayout();
+bindPetTouch();
 renderScatter();
 renderSideFences();
 setSideCollapsed(window.innerWidth <= 900);
@@ -1199,9 +2122,25 @@ setInterval(stepAnimals, 1600);
 
 // 测试钩子（供自动化回归）
 window.__farm = {
-  state: () => ({ stars, weather, tab, sel, daily: dailySync(), careDays: Number(farm.careDays) || 0, farm: JSON.parse(JSON.stringify(farm)) }),
-  sync: (s, f) => { stars = s; if (f) farm = f; render(); },
-  adopt: (kind, variant, plot, slot) => { adopt = { kind, variant, plot, slot }; tab = 'care'; render(); },
+  state: () => ({
+    stars, weather, tab, sel, daily: dailySync(), careDays: Number(farm.careDays) || 0,
+    cycle: cycleState(), maxAnimals: maxAnimals(), totalPoints: totalPoints(), usedPoints: usedPoints(),
+    facilities: facilities(), zones: zones(), feedNeed: feedNeed(),
+    farm: JSON.parse(JSON.stringify(farm)),
+  }),
+  sync: (s, f) => { stars = s; if (f) farm = f; enteredOnce = false; render(); },
+  adopt: (kind, variant) => {
+    adopt = { kind, variant: variant || FARM_ANIMALS[kind]?.variants?.[0]?.id, plot: farm.plots?.[0]?.key || '', slot: 0 };
+    tab = 'adopt'; render();
+  },
+  swapFrom: (id) => { swapFrom = id; adopt = null; tab = 'adopt'; render(); },
+  sellAnimal,
+  upgradeFacility,
+  maybePayCare,
+  enterStateSync,
+  ageAnimals: (hours) => { for (const a of farm.animals || []) a.bornAt = Date.now() - hours * 3600000; render(); },
+  canAdopt: (kind, excludeId) => canAdopt(kind, excludeId),
+  setCycle: (c) => { farm.cycle = { ...newCycle(), ...c, key: cycleKey() }; syncData(); render(); },
   doAction: (id, actionId) => doAction(animalById(id), actionId),
   applyAction: (id, actionId) => finishAction(animalById(id), actionId),
   finish: () => completeGesture(),
@@ -1217,9 +2156,17 @@ window.__farm = {
   moveProp: (id, x, y) => { layout().props[id] = { x: clampPos(x, 6, 94), y: clampPos(y, 38, 90) }; if (id === 'trough') migrateTrough(layout().props[id].x); syncData(); renderYard(); },
   moveRoofTo,
   stepAnimals,
-  yardState: () => ({ sideCollapsed, layoutMode, props: yardProps(), animals: (farm.animals || []).map((a, i) => ({ id: a.id, ...animalPos(a, i), state: visualState(a, wetOf(a)) })) }),
+  yardState: () => ({ sideCollapsed, layoutMode, props: yardProps(), plots: (farm.plots || []).map((p) => ({ key: p.key, ...plotBounds(p.key), roofed: (p.decor || []).includes('roof') })),
+    animals: (farm.animals || []).map((a, i) => ({ id: a.id, plot: a.plot, ...animalPos(a, i), slot: animalSlot(a), state: visualState(a, wetOf(a)) })) }),
+  popState: () => ({ hidden: $('#yardPop').hidden, text: $('#yardPop').textContent }),
+  dispatch: (vehicle) => dispatchNow(vehicle),
+  dispatchState: () => ({ running: !!dispatching, vehicle: dispatching?.vehicle || '', truck: !!document.querySelector('#yardDispatch .dispatchTruck'), truckPhoto: !!document.querySelector('#yardDispatch .dispatchTruck img'), hasPhotos: Object.keys(carPhotos).length > 0 }),
+  dispatchPlan: (vehicle) => dispatchPlan(vehicle),
+  collectAll,
+  collectable: () => collectable().map(({ id, good, n }) => ({ id, good, n })),
+  gestureStep: () => ({ steps: gestureCfg?.steps?.length || 0, step: gStep, title: $('#gestureTitle').textContent, hint: $('#gestureHint').textContent }),
   exit: () => $('#exit').click(),
 };
 
 send({ type: 'farm-hello' });
-if (window.parent === window) render(); // 单独打开时直接显示空农场
+if (window.parent === window) { render(); tickYardRain(); } // 单独打开时直接显示空农场

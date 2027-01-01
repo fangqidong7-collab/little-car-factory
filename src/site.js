@@ -10,7 +10,7 @@ import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
 import { farm, farmReady, farmPickable, farmClaim, farmExpand, farmNeighbors, townWeather, setTownWeather, weatherAutoStep } from './farmData.js';
-import { FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_UNITS_PER_PLOT } from '../farm/config.js';
+import { FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_UNITS_PER_PLOT, FARM_MAX_PLOTS } from '../farm/config.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
 import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
 import { SHOPS, active as activeOrder, pickCallType, startCall, openSheet, openLoad, collectAll, progress, onGo, onDeliver, onOrderChange, markDelivered, statusText } from './orders.js';
@@ -639,6 +639,10 @@ export class Site {
   // 知识小铺「徽章图鉴」申请后进入小镇选地：claim 首次 2 连块，expand 拓宽 1 块
   beginFarmPick(kind) {
     if (this.phase !== 'map') return;
+    if (kind === 'expand' && farm().plots.length >= FARM_MAX_PLOTS) {
+      this.say('site_farm_max', `农场已经扩到最大 ${FARM_MAX_PLOTS} 块地啦，小动物们住得刚刚好～`, null);
+      return;
+    }
     if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBox').hidden) return;
     this.setMode(kind === 'expand' ? 'farmExpand' : 'farmClaim');
     this.farmPickKeys = [];
@@ -668,7 +672,7 @@ export class Site {
     if (this.mode === 'farmClaim') {
       $('#siteFarmTip').textContent = `点 ${FARM_INITIAL_PLOTS} 块相邻空地圈成农场（${FARM_PLOT_STARS}★/块，已选 ${this.farmPickKeys.length}/${FARM_INITIAL_PLOTS}）`;
     } else if (this.mode === 'farmExpand') {
-      $('#siteFarmTip').textContent = `点一块挨着农场的地方拓宽（${FARM_PLOT_STARS}★/块）；遇到房子可免费搬家`;
+      $('#siteFarmTip').textContent = `点一块挨着农场的地方拓宽（${FARM_PLOT_STARS}★/块，已 ${farm().plots.length}/${FARM_MAX_PLOTS} 块）；遇到房子可免费搬家`;
     } else { bar.hidden = true; return; }
     bar.hidden = false;
   }
@@ -933,37 +937,65 @@ export class Site {
     const r = this.viewRange();
     return x < (r.minGx - 1) * CELL || x > (r.maxGx + 1) * CELL || z < (r.minGz - 1) * CELL || z > (r.maxGz + 1) * CELL;
   }
-  nextCar() {
+  // forceId：农场呼叫出勤时，挑离现有车最远的路口，确保指定车型能立刻上路
+  nextCar(forceId = null) {
     const busy = this.traffic.map((c) => c.i);
     const roads = [...this.blocks.values()].filter((b) => b.kind === 'road' && !this.outOfView(b.x, b.z));
     if (!roads.length) return;
-    const start = mix(roads)[0];
-    const dirs = this.roadDirs(start.gx, start.gz).filter(([dx, dz]) => !this.outOfView((start.gx + dx) * CELL, (start.gz + dz) * CELL));
-    if (!dirs.length) return;
-    const [dx, dz] = mix(dirs)[0];
-    const ox = -dz * LANE_OFF, oz = dx * LANE_OFF;
-    const x = start.x + ox, z = start.z + oz;
-    if (this.traffic.some((c) => Math.hypot(c.x - x, c.z - z) < CAR_GAP)) return;
-    for (let n = 0; n < VEHICLES.length; n++) {
-      const i = this.turn++ % VEHICLES.length;
-      const { id } = VEHICLES[i];
-      if (!isCarUnlocked(id) || !canDrive(id) || busy.includes(i)) continue;
-      const rig = this.rigOf(i, false);
-      const b = rig.boxClosed;
-      const k = Math.min(1, 5.4 / (b.max.x - b.min.x), 3.4 / (b.max.y - b.min.y), 2.2 / (b.max.z - b.min.z));
-      rig.root.scale.setScalar(k);
-      setStorybookStyle(rig, true);
-      this.map.add(rig.root);
-      const yaw = dirYaw(dx, dz);
-      rig.root.rotation.set(0, yaw, 0);
-      this.traffic.push({ i, rig, k, gx: start.gx, gz: start.gz, dx, dz, t: 0, x, z, ox, oz, turnWait: 0, yaw, speed: 5 + Math.random() * 1.6, hurt: brokenParts(id).length > 0, hop: 0 });
-      return;
+    const gapOf = (r) => this.traffic.reduce((m, c) => Math.min(m, Math.hypot(c.x - r.x, c.z - r.z)), 1e9);
+    const starts = forceId ? roads.slice().sort((a, b) => gapOf(b) - gapOf(a)) : [mix(roads)[0]];
+    for (const start of starts) {
+      const dirs = this.roadDirs(start.gx, start.gz).filter(([dx, dz]) => !this.outOfView((start.gx + dx) * CELL, (start.gz + dz) * CELL));
+      if (!dirs.length) continue;
+      for (const [dx, dz] of (forceId ? dirs : [mix(dirs)[0]])) {
+        const ox = -dz * LANE_OFF, oz = dx * LANE_OFF;
+        const x = start.x + ox, z = start.z + oz;
+        if (this.traffic.some((c) => Math.hypot(c.x - x, c.z - z) < CAR_GAP)) continue;
+        const order = forceId ? [VEHICLES.findIndex((v) => v.id === forceId)] : Array.from({ length: VEHICLES.length }, (_, n) => this.turn++ % VEHICLES.length);
+        for (const i of order) {
+          if (i < 0) break;
+          const { id } = VEHICLES[i];
+          const forced = this.dispatchCar === i || !!forceId; // 农场呼叫出勤时，即使车库没解锁也先派去帮忙
+          if ((!forced && !isCarUnlocked(id)) || !canDrive(id) || busy.includes(i)) continue;
+          const rig = this.rigOf(i, false);
+          const b = rig.boxClosed;
+          const k = Math.min(1, 5.4 / (b.max.x - b.min.x), 3.4 / (b.max.y - b.min.y), 2.2 / (b.max.z - b.min.z));
+          rig.root.scale.setScalar(k);
+          setStorybookStyle(rig, true);
+          this.map.add(rig.root);
+          const yaw = dirYaw(dx, dz);
+          rig.root.rotation.set(0, yaw, 0);
+          this.traffic.push({ i, rig, k, gx: start.gx, gz: start.gz, dx, dz, t: 0, x, z, ox, oz, turnWait: 0, yaw, speed: 5 + Math.random() * 1.6, hurt: brokenParts(id).length > 0, hop: 0 });
+          return;
+        }
+      }
     }
   }
   parkCruise() {
     const list = this.traffic;
     this.traffic = [];
     list.forEach((c) => this.reset(c.rig));
+  }
+  // 阳光农场呼叫小镇车辆：回小镇时就能看到这辆车正在路上出勤（不改车库解锁状态）
+  farmDispatch(id) {
+    const i = VEHICLES.findIndex((v) => v.id === id);
+    if (i < 0) return false;
+    const n = $('#siteText');
+    if (n) n.textContent = id === 'sprinkler'
+      ? '小镇洒水车出勤啦，开去阳光农场帮小动物洗澡～'
+      : id === 'garbage'
+        ? '小镇垃圾车出勤啦，开去阳光农场帮小动物铲屎清圈～'
+        : '小镇翻斗车出勤啦，拉着食物开去阳光农场～';
+    if (this.traffic.some((c) => c.i === i)) return true;
+    // 路上车满时先让一辆回库，给农场派来的车让个位置
+    if (this.traffic.length >= MAX_CRUISE && this.traffic[0]) {
+      this.reset(this.traffic[0].rig);
+      this.traffic.shift();
+    }
+    this.dispatchCar = i;
+    this.nextCar(id);
+    this.dispatchCar = 0;
+    return this.traffic.some((c) => c.i === i);
   }
   driveTraffic(dt) {
     if (!this.roadJob && this.traffic.length < MAX_CRUISE) this.nextCar();
@@ -1445,7 +1477,9 @@ export class Site {
       const key = cellKey(cfg.gx, cfg.gz);
       if (!farmExpand(key)) {
         sfx.nope();
-        this.say('site_farm_no_star', `星星不够啦！拓宽一块地要 ${FARM_PLOT_STARS} 颗星。`, null);
+        this.say('site_farm_no_star', farm().plots.length >= FARM_MAX_PLOTS
+          ? `农场已经扩到最大 ${FARM_MAX_PLOTS} 块地啦！`
+          : `星星不够啦！拓宽一块地要 ${FARM_PLOT_STARS} 颗星。`, null);
         return;
       }
       this.bumpCell(cfg.gx, cfg.gz);
@@ -1454,7 +1488,7 @@ export class Site {
       this.showStars();
       this.setMode(null);
       sfx.badge();
-      this.say('site_farm_wide', '农场变大啦！又能多养小动物咯！', null);
+      this.say('site_farm_wide', `农场扩到 ${farm().plots.length}/${FARM_MAX_PLOTS} 块啦！整个农场多了 12 点容量～`, null);
     }
   }
 

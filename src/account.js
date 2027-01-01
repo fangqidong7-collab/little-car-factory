@@ -276,10 +276,17 @@ function defaults() {
 
 // 阳光农场存档：只收结构干净的数据，坏档不让孩子卡住；旧存档自动初始化
 function readFarm(raw) {
-  const def = { active: false, plots: [], animals: [], goods: {}, day: '', weather: 'sunny', careDays: 0, daily: { day: '', care: 0, harvest: 0, happy: 0, claimed: [] } };
+  const def = {
+    active: false, plots: [], animals: [], goods: {}, day: '', weather: 'sunny', careDays: 0,
+    layout: { v: 3, props: {}, animals: {}, zones: [] },
+    facilities: { roof: 0, trough: 0, hay: 0, windmill: 0 },
+    zones: [], cycle: { key: '', fed: false, washed: false, scooped: false, paid: false },
+    lastRestock: 0, lastOutput: 0,
+    daily: { day: '', care: 0, harvest: 0, happy: 0, claimed: [] },
+  };
   if (!raw || typeof raw !== 'object') return def;
   const keyRe = /^-?\d+,-?\d+$/;
-  const plots = Array.isArray(raw.plots) ? raw.plots.filter((p) => p && typeof p.key === 'string' && keyRe.test(p.key) && inGrid(...p.key.split(',').map(Number))).slice(0, 16).map((p) => ({
+  const plots = Array.isArray(raw.plots) ? raw.plots.filter((p) => p && typeof p.key === 'string' && keyRe.test(p.key) && inGrid(...p.key.split(',').map(Number))).slice(0, 5).map((p) => ({
     key: p.key,
     gx: Number(p.key.split(',')[0]),
     gz: Number(p.key.split(',')[1]),
@@ -302,7 +309,62 @@ function readFarm(raw) {
     bondGain: clampInt(a.bondGain, 0, 99),
     bondGainDay: typeof a.bondGainDay === 'string' ? a.bondGainDay.slice(0, 10) : '',
     lastTick: Number.isFinite(a.lastTick) ? Math.max(0, Math.floor(a.lastTick)) : 0,
+    gslot: clampInt(a.gslot, 0, 14),
+    zone: typeof a.zone === 'string' ? a.zone.slice(0, 24) : '',
+    stateUntil: Number.isFinite(a.stateUntil) ? Math.max(0, Math.floor(a.stateUntil)) : 0,
   })) : [];
+  // 老存档迁移：旧 plot+slot 展开为全局槽位
+  for (const a of animals) {
+    if (!a.gslot) {
+      const idx = Math.max(0, plots.findIndex((p) => p.key === a.plot));
+      a.gslot = Math.min(14, idx * 3 + a.slot);
+    }
+  }
+  // 老存档迁移：各块地的同类装饰合并为全农场唯一一座设施，按出现次数定档（不返还星星）
+  const tierMax = { roof: 4, trough: 3, hay: 3, windmill: 3 };
+  const facilities = { roof: 0, trough: 0, hay: 0, windmill: 0 };
+  for (const id of Object.keys(facilities)) {
+    const n = plots.reduce((s, p) => s + (p.decor?.includes(id) ? 1 : 0), 0);
+    facilities[id] = Math.min(tierMax[id], n);
+  }
+  const rawFac = raw.facilities && typeof raw.facilities === 'object' ? raw.facilities : null;
+  if (rawFac) {
+    for (const id of Object.keys(facilities)) facilities[id] = Math.min(tierMax[id], clampInt(rawFac[id], 0, tierMax[id]));
+  }
+  // 小围栏区域：老存档按动物种类自动生成，新存档沿用保存值
+  const kinds = [...new Set(animals.map((a) => a.kind))];
+  const zones = kinds.map((kind, i) => ({
+    id: `z-${kind}`, kind,
+    x: Math.round(9 + (82 / kinds.length) * i + 1),
+    y: 42,
+    w: Math.round(82 / kinds.length - 2),
+    h: 34,
+  }));
+  if (Array.isArray(raw.zones) && raw.zones.length) {
+    const clean = raw.zones.filter((z) => z && typeof z.id === 'string' && /^z-[a-z-]{1,24}$/.test(z.id))
+      .slice(0, 9).map((z) => ({
+        id: z.id.slice(0, 24), kind: typeof z.kind === 'string' ? z.kind.slice(0, 24) : '',
+        x: clampInt(z.x, 5, 90), y: clampInt(z.y, 30, 80),
+        w: clampInt(z.w, 10, 90), h: clampInt(z.h, 10, 55),
+      }));
+    if (clean.length) zones.splice(0, zones.length, ...clean);
+  }
+  for (const a of animals) if (!a.zone) a.zone = `z-${a.kind}`;
+  const rawLayout = raw.layout && typeof raw.layout === 'object' ? raw.layout : {};
+  const layout = {
+    v: 3,
+    props: rawLayout.props && typeof rawLayout.props === 'object' ? rawLayout.props : {},
+    animals: rawLayout.animals && typeof rawLayout.animals === 'object' ? rawLayout.animals : {},
+    zones: Array.isArray(rawLayout.zones) ? rawLayout.zones.slice(0, 9) : [],
+  };
+  const rawCycle = raw.cycle && typeof raw.cycle === 'object' ? raw.cycle : {};
+  const cycle = {
+    key: typeof rawCycle.key === 'string' ? rawCycle.key.slice(0, 24) : '',
+    fed: rawCycle.fed === true,
+    washed: rawCycle.washed === true,
+    scooped: rawCycle.scooped === true,
+    paid: rawCycle.paid === true,
+  };
   const goods = {};
   if (raw.goods && typeof raw.goods === 'object') {
     for (const k of Object.keys(raw.goods).filter((x) => /^[a-z]{2,20}$/.test(x)).slice(0, 24)) {
@@ -328,6 +390,12 @@ function readFarm(raw) {
     day: typeof raw.day === 'string' ? raw.day.slice(0, 10) : '',
     weather: ['sunny', 'rain'].includes(raw.weather) ? raw.weather : 'sunny',
     careDays: clampInt(raw.careDays, 0, 9999),
+    layout,
+    facilities,
+    zones,
+    cycle,
+    lastRestock: Number.isFinite(raw.lastRestock) ? Math.max(0, Math.floor(raw.lastRestock)) : 0,
+    lastOutput: Number.isFinite(raw.lastOutput) ? Math.max(0, Math.floor(raw.lastOutput)) : 0,
     daily,
   };
 }

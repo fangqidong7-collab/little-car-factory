@@ -34,20 +34,25 @@ const setup = await page.evaluate(() => {
   a.townGrid[k1] = 'a';
   a.farm = {
     active: true, day, weather: 'sunny',
+    layout: { v: 3, props: { roof: { x: 20, y: 38 } }, animals: {}, zones: [
+      { id: 'z-cat', kind: 'cat', x: 10, y: 44, w: 34, h: 34 },
+      { id: 'z-cow', kind: 'cow', x: 50, y: 44, w: 34, h: 34 },
+    ] },
+    facilities: { roof: 1, trough: 0, hay: 0, windmill: 0 }, zones: [], cycle: { key: '', fed: false, washed: false, scooped: false, paid: false },
     plots: [
-      { key: k0, gx: Number(k0.split(',')[0]), gz: Number(k0.split(',')[1]), decor: ['roof'] },
+      { key: k0, gx: Number(k0.split(',')[0]), gz: Number(k0.split(',')[1]), decor: [] },
       { key: k1, gx: Number(k1.split(',')[0]), gz: Number(k1.split(',')[1]), decor: [] },
     ],
     animals: [
-      { id: 'w1', kind: 'cat', variant: 'orange', plot: k0, slot: 0, name: '小猫', full: 80, clean: 80, mood: 80, day, count: 0, wet: false },
-      { id: 'w2', kind: 'cow', plot: k1, slot: 0, name: '小牛', full: 80, clean: 80, mood: 80, day, count: 0, wet: false },
+      { id: 'w1', kind: 'cat', variant: 'orange', plot: k0, slot: 0, gslot: 0, zone: 'z-cat', name: '小猫', full: 80, clean: 80, mood: 80, day, count: 0, wet: false, bornAt: Date.now() },
+      { id: 'w2', kind: 'cow', plot: k1, slot: 0, gslot: 4, zone: 'z-cow', name: '小牛', full: 80, clean: 80, mood: 80, day, count: 0, wet: false, bornAt: Date.now() },
     ],
     goods: {},
   };
   localStorage.setItem('qiaqia_adventure_v1', JSON.stringify(a));
   return { k0, k1 };
 });
-ok('测试农场准备完成（1 块有顶棚 + 1 块无顶棚）', !!setup, JSON.stringify(setup));
+ok('测试农场准备完成（唯一顶棚 Lv.1 覆盖 8 点）', !!setup, JSON.stringify(setup));
 
 await page.reload();
 await page.waitForTimeout(1200);
@@ -83,38 +88,42 @@ const farmFrame = page.frames().find((f) => f.url().includes('farm/index.html'))
 await farmFrame.waitForFunction(() => window.__farm.state().weather === 'rain' && window.__farm.state().farm.plots.length === 2, { timeout: 8000 });
 let fs = await farmFrame.evaluate(() => window.__farm.state());
 const byId = (id) => fs.farm.animals.find((a) => a.id === id);
-const rainUi = await farmFrame.evaluate(() => ({
-  field: document.querySelector('#yard').classList.contains('rain'),
-  wrap: !!document.querySelector('#yard'),
-  weather: document.querySelector('#weather').textContent,
-  wetTags: [...document.querySelectorAll('.wetTag')].map((n) => n.textContent),
-}));
-ok('农场同步雨天且显示雨丝与天气标签', fs.weather === 'rain' && rainUi.field && rainUi.wrap && rainUi.weather === '下雨', JSON.stringify(rainUi));
-ok('顶棚地块不淋湿、无顶棚地块淋湿且干净度-8/心情-4',
-  byId('w1').wet === false && near(byId('w1').clean, 80) && near(byId('w1').mood, 80) &&
-  byId('w2').wet === true && near(byId('w2').clean, 72) && near(byId('w2').mood, 76) && rainUi.wetTags.length === 1,
-  JSON.stringify({ w1: byId('w1'), w2: byId('w2'), wetTags: rainUi.wetTags }));
-
-// 3) 给无顶棚地块买顶棚 → 立刻干爽，再切晴→雨也不再淋湿
-await farmFrame.evaluate(() => {
-  document.querySelector('#tabs button[data-tab="decor"]').click();
-  const btns = [...document.querySelectorAll('#panel button')].filter((b) => b.textContent.includes('第 2 块地'));
-  btns[0]?.click();
+const rainUi = await farmFrame.evaluate(() => {
+  const cv = document.querySelector('#yardRain');
+  const ctx = cv?.getContext('2d');
+  const d = ctx && cv.width ? ctx.getImageData(0, 0, cv.width, cv.height).data : [];
+  let painted = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) painted++;
+  return {
+    field: document.querySelector('#yard').classList.contains('rain'),
+    wrap: !!document.querySelector('#yard'),
+    weather: document.querySelector('#weather').textContent,
+    rainCanvas: cv?.tagName === 'CANVAS',
+    painted,
+    roof: window.__farm.state().facilities.roof,
+  };
 });
-await farmFrame.waitForTimeout(100);
+ok('农场同步雨天且显示稀疏斜雨丝与天气标签', fs.weather === 'rain' && rainUi.field && rainUi.wrap && rainUi.weather === '下雨' && rainUi.rainCanvas && rainUi.painted > 0, JSON.stringify(rainUi));
+ok('唯一顶棚覆盖 8 点：猫不淋湿、8 点牛在棚外淋湿且干净度-8/心情-4',
+  byId('w1').wet === false && near(byId('w1').clean, 80) && near(byId('w1').mood, 80) &&
+  byId('w2').wet === true && near(byId('w2').clean, 72) && near(byId('w2').mood, 76),
+  JSON.stringify({ w1: byId('w1'), w2: byId('w2'), roof: rainUi.roof }));
+
+// 3) 扩建唯一顶棚 Lv.2（覆盖 16 点）→ 牛也进覆盖区，立刻干爽，再切晴→雨也不再淋湿
 await farmFrame.evaluate(() => {
-  const b = [...document.querySelectorAll('#panel button')].find((x) => x.textContent.includes('★35'));
+  document.querySelector('#tabs button[data-tab="facilities"]').click();
+  const b = [...document.querySelectorAll('#panel button')].find((x) => x.textContent.includes('扩至 16 点'));
   b?.click();
 });
-await farmFrame.waitForFunction(() => window.__farm.state().farm.plots[1].decor.includes('roof'), { timeout: 6000 });
+await farmFrame.waitForFunction(() => window.__farm.state().facilities.roof >= 2, { timeout: 6000 });
 fs = await farmFrame.evaluate(() => window.__farm.state());
-ok('给第 2 块地买顶棚后立刻不再淋湿', fs.farm.plots[1].decor.includes('roof') && !fs.farm.animals.find((a) => a.id === 'w2').wet,
-  JSON.stringify(fs.farm.animals.find((a) => a.id === 'w2')));
+ok('扩建唯一顶棚覆盖 16 点后牛立刻不再淋湿（仍是单座顶棚）',
+  fs.facilities.roof === 2 && !fs.farm.animals.find((a) => a.id === 'w2').wet,
+  JSON.stringify({ roof: fs.facilities.roof, w2: fs.farm.animals.find((a) => a.id === 'w2') }));
 
 await farmFrame.evaluate(() => { window.__farm.setWeather('sunny'); window.__farm.setWeather('rain'); });
 await farmFrame.waitForTimeout(120);
 fs = await farmFrame.evaluate(() => window.__farm.state());
-ok('两块地都有顶棚后，晴→雨都不淋湿、干净度不再扣',
+ok('顶棚覆盖 16 点后，晴→雨都不淋湿、干净度不再扣',
   fs.farm.animals.every((a) => !a.wet && near(a.clean, a.id === 'w1' ? 80 : 72)),
   JSON.stringify(fs.farm.animals.map((a) => [a.id, a.wet, a.clean])));
 

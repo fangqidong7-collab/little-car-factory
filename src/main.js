@@ -548,6 +548,17 @@ function closeSea() {
   document.getElementById('seaUI').hidden = true;
   goTown();
 }
+// 农场派车卡片里直接使用小镇真实车辆照片，强化「小镇车车来帮忙」的联动感
+// 农场派车直接用小镇同一套 3D 车车建模渲染的透明小图，按需即刻拍好，不等后台慢慢排队
+function farmCarPhotos() {
+  const out = {};
+  for (const id of ['sprinkler', 'dump', 'garbage']) {
+    const i = VEHICLES.findIndex((v) => v.id === id);
+    if (i < 0) continue;
+    try { out[id] = ensurePhoto(i) || ''; } catch { out[id] = ''; }
+  }
+  return out;
+}
 // 阳光农场：独立全屏玩法页，从知识小铺「徽章图鉴」或「出任务」进入，退出回小镇
 function openFarm() {
   leaveFactory();
@@ -575,13 +586,17 @@ window.addEventListener('message', (e) => {
     closeSea();
   } else if (e.data.type === 'farm-hello') {
     farmTodaySync();
-    e.source?.postMessage({ type: 'farm-sync', stars: account.totalStars, farm: account.farm, weather: townWeather() }, '*');
+    e.source?.postMessage({ type: 'farm-sync', stars: account.totalStars, farm: account.farm, weather: townWeather(), carPhotos: farmCarPhotos() }, '*');
   } else if (e.data.type === 'farm-delta') {
     const d = Math.trunc(Number(e.data.delta) || 0);
     let ok = true;
     if (d > 0) addStars(Math.min(9999, d));
     else if (d < 0) ok = spendStars(Math.min(9999, -d));
-    e.source?.postMessage({ type: 'farm-sync', id: e.data.id, ok, stars: account.totalStars, weather: townWeather() }, '*');
+    e.source?.postMessage({ type: 'farm-sync', id: e.data.id, ok, stars: account.totalStars, weather: townWeather(), carPhotos: farmCarPhotos() }, '*');
+  } else if (e.data.type === 'farm-dispatch') {
+    const v = e.data.vehicle === 'garbage' ? 'garbage' : e.data.vehicle === 'dump' ? 'dump' : 'sprinkler';
+    site?.farmDispatch?.(v);
+    e.source?.postMessage({ type: 'farm-dispatch-ack', vehicle: v, count: Number(e.data.count) || 0 }, '*');
   } else if (e.data.type === 'farm-save') {
     farmSave(e.data.data);
     if (checkBadges()) say('farm_badge', '阳光农场的新徽章解锁啦，快去知识小铺「徽章图鉴」看看！', null);
@@ -1059,7 +1074,12 @@ let photoNext = 0;
 (function photoStep() {
   while (photoNext < VEHICLES.length && photos[photoNext]) photoNext++;
   if (photoNext >= VEHICLES.length) return;
-  ensurePhoto(photoNext++);
+  const idx = photoNext++;
+  ensurePhoto(idx);
+  // 后台补齐车库照片时，若阳光农场正开着，把真实建模图补发过去（不覆盖农场存档）
+  if (farmActive && ['sprinkler', 'dump', 'garbage'].includes(VEHICLES[idx].id)) {
+    document.getElementById('farmFrame')?.contentWindow?.postMessage({ type: 'farm-sync', carPhotos: farmCarPhotos() }, '*');
+  }
   setTimeout(photoStep, 0);
 })();
 
@@ -1075,7 +1095,7 @@ if (location.hash === '#test') {
   window.__t = { controls, goFactory, goTown, rigOf, photos, levels: LEVELS, vehicles: VEHICLES, get account() { return account; }, get race() { return race; }, get adventure() { return adventure; }, get site() { return site; }, get fruit() { return fruit; }, get sea() { return seaActive; }, get repair() { return repair; }, get build() { return buildGame; }, get cur() { return cur; }, get rescue() { return rescue; }, get delivery() { return delivery; }, openRescue, state, hitAt, camera, THREE, renderer, scene,
     get shop() { return shop; }, openShop, openOrders, activeOrder, orders: Orders, openFruit, openAdventure, openRace,
     get make10() { return make10; }, openMake10,
-    get farmActive() { return farmActive; }, openFarm, farmReady,
+    get farmActive() { return farmActive; }, openFarm, farmReady, farmCarPhotos, openSea, closeSea,
     get weather() { return townWeather(); }, setTownWeather,
     get siteShop() { return site?.shop || null; },
     save: { addStars, spendStars, addLot, addRoad, flattenLot, addHouse, paintHouse, moveHouse, recordWord, recordMath, recordTrip, unlockCar, buyShopDecor, fixPart, exportBackupCode, importBackupCode },

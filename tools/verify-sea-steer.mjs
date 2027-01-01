@@ -25,6 +25,7 @@ await page.evaluate(() => document.querySelector('#pkGo')?.click());
 const st = () => page.evaluate(() => window.__mock.state());
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const landLayout = (await st()).layout;
+const landCount = await page.evaluate(() => window.__mock.count());
 
 // 2) 松手也匀速慢慢往前开，不停住，方向不变
 await page.evaluate(() => { window.__mock.reset(); window.__mock.stop(); });
@@ -95,10 +96,10 @@ ok('目标在正后方时认准一边转，不来回摆', signs.size === 1 && !s
 
 // 6) 四边顺边拐弯：贴边朝外时自动拐进场地，不卡死、不越界
 const walls = [
-  { name: '左边', x: 5, y: 366, angle: Math.PI },
-  { name: '右边', x: 2850, y: 366, angle: 0 },
-  { name: '上边', x: 900, y: 270, angle: -Math.PI / 2 },
-  { name: '下边', x: 900, y: 482, angle: Math.PI / 2 },
+  { name: '左边', x: 5, y: landLayout.lanes[1], angle: Math.PI },
+  { name: '右边', x: 2850, y: landLayout.lanes[1], angle: 0 },
+  { name: '上边', x: 900, y: landLayout.lanes[0] - 12, angle: -Math.PI / 2 },
+  { name: '下边', x: 900, y: landLayout.lanes[2] + 14, angle: Math.PI / 2 },
 ];
 for (const w of walls) {
   await page.evaluate((w) => { window.__mock.reset(); window.__mock.place(w.x, w.y, w.angle); }, w);
@@ -141,6 +142,15 @@ ok('竖屏沙滩也占到半个屏幕高', Math.abs(port.layout.wetTop / port.la
 
 ok('横屏沙滩占到半个屏幕高（约 50%）', Math.abs(landLayout.wetTop / landLayout.H - 0.5) < 0.02,
   `wetTop=${landLayout.wetTop}/${landLayout.H}`);
+
+// 9) 沙滩变宽后海产铺开到约 2/3 屏幕，总数与改前一致（不靠加量堆密度）
+for (const [name, lay, total, expected] of [['横屏', landLayout, landCount, 60], ['竖屏', port.layout, await page.evaluate(() => window.__mock.count()), 18]]) {
+  const span = lay.lanes[2] - lay.lanes[0];
+  const beach = lay.H - lay.seaB;
+  ok(`${name}海产从上浅水铺到下干沙（覆盖沙滩带约 2/3）、总数不变`,
+    span / beach >= 0.6 && Math.abs(total - expected) <= 2,
+    `span=${span} beach=${beach} pct=${(span / beach * 100).toFixed(0)}% total=${total}`);
+}
 
 ok('全程无脚本报错', errs.length === 0, errs.join(' | '));
 await browser.close();

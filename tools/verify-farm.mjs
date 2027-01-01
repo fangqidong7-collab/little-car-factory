@@ -99,80 +99,67 @@ await farmFrame.waitForFunction(() => !!window.__farm && window.__farm.state().f
 let fs = await farmFrame.evaluate(() => window.__farm.state());
 ok('父窗口同步星星与农场数据', fs.stars === 500 && fs.farm.plots.length === 2, JSON.stringify({ stars: fs.stars, plots: fs.farm.plots.length }));
 
-// 5) 领养：猫、羊、牛按占格校验
-const k0 = fs.farm.plots[0].key, k1 = fs.farm.plots[1].key;
-const adopt = async (kind, variant, plot, slot, expect) => {
-  await farmFrame.evaluate(([kind, variant, plot, slot]) => {
-    window.__farm.adopt(kind, variant, plot, slot);
-    document.querySelector('#panel button.green')?.click();
-  }, [kind, variant, plot, slot]);
+// 5) 领养：2 猫 + 1 羊 + 1 牛 = 全农场统一容量池 20/24 点
+const adopt = async (kind, variant, expect) => {
+  await farmFrame.evaluate(([kind, variant]) => {
+    window.__farm.adopt(kind, variant);
+    [...document.querySelectorAll('#panel button.green')].find((b) => b.textContent.includes('领养'))?.click();
+  }, [kind, variant]);
   await farmFrame.waitForFunction((n) => window.__farm.state().farm.animals.length === n, expect, { timeout: 5000 });
 };
-await adopt('cat', 'orange', k0, 0, 1);
-await adopt('cat', 'gray', k0, 1, 2);
-await adopt('sheep', undefined, k0, 2, 3);
-await adopt('cow', undefined, k1, 0, 4);
+await adopt('cat', 'orange', 1);
+await adopt('cat', 'gray', 2);
+await adopt('sheep', undefined, 3);
+await adopt('cow', undefined, 4);
 fs = await farmFrame.evaluate(() => window.__farm.state());
-const kinds = fs.farm.animals.map((a) => `${a.kind}:${a.variant || '-'}:${a.plot}:${a.slot}`);
-ok('领养 2 猫 + 1 羊 + 1 牛并按占格落位',
-  fs.farm.animals.length === 4 && kinds.includes('cat:orange:' + k0 + ':0') && kinds.includes('cat:gray:' + k0 + ':1') && kinds.includes('sheep:-:' + k0 + ':2') && kinds.includes('cow:-:' + k1 + ':0'), kinds.join(' '));
+const kinds = fs.farm.animals.map((a) => `${a.kind}:${a.variant || '-'}`);
+ok('领养 2 猫 + 1 羊 + 1 牛进入全农场统一容量池',
+  fs.farm.animals.length === 4 && fs.usedPoints === 20 && fs.totalPoints === 24 &&
+  kinds.includes('cat:orange') && kinds.includes('cat:gray') && kinds.includes('sheep:-') && kinds.includes('cow:-'),
+  `${kinds.join(' ')} ${fs.usedPoints}/${fs.totalPoints}`);
 ok('领养按价格扣星（10+10+40+80=140）', fs.stars === 360, 'stars=' + fs.stars);
-const blocked = await farmFrame.evaluate(() => {
-  const s = window.__farm.state();
-  const cow = s.farm.animals.find((a) => a.kind === 'cow');
-  const cat = s.farm.animals.find((a) => a.kind === 'cat');
-  return { cowBig: !!cow, catSmall: !!cat };
-});
-ok('动物体型按 scale 渲染（猫 0.62 < 羊 0.86 < 牛 1.0）', blocked.cowBig && blocked.catSmall);
+ok('动物体型按 scale 渲染（猫 0.62 < 羊 0.86 < 牛 1.0）',
+  fs.farm.animals.some((a) => a.kind === 'cow') && fs.farm.animals.some((a) => a.kind === 'cat'));
 
-// 6) 源头限次：每只羊每天最多剪 2 次、牛最多挤 2 次、猫最多 2 次小鱼干
-await farmFrame.evaluate(() => {
-  const a = window.__farm.state().farm.animals;
-  const cat = a.find((x) => x.kind === 'cat');
-  const sheep = a.find((x) => x.kind === 'sheep');
-  const cow = a.find((x) => x.kind === 'cow');
-  const run = (id, act) => { window.__farm.doAction(id, act); window.__farm.finish(); };
-  run(cat.id, 'pet'); run(cat.id, 'pet'); run(cat.id, 'pet');
-  run(sheep.id, 'shear'); run(sheep.id, 'shear'); run(sheep.id, 'shear');
-  run(cow.id, 'milk'); run(cow.id, 'milk'); run(cow.id, 'milk');
+// 6) 每 2 小时按有效体型点数统一产出
+await farmFrame.evaluate(async () => {
+  const f = window.__farm.state().farm;
+  for (const a of f.animals) { a.full = 90; a.clean = 90; a.wet = false; }
+  f.lastOutput = 0;
+  window.__farm.sync(window.__farm.state().stars, f);
+  await window.__farm.collectAll();
 });
-await farmFrame.waitForTimeout(200);
+await farmFrame.waitForTimeout(150);
 fs = await farmFrame.evaluate(() => window.__farm.state());
-const cat = fs.farm.animals.find((a) => a.kind === 'cat');
-const sheep = fs.farm.animals.find((a) => a.kind === 'sheep');
-const cow = fs.farm.animals.find((a) => a.kind === 'cow');
-ok('每日限次生效（猫/羊/牛均 2/2，不累积）',
-  cat.count === 2 && sheep.count === 2 && cow.count === 2,
-  JSON.stringify({ cat: cat.count, sheep: sheep.count, cow: cow.count }));
-ok('产出入库正确（鱼 2 / 羊毛 2 / 牛奶 2）',
-  fs.farm.goods.fish === 2 && fs.farm.goods.wool === 2 && fs.farm.goods.milk === 2,
+ok('2 小时统一产出按有效体型点数入库（20 点 → 5 份：鱼 2 / 羊毛 1 / 牛奶 2）',
+  fs.farm.goods.fish === 2 && fs.farm.goods.wool === 1 && fs.farm.goods.milk === 2,
   JSON.stringify(fs.farm.goods));
 
-// 7) 兑换不限次数
+// 7) 一键兑换全部产出
 const beforeStars = fs.stars;
 await farmFrame.evaluate(() => {
   document.querySelector('#tabs button[data-tab="store"]').click();
-  const row = [...document.querySelectorAll('#panel .item')].find((r) => r.textContent.includes('羊毛'));
-  [...row.querySelectorAll('button')].find((b) => b.textContent.includes('换 ★1'))?.click();
+  [...document.querySelectorAll('#panel button.green')].find((b) => b.textContent.includes('一键兑换全部产出'))?.click();
 });
-await farmFrame.waitForFunction(() => window.__farm.state().farm.goods.wool === 1, { timeout: 6000 });
+await farmFrame.waitForFunction((n) => window.__farm.state().stars > n, beforeStars, { timeout: 6000 });
 fs = await farmFrame.evaluate(() => window.__farm.state());
-ok('羊毛兑换星星 +1 且库存 -1', fs.stars === beforeStars + 1 && fs.farm.goods.wool === 1 && fs.farm.goods.fish === 2, JSON.stringify({ stars: fs.stars, wool: fs.farm.goods.wool, fish: fs.farm.goods.fish }));
+ok('一键兑换全部产出加星且清空库存',
+  fs.stars > beforeStars && !fs.farm.goods.fish && !fs.farm.goods.wool && !fs.farm.goods.milk,
+  JSON.stringify({ beforeStars, stars: fs.stars, goods: fs.farm.goods }));
 
-// 8) 装饰顶棚 + 下雨保护
+// 8) 唯一顶棚覆盖 8 点 + 下雨保护：2 猫在棚内、羊与牛淋湿
 await farmFrame.evaluate(() => {
-  document.querySelector('#tabs button[data-tab="decor"]').click();
-  const b = [...document.querySelectorAll('#panel button')].find((x) => x.textContent.includes('★35'));
-  b?.click();
+  document.querySelector('#tabs button[data-tab="facilities"]').click();
+  [...document.querySelectorAll('#panel button')].find((x) => x.textContent.includes('扩至 8 点'))?.click();
 });
-await farmFrame.waitForFunction(() => window.__farm.state().farm.plots[0].decor.includes('roof'), { timeout: 6000 });
+await farmFrame.waitForFunction(() => window.__farm.state().facilities.roof === 1, { timeout: 6000 });
 await farmFrame.evaluate(() => window.__farm.setWeather('rain'));
 await farmFrame.waitForTimeout(150);
 fs = await farmFrame.evaluate(() => window.__farm.state());
-const wetTags = await farmFrame.evaluate(() => [...document.querySelectorAll('.wetTag')].map((n) => n.textContent));
-ok('顶棚按位购买且下雨只淋无顶棚地块',
-  fs.farm.plots[0].decor.includes('roof') && wetTags.length === 1 && wetTags[0] === '淋雨中' && fs.weather === 'rain',
-  JSON.stringify({ decor: fs.farm.plots[0].decor, wetTags }));
+const wets = fs.farm.animals.filter((a) => a.wet).map((a) => a.kind);
+ok('全农场唯一顶棚覆盖 8 点，下雨只淋棚外动物',
+  fs.facilities.roof === 1 && fs.weather === 'rain' && wets.length === 2 && wets.includes('sheep') && wets.includes('cow'),
+  JSON.stringify({ roof: fs.facilities.roof, wets }));
 
 // 9) 触屏手势：pointercancel 后 touchmove 接管
 await farmFrame.evaluate(() => {
@@ -195,14 +182,21 @@ ok('触屏划拉可赚猫粮（手势完成）', fs.farm.goods.catfood >= 1, JSO
 // 10) 退出回写存档
 await farmFrame.evaluate(() => window.__farm.exit());
 await page.waitForTimeout(300);
-const after = await page.evaluate(() => ({
-  active: window.__t.farmActive,
-  stars: window.__t.account.totalStars,
-  animals: window.__t.account.farm.animals.length,
-  goods: window.__t.account.farm.goods,
-  saved: JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).farm.animals.length,
-}));
-ok('退出回小镇并写入存档', !after.active && after.animals === 4 && after.saved === 4 && after.goods.milk === 2, JSON.stringify(after));
+const after = await page.evaluate(() => {
+  const saved = JSON.parse(localStorage.getItem('qiaqia_adventure_v1')).farm;
+  return {
+    active: window.__t.farmActive,
+    stars: window.__t.account.totalStars,
+    animals: window.__t.account.farm.animals.length,
+    goods: window.__t.account.farm.goods,
+    saved: saved.animals.length,
+    roof: saved.facilities?.roof,
+    layoutV: saved.layout?.v,
+  };
+});
+ok('退出回小镇并写入存档（含唯一顶棚与 layout v3）',
+  !after.active && after.animals === 4 && after.saved === 4 && after.roof === 1 && after.layoutV === 3 && after.goods.catfood >= 1,
+  JSON.stringify(after));
 ok('无页面脚本报错', errs.length === 0, errs.join(' | '));
 
 await browser.close();

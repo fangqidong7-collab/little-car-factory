@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>阳光农场 · 车车小镇</title>
+<link rel="icon" href="data:," />
 <style>
 :root { --ink: #4b2b1e; --paper: #fffaf0; --sun: #f6c15a; --red: #d96b5a; --green: #7fbf67; --grass: #b9e29b; --line: #d8c7a5; --muted: #7d6a55; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -42,13 +43,12 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 #yardSky { position: absolute; left: 0; right: 0; top: 0; height: 30%; pointer-events: none;
   background: url('art/scene/sky.webp') center top / 100% 100% no-repeat; }
 #yard.rain #yardSky, #yard.rain #yardGround, #yard.rain #yardScatter { filter: saturate(.7) brightness(.88) hue-rotate(-10deg); }
-#yard.rain::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 14;
-  background-image: repeating-linear-gradient(104deg, rgba(228,244,254,.55) 0 2px, transparent 2px 24px);
-  background-size: 100% 120px; animation: farmRain .6s linear infinite; }
-@keyframes farmRain { from { background-position: 0 0; } to { background-position: -28px 120px; } }
+/* 与主屏车车小镇同源的稀疏斜雨丝（Canvas 粒子），不再用整屏斜纹带 */
+#yardRain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 14; display: none; }
+#yard.rain #yardRain { display: block; }
 #yardFenceBack, #yardFenceBottom { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 6;
   background: url('art/scene/fence-long.webp') left bottom / auto 100% repeat-x; }
-#yardFenceBack { top: 24%; height: 26px; opacity: .88; }
+#yardFenceBack { top: 24%; height: 26px; opacity: .88; z-index: 4; }
 #yardFenceBottom { bottom: 0; height: 70px; }
 .yardSide { position: absolute; top: 24%; bottom: 0; width: 9%; z-index: 6; pointer-events: none; }
 #yardSideL { left: 0; } #yardSideR { right: 0; transform: scaleX(-1); }
@@ -61,20 +61,46 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 #yardStrip { position: absolute; left: 5%; right: 5%; bottom: 10%; height: 14%; border-radius: 18px; pointer-events: none;
   background: repeating-linear-gradient(100deg, rgba(247,238,209,.82) 0 26px, rgba(236,222,183,.82) 26px 28px);
   border: 2px solid rgba(197,160,106,.65); }
-#yardPlotBar { position: absolute; left: 3%; right: 3%; top: 26%; display: flex; gap: 10px; z-index: 5; pointer-events: none; }
-.yardPlot { position: relative; flex: 1; height: 74px; pointer-events: auto; cursor: pointer; }
-.yardPlot.roofed { height: 132px; background: url('art/scene/prop-roof-tall.webp') center / 100% 100% no-repeat; }
+/* 地块只作分区指示；遮雨顶棚全农场只有一座，宽度随覆盖点数变大 */
+#yardPlotBar { position: absolute; left: 9%; right: 9%; top: calc(24% + 14px); height: 46%; display: flex; gap: 0; z-index: 5; pointer-events: none; }
+.yardPlot { position: relative; flex: 1; height: 100%; pointer-events: auto; cursor: pointer; }
+.yardPlot.roofed { background: none; }
+.yardPlot.roofed::after { content: none; }
 .yardPlot.selected { outline: 3px dashed #d96b5a; outline-offset: 2px; border-radius: 10px; }
-.yardPlot .plotTag { position: absolute; left: 4px; bottom: 4px; padding: 2px 8px; border-radius: 99px;
+.yardPlot .plotTag { position: absolute; left: 4px; top: 138px; padding: 2px 8px; border-radius: 99px;
   background: #fff8e6; border: 2px solid #b5823a; font-size: 12px; font-weight: 900; white-space: nowrap; }
 .yardPlot.selected .plotTag { background: var(--sun); border-color: var(--ink); }
-.yardPlot .roofTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
-  background: #fff8e6; border: 2px solid #b5823a; font-size: 11px; font-weight: 900; }
-.yardPlot .wetTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
-  background: #dfe6e8; border: 2px solid #7b9096; color: #455d63; font-size: 11px; font-weight: 900; }
+.yardPlot .roofTag, .yardPlot .wetTag { display: none; }
 .yardPlot .plotLegs { display: none; }
+#yardRoof { position: absolute; z-index: 7; pointer-events: none; transform: translateX(-50%);
+  width: var(--roofW, 30%); height: var(--roofH, 132px); top: calc(24% + 14px); left: 50%;
+  background: url('art/scene/prop-roof-tall.webp') center top / 100% 100% no-repeat;
+  filter: drop-shadow(0 4px 3px rgba(70,55,30,.16)); }
+#yardRoof::after { content: ''; position: absolute; left: 4%; right: 4%; top: 98%; height: 160px;
+  background: linear-gradient(180deg, rgba(112, 86, 56, .11), rgba(112, 86, 56, .01)); pointer-events: none; }
+#yardRoof .roofTag { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); padding: 1px 8px;
+  border-radius: 99px; background: #fff8e6; border: 2px solid #b5823a; font-size: 11px; font-weight: 900; white-space: nowrap; }
+/* 小围栏区域：同类动物默认聚在所属区域里 */
+#yardZones { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.yardZone { position: absolute; border: 3px dashed rgba(139, 175, 96, .9); border-radius: 18px;
+  background: rgba(255, 250, 232, .2); pointer-events: none; }
+.yardZone .zoneTag { position: absolute; left: 6px; top: -13px; padding: 1px 8px; border-radius: 99px;
+  background: #fff8e6; border: 2px solid #8fb974; font-size: 11px; font-weight: 900; white-space: nowrap; }
+.yardZone .zoneResize { display: none; }
+body.layoutMode .yardZone { pointer-events: auto; cursor: grab; border-color: #d99b3a; }
+body.layoutMode .yardZone .zoneResize { display: block; position: absolute; right: -8px; bottom: -8px;
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); background: var(--sun);
+  font-size: 13px; font-weight: 900; line-height: 18px; text-align: center; cursor: nwse-resize; }
 
 #yardProps, #yardAnimals, #yardFx { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+#yardProps { z-index: 9; }
+.petHeart { position: absolute; transform: translate(-50%, -100%); font-size: 26px; font-weight: 900; color: #e86b7a;
+  pointer-events: none; z-index: 20; text-shadow: 0 2px 0 #fff8e6; animation: petUp .9s ease-out forwards; }
+@keyframes petUp {
+  0% { opacity: 0; transform: translate(-50%, -100%) scale(.6); }
+  25% { opacity: 1; transform: translate(-50%, -135%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -230%) scale(.9); }
+}
 .yardProp { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; touch-action: none; }
 .yardProp .propImg { display: block; width: var(--pw, 90px); height: var(--ph, 70px); object-fit: contain;
@@ -96,7 +122,7 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
 .yardAnimal.sel { z-index: 12; }
 .yardAnimal .aura { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); width: var(--aw, 76px); height: 18px;
   border-radius: 50%; background: rgba(255,255,255,.55); z-index: -1; pointer-events: none; }
-.yardAnimal img { display: block; height: calc(150px * var(--scale, 1)); width: auto; max-width: none;
+.yardAnimal img { display: block; height: calc(var(--imgH, 96px) * var(--scale, 1)); width: auto; max-width: none;
   object-fit: contain; pointer-events: none; filter: drop-shadow(0 3px 2px rgba(60,50,30,.16)); }
 .yardAnimal .nameTag { margin-top: -6px; padding: 2px 8px; border-radius: 99px; border: 2px solid var(--ink);
   background: var(--paper); font-size: 12px; font-weight: 900; white-space: nowrap; }
@@ -107,15 +133,53 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
 .yardAnimal .moodBubble.sleep { background: #e6f0ff; border-color: #9db9dd; color: #4a6f9c; }
 .yardAnimal .moodBubble.eat { background: #fff3d8; border-color: #d9a64a; }
 .yardAnimal .moodBubble.sad { background: #ffeaea; border-color: #d99690; color: #a24b45; }
-.yardAnimal .ready { position: absolute; top: -30px; right: -30px; background: var(--sun); border: 2px solid var(--ink);
-  border-radius: 99px; padding: 1px 7px; font-size: 11px; font-weight: 900; white-space: nowrap; z-index: 3; pointer-events: none; }
-.yardAdd { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; cursor: pointer;
-  padding: 8px 14px; border: 2px dashed #8fbe72; border-radius: 99px; background: rgba(255,250,232,.92);
-  font-size: 13px; font-weight: 900; color: #5b7a3a; z-index: 8; }
+.yardAnimal .ready { position: absolute; bottom: -2px; left: calc(100% + 4px); background: var(--sun); border: 2px solid var(--ink);
+  border-radius: 99px; padding: 1px 6px; font-size: 10px; font-weight: 900; white-space: nowrap; z-index: 3; pointer-events: none; }
+.yardAdd { position: absolute; transform: translate(-100%, 0); pointer-events: auto; cursor: pointer;
+  padding: 4px 9px; border: 2px dashed #8fbe72; border-radius: 99px; background: rgba(255,250,232,.94);
+  font-size: 11px; font-weight: 900; color: #5b7a3a; z-index: 8; top: 138px; white-space: nowrap; }
 
-#yardTools { position: absolute; right: 12px; top: 10px; z-index: 16; display: flex; gap: 6px; align-items: center; }
+/* 点小动物浮出的小动作条：轻巧贴身，不弹全屏遮罩 */
+#yardPop { position: absolute; z-index: 18; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  max-width: 84%; padding: 6px 8px; border: 3px solid var(--ink); border-radius: 18px; background: var(--paper);
+  transform: translateX(-50%); box-shadow: 0 4px 0 rgba(75,43,30,.18); }
+#yardPop[hidden] { display: none; }
+#yardPop .popName { font-size: 13px; font-weight: 900; padding: 0 4px; white-space: nowrap; }
+#yardPop button { padding: 5px 10px; font-size: 13px; min-height: 34px; border-radius: 99px; background: #fff5d8; white-space: nowrap; }
+#yardPop button.primary { background: var(--sun); }
+#yardPop button.green { background: #cbeab3; }
+/* 小镇派车：洒水车 / 翻斗车沿院子小路驶过，批量照顾全院子的小动物 */
+#yardDispatch { position: absolute; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.dispatchTruck { position: absolute; transform: translate(-50%, -100%); width: 150px; height: 96px; will-change: left; }
+.dispatchTruck img { width: 100%; height: 100%; display: block; object-fit: contain;
+  filter: drop-shadow(0 4px 3px rgba(70,55,30,.2)); }
+.dispatchTruck .truckWait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; font-weight: 900; color: var(--ink); }
+.dispatchTruck .truckTag { position: absolute; top: -18px; left: 50%; transform: translateX(-50%);
+  padding: 1px 8px; border-radius: 99px; background: #fff6d8; border: 2px solid var(--ink);
+  font-size: 11px; font-weight: 900; white-space: nowrap; }
+.dispatchFx { position: absolute; width: 12px; height: 12px; border-radius: 50%; pointer-events: none;
+  animation: dispatchFx .9s ease-out forwards; }
+.dispatchFx.bubble { background: rgba(255,255,255,.92); border: 2px solid #8cc5de; }
+.dispatchFx.water { background: rgba(150,215,245,.85); border: 2px solid #5aa9d6; }
+.dispatchFx.food { background: #f0c65f; border: 2px solid #b5823a; }
+@keyframes dispatchFx {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(.5); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -54px) scale(1.15); }
+}
+.dispatchCard { background: #eef8ff; border-color: #9dc7df; }
+.dispatchCard .dispatchRow { display: flex; flex-direction: column; gap: 8px; }
+.dispatchCard .dispatchRow button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; min-height: 58px; }
+.dispatchCard .truckPic { width: 58px; height: 38px; object-fit: contain; flex: none; border-radius: 8px; background: rgba(255,255,255,.72); }
+.dispatchCard .truckPic.truckWait { display: grid; place-items: center; font-size: 10px; font-weight: 900; text-align: center; line-height: 1.1; }
+.dispatchCard .truckTxt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.dispatchCard .truckTxt b { font-size: 14px; }
+.dispatchCard .truckTxt small { font-size: 11px; color: var(--muted); font-weight: 800; }
+#yardTools { position: absolute; right: 12px; top: 10px; z-index: 16; display: flex; gap: 6px; align-items: center;
+  flex-wrap: wrap; justify-content: flex-end; max-width: 76%; }
 #yardTools button { padding: 6px 11px; font-size: 13px; min-height: 34px; background: rgba(255,250,238,.95); }
 #yardTools button.on { background: var(--sun); }
+#yardTools button.quick { background: #fff5d8; }
 #yardTip { flex: none; padding: 6px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fffdf6;
   font-size: 13px; font-weight: 900; color: var(--muted); }
 
@@ -190,6 +254,8 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
 #gestureFx { position: absolute; inset: 0; pointer-events: none; }
 .fxDot { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.9);
   border: 2px solid #8cc5de; animation: fxUp .8s ease-out forwards; }
+.fxDot.water { background: rgba(150,215,245,.85); border-color: #5aa9d6; }
+.fxDot.sparkle { width: auto; height: auto; background: transparent; border: 0; color: #f0be4d; font-size: 20px; }
 @keyframes fxUp { to { transform: translateY(-70px) scale(.4); opacity: 0; } }
 .progress { height: 16px; margin: 12px 0; border: 3px solid var(--ink); border-radius: 99px; background: #eee5d2; overflow: hidden; }
 .progress i { display: block; height: 100%; width: 0%; background: var(--green); transition: width .12s linear; }
@@ -204,9 +270,30 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
   #main { flex-direction: column; }
   #side { width: auto; flex: none; height: 42%; border-left: 0; border-top: 3px solid var(--ink); }
   #yardWrap { padding: 6px; }
-  .yardAnimal img { height: calc(118px * var(--scale, 1)); }
-  .yardPlot { height: 58px; }
+  .yardPlot .plotTag { top: 114px; }
+  .yardAdd { top: 114px; }
+  #tabs button { font-size: 13px; padding: 7px 2px; }
+  #yardRoof { height: var(--roofH, 108px); }
+  #yardTools button { padding: 4px 8px; font-size: 12px; min-height: 30px; }
 }
+/* 总览与照顾周期 */
+.statGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+.statBox { padding: 8px 10px; border: 2px solid var(--line); border-radius: 12px; background: #fffdf6; }
+.statBox b { display: block; font-size: 17px; }
+.statBox small { display: block; font-size: 11px; color: var(--muted); font-weight: 800; }
+.careSteps { display: flex; gap: 6px; margin: 8px 0; }
+.careSteps span { flex: 1; padding: 7px 4px; text-align: center; border: 2px solid var(--line); border-radius: 10px;
+  background: #f6f0e2; font-size: 13px; font-weight: 900; }
+.careSteps span.done { background: #cbeab3; border-color: #7fbf67; }
+.coverBar { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 900; margin: 6px 0; }
+.coverBar span { width: 62px; flex: none; }
+.coverBar i { flex: 1; height: 10px; border: 2px solid var(--ink); border-radius: 99px; background: #eee5d2; overflow: hidden; }
+.coverBar i b { display: block; height: 100%; background: #8fc974; }
+.coverBar i b.short { background: var(--red); }
+.coverBar em { font-style: normal; width: 62px; text-align: right; color: var(--muted); }
+.payLine { padding: 8px 10px; border-radius: 12px; background: #fff2cc; border: 2px solid #d9a64a;
+  font-size: 13px; font-weight: 900; margin: 8px 0; }
+.sellBtn { padding: 4px 8px; font-size: 12px; min-height: 32px; background: #ffe8e0; }
 </style>
 </head>
 <body>
@@ -228,25 +315,36 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
         <div id="yardFenceBack"></div>
         <div id="yardSideL" class="yardSide"></div>
         <div id="yardSideR" class="yardSide"></div>
+        <div id="yardZones"></div>
         <div id="yardPlotBar"></div>
+        <div id="yardRoof" hidden></div>
         <div id="yardProps"></div>
         <div id="yardAnimals"></div>
+        <div id="yardDispatch"></div>
+        <div id="yardPop" hidden></div>
         <div id="yardFx"></div>
+        <canvas id="yardRain"></canvas>
         <div id="yardFenceBottom"></div>
         <div id="yardTools">
+          <button id="dispatchFeedBtn" class="quick" type="button" title="派小镇翻斗车补 4 小时货并喂食">🚚 翻斗车</button>
+          <button id="dispatchWashBtn" class="quick" type="button" title="派小镇洒水车批量洗澡">🚿 洒水车</button>
+          <button id="dispatchScoopBtn" class="quick" type="button" title="派小镇垃圾车批量铲屎清圈">🗑 垃圾车</button>
+          <button id="collectAllBtn" class="quick" type="button" title="一键收取产物（不发照顾报酬）">📦 收产物</button>
           <button id="layoutBtn" type="button">布置院子</button>
           <button id="resetLayoutBtn" type="button" hidden>恢复默认</button>
           <button id="sideToggle" type="button">展开照顾栏</button>
         </div>
       </div>
-      <div id="yardTip" class="fieldTip">点地块标签选地块添装饰，点小动物摸摸它，点食盆喂食、点猫砂盆铲屎；「布置院子」可拖动装饰位置。</div>
+      <div id="yardTip" class="fieldTip">喂、洗、铲屎三辆车都到齐才发照顾报酬；只收产物只拿产物钱。点小动物直接摸摸，「布置院子」可拖动设施与小围栏。</div>
     </section>
     <aside id="side">
       <div id="sideHead"><b>照顾面板</b><button id="sideCollapse" type="button" class="soft">收起 ›</button></div>
       <div id="tabs">
-        <button type="button" data-tab="care" class="on">照顾</button>
+        <button type="button" data-tab="overview" class="on">总览</button>
+        <button type="button" data-tab="care">照顾</button>
+        <button type="button" data-tab="facilities">设施</button>
+        <button type="button" data-tab="adopt">动物</button>
         <button type="button" data-tab="store">仓库</button>
-        <button type="button" data-tab="decor">装饰</button>
       </div>
       <div id="panel"></div>
     </aside>

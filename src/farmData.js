@@ -4,7 +4,8 @@ import {
   cellKey, inGrid, isLot, isRoad, gridCode, isFarmCell, houseAt, isFactoryGround, isOrderShopCell,
 } from './account.js';
 import {
-  FARM_ACTIVATE_STARS, FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_DECOR, todayKey,
+  FARM_ACTIVATE_STARS, FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_MAX_PLOTS,
+  FARM_FACILITIES, FARM_DECOR, facilityNextTier, todayKey,
 } from '../farm/config.js';
 
 const parseKey = (k) => { const m = /^(-?\d+),(-?\d+)$/.exec(k); return m ? [Number(m[1]), Number(m[2])] : null; };
@@ -97,10 +98,10 @@ export function farmClaim(keys) {
   return true;
 }
 
-// 扩容：选与现有农场相邻的一块空地（已有建筑须先由孩子主动搬家）
+// 扩容：选与现有农场相邻的一块空地（已有建筑须先由孩子主动搬家）；最多 5 块
 export function farmExpand(key) {
   const f = account.farm;
-  if (!f.active || !f.plots.length) return false;
+  if (!f.active || !f.plots.length || f.plots.length >= FARM_MAX_PLOTS) return false;
   const p = parseKey(key);
   if (!p || !farmPickable(p[0], p[1])) return false;
   if (!f.plots.some((pl) => adjacent([pl.gx, pl.gz], p))) return false;
@@ -125,19 +126,20 @@ export function farmNeighbors() {
   return [...out];
 }
 
-// 按位购买装饰
+// 设施扩建：每类仅一座，按档位扩大覆盖，不按地块重复购买
 export function farmBuyDecor(key, decorId) {
   const f = account.farm;
-  const d = FARM_DECOR[decorId];
-  const pl = f.plots.find((p) => p.key === key);
-  if (!d || !pl || pl.decor.includes(decorId)) return false;
-  if (!spendStars(d.price)) return false;
-  pl.decor.push(decorId);
+  if (!FARM_FACILITIES[decorId]) return false;
+  const next = facilityNextTier(f.facilities, decorId);
+  if (!next || !spendStars(next.price)) return false;
+  f.facilities ||= {};
+  f.facilities[decorId] = next.level;
+  if (decorId === 'roof') for (const a of f.animals || []) a.wet = false;
   persistAccount();
   return true;
 }
 
-// 农场页回写动物/耗材/装饰状态（只接受白名单字段）
+// 农场页回写动物/耗材/布局/设施/区域/照顾周期状态（只接受白名单字段）
 export function farmSave(data) {
   const f = account.farm;
   if (!f.active || !data || typeof data !== 'object') return false;
@@ -149,6 +151,39 @@ export function farmSave(data) {
       if (cur && Array.isArray(p.decor)) cur.decor = [...new Set(p.decor.filter((x) => typeof x === 'string'))].slice(0, 12);
     }
   }
+  if (data.facilities && typeof data.facilities === 'object') {
+    f.facilities ||= {};
+    for (const id of Object.keys(FARM_FACILITIES)) {
+      f.facilities[id] = Math.max(0, Math.min(FARM_FACILITIES[id].tiers.length, Math.floor(Number(data.facilities[id]) || 0)));
+    }
+  }
+  if (data.layout && typeof data.layout === 'object') {
+    const L = data.layout;
+    f.layout = {
+      v: 3,
+      props: L.props && typeof L.props === 'object' ? { ...L.props } : (f.layout?.props || {}),
+      animals: L.animals && typeof L.animals === 'object' ? { ...L.animals } : (f.layout?.animals || {}),
+      zones: Array.isArray(L.zones) ? L.zones.slice(0, 9) : (f.layout?.zones || []),
+    };
+  }
+  if (Array.isArray(data.zones)) {
+    f.zones = data.zones.filter((z) => z && typeof z.id === 'string' && /^z-[a-z-]{1,24}$/.test(z.id)).slice(0, 9).map((z) => ({
+      id: z.id.slice(0, 24), kind: typeof z.kind === 'string' ? z.kind.slice(0, 24) : '',
+      x: Math.max(5, Math.min(90, Math.floor(Number(z.x) || 9))),
+      y: Math.max(30, Math.min(80, Math.floor(Number(z.y) || 42))),
+      w: Math.max(10, Math.min(90, Math.floor(Number(z.w) || 30))),
+      h: Math.max(10, Math.min(55, Math.floor(Number(z.h) || 34))),
+    }));
+  }
+  if (data.cycle && typeof data.cycle === 'object') {
+    const c = data.cycle;
+    f.cycle = {
+      key: typeof c.key === 'string' ? c.key.slice(0, 24) : '',
+      fed: c.fed === true, washed: c.washed === true, scooped: c.scooped === true, paid: c.paid === true,
+    };
+  }
+  if (Number.isFinite(data.lastRestock)) f.lastRestock = Math.max(0, Math.floor(data.lastRestock));
+  if (Number.isFinite(data.lastOutput)) f.lastOutput = Math.max(0, Math.floor(data.lastOutput));
   if (Number.isFinite(data.careDays)) f.careDays = Math.max(0, Math.min(9999, Math.floor(data.careDays)));
   const d = data.daily;
   if (d && typeof d === 'object' && typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day)) {

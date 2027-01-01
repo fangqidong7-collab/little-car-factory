@@ -1,4 +1,4 @@
-// 阳光农场体型容量专项回归：1 猫=2 兔=4 荷兰猪/鹦鹉，1 兔=2 荷兰猪=2 鹦鹉，狗=猫，马=牛
+// 阳光农场体型点数专项回归：1 猫=2 兔=4 荷兰猪/鹦鹉，统一容量池与 4h 补货 / 2h 产出 / 30~50★ 净收益
 import { chromium } from 'playwright-core';
 const BASE = process.env.VERIFY_BASE || 'http://127.0.0.1:8080/';
 const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox'] });
@@ -10,43 +10,37 @@ const ok = (n, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extr
 await page.goto(BASE + 'farm/index.html');
 await page.waitForFunction(() => !!window.__farm, { timeout: 8000 });
 
-// 1) 配置层换算校验
+// 1) 配置层体型点数换算与经济模型
 const cap = await page.evaluate(async () => {
   const m = await import('./config.js');
-  const K = '0,0';
-  const mk = (kind, slot) => ({ kind, plot: K, slot });
-  const fits = (kind, list, slot = 0) => m.farmCanPlace(kind, K, slot, list);
-  const used = (list) => m.farmCapUsed(K, list);
+  const caps = Object.fromEntries(Object.entries(m.FARM_ANIMALS).map(([k, v]) => [k, v.cap]));
+  const total = (n) => m.farmCapTotal(Array.from({ length: n }, (_, i) => ({ key: `${i},0` })));
+  const used = (list) => m.farmCapUsedTotal(list);
   return {
-    caps: Object.fromEntries(Object.entries(m.FARM_ANIMALS).map(([k, v]) => [k, v.cap])),
-    perUnit: m.FARM_CAP_PER_UNIT,
-    units: m.FARM_UNITS_PER_PLOT,
-    names: Object.fromEntries(Object.entries(m.FARM_ANIMALS).map(([k, v]) => [k, v.name])),
-    catBlocksRabbit: !fits('rabbit', [mk('cat', 0)], 0),
-    twoRabbitsFillUnit: used([mk('rabbit', 0), mk('rabbit', 0)])[0] === 4,
-    twoRabbitsBlockCat: !fits('cat', [mk('rabbit', 0), mk('rabbit', 0)], 0),
-    twoGuineaHalfUnit: used([mk('guinea-pig', 0), mk('guinea-pig', 0)])[0] === 2,
-    twoParrotHalfUnit: used([mk('parrot', 0), mk('parrot', 0)])[0] === 2,
-    rabbitPlusTwoGuineaFull: used([mk('rabbit', 0), mk('guinea-pig', 0), mk('guinea-pig', 0)])[0] === 4,
-    rabbitPlusTwoParrotFull: used([mk('rabbit', 0), mk('parrot', 0), mk('parrot', 0)])[0] === 4,
-    threeCatsFull: used([mk('cat', 0), mk('cat', 1), mk('cat', 2)]).every((v) => v === 4),
-    fourCatsFit: fits('cat', [mk('cat', 0), mk('cat', 1), mk('cat', 2), mk('cat', 0)], 0),
-    twelveGuineaFull: used(Array.from({ length: 12 }, (_, i) => mk('guinea-pig', Math.floor(i / 4)))),
-    cowBlocksHorse: !fits('horse', [mk('cow', 0)], 0),
-    horseBlocksCow: !fits('cow', [mk('horse', 0)], 0),
+    caps, perPlot: m.FARM_CAP_PER_PLOT, maxPlots: m.FARM_MAX_PLOTS,
+    onePlot: total(1), fivePlots: total(5),
+    catTwoRabbits: caps.cat === 2 * caps.rabbit,
+    rabbitTwoGuinea: caps.rabbit === 2 * caps['guinea-pig'],
+    rabbitTwoParrot: caps.rabbit === 2 * caps.parrot,
+    dogCat: caps.dog === caps.cat, horseCow: caps.horse === caps.cow,
+    twelveGuinea: used(Array.from({ length: 12 }, () => ({ kind: 'guinea-pig' }))),
+    restock24: m.restockUnitsOf(24), output24: m.outputUnitsOf(24), pay24: m.carePayOf(24),
+    net24: m.targetCareNetOf(24), net60: m.targetCareNetOf(60),
   };
 });
-ok('体型容量点配置正确',
-  cap.perUnit === 4 && cap.caps['guinea-pig'] === 1 && cap.caps.parrot === 1 &&
-  cap.caps.rabbit === 2 && cap.caps.turtle === 2 && cap.caps.cat === 4 &&
-  cap.caps.dog === 4 && cap.caps.sheep === 4 && cap.caps.cow === 8 && cap.caps.horse === 8,
+ok('体型点数配置正确',
+  cap.perPlot === 12 && cap.maxPlots === 5 && cap.onePlot === 12 && cap.fivePlots === 60 &&
+  cap.caps['guinea-pig'] === 1 && cap.caps.parrot === 1 && cap.caps.rabbit === 2 && cap.caps.turtle === 2 &&
+  cap.caps.cat === 4 && cap.caps.dog === 4 && cap.caps.sheep === 4 && cap.caps.cow === 8 && cap.caps.horse === 8,
   JSON.stringify(cap.caps));
-ok('1 猫 = 2 兔（双向等价）', cap.catBlocksRabbit && cap.twoRabbitsFillUnit && cap.twoRabbitsBlockCat);
-ok('1 兔 = 2 荷兰猪 = 2 鹦鹉', cap.twoGuineaHalfUnit && cap.twoParrotHalfUnit && cap.rabbitPlusTwoGuineaFull && cap.rabbitPlusTwoParrotFull);
-ok('1 狗 = 1 猫，1 马 = 1 牛', cap.caps.dog === cap.caps.cat && cap.cowBlocksHorse && cap.horseBlocksCow);
-ok('一块地 12 点可塞 12 只荷兰猪', cap.twelveGuineaFull.every((v) => v === 4), JSON.stringify(cap.twelveGuineaFull));
+ok('1 猫 = 2 兔 = 4 荷兰猪 = 4 鹦鹉，1 狗 = 1 猫，1 马 = 1 牛',
+  cap.catTwoRabbits && cap.rabbitTwoGuinea && cap.rabbitTwoParrot && cap.dogCat && cap.horseCow);
+ok('12 点可塞 12 只荷兰猪，一次补 4h 货、每 2h 产出、单次净收益 30~50★',
+  cap.twelveGuinea === 12 && cap.restock24 === 5 && cap.output24 === 12 && cap.pay24 === 40 &&
+  cap.net24 >= 30 && cap.net24 <= 50 && cap.net60 >= 30 && cap.net60 <= 50,
+  JSON.stringify({ restock24: cap.restock24, output24: cap.output24, pay24: cap.pay24, net24: cap.net24, net60: cap.net60 }));
 
-// 2) 页面领养端到端：点入口 -> 选荷兰猪 -> 领养 -> 扣星与渲染
+// 2) 页面领养端到端：统一容量池 + 新文案
 const today = await page.evaluate(() => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -55,24 +49,27 @@ await page.evaluate((today) => {
   window.__farm.sync(500, {
     active: true, day: today, weather: 'sunny', careDays: 1,
     daily: { day: today, care: 0, harvest: 0, happy: 0, claimed: [] },
-    goods: { litter: 10, catfood: 10, grass: 10, fish: 0, wool: 0, milk: 0, carrot: 0, egg: 0, apple: 0 },
-    layout: { props: {}, animals: {} },
+    goods: { litter: 10, catfood: 10, grass: 10 },
+    layout: { v: 3, props: {}, animals: {}, zones: [] },
+    facilities: { roof: 0, trough: 0, hay: 0, windmill: 0 },
+    zones: [], cycle: { key: '', fed: false, washed: false, scooped: false, paid: false }, lastRestock: 0, lastOutput: 0,
     plots: [{ key: '0,0', decor: [] }],
     animals: [],
   });
 }, today);
 await page.waitForTimeout(150);
 const addText = await page.textContent('#yardAnimals .yardAdd');
-ok('领养入口显示剩余容量', addText.includes('12/12'), addText);
+ok('领养入口显示全农场容量池 0/12 点', addText.includes('0/12 点'), addText);
 
 await page.click('#yardAnimals .yardAdd');
 const opts = await page.evaluate(() => ({
   count: document.querySelectorAll('#panel .animalOpt').length,
   labels: [...document.querySelectorAll('#panel .animalOpt small')].map((n) => n.textContent),
 }));
-ok('领养面板列出 9 种动物及容量文案',
-  opts.count === 9 && opts.labels.some((x) => x.includes('1/4 格')) && opts.labels.some((x) => x.includes('半格')) && opts.labels.some((x) => x.includes('2 格')),
-  JSON.stringify(opts));
+ok('领养面板列出 9 种动物及按体型点数/2h 产出的文案',
+  opts.count === 9 && opts.labels.some((x) => x.includes('占 1 点')) && opts.labels.some((x) => x.includes('占 8 点')) &&
+  opts.labels.every((x) => x.includes('每 2 小时产出')),
+  JSON.stringify(opts.labels.slice(0, 3)));
 
 const adoptOne = async (name) => {
   if (await page.locator('#yardAnimals .yardAdd').count()) await page.click('#yardAnimals .yardAdd');
@@ -80,12 +77,12 @@ const adoptOne = async (name) => {
     const opt = [...document.querySelectorAll('#panel .animalOpt')].find((x) => x.textContent.includes(n));
     opt?.click();
   }, name);
-  await page.waitForTimeout(50);
+  await page.waitForTimeout(40);
   await page.evaluate(() => {
-    const b = [...document.querySelectorAll('#panel button.green')].find((x) => x.textContent.includes('颗星领养'));
+    const b = [...document.querySelectorAll('#panel button.green')].find((x) => x.textContent.includes('领养 荷兰猪'));
     b?.click();
   });
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(60);
 };
 
 await adoptOne('荷兰猪');
@@ -95,15 +92,16 @@ ok('领养荷兰猪扣 5★ 且渲染', st1.stars === 495 && st1.farm.animals.le
 const gpImg = await page.getAttribute('#yardAnimals .yardAnimal img', 'src');
 ok('荷兰猪使用新状态/站立素材', gpImg.includes('guinea-pig'), gpImg);
 
-// 再领 11 只荷兰猪，把整块地 12 点塞满；第 13 只应被阻止
 for (let i = 0; i < 11; i++) await adoptOne('荷兰猪');
 const full = await page.evaluate(() => ({
+  used: window.__farm.state().usedPoints,
+  total: window.__farm.state().totalPoints,
   animals: window.__farm.state().farm.animals.length,
   stars: window.__farm.state().stars,
-  add: document.querySelectorAll('#yardAnimals .yardAdd').length,
+  canMore: window.__farm.canAdopt('guinea-pig'),
 }));
-ok('一块地塞满 12 只荷兰猪后 closing 入口消失',
-  full.animals === 12 && full.stars === 500 - 12 * 5 && full.add === 0,
+ok('一块地 12 点塞满 12 只荷兰猪后不可再领养',
+  full.used === 12 && full.total === 12 && full.animals === 12 && full.stars === 500 - 12 * 5 && !full.canMore,
   JSON.stringify(full));
 
 // 3) 新动物全部 5 态素材可访问（站立 + 4 态）

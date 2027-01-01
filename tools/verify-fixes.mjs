@@ -16,15 +16,25 @@ const ok = (n, v, extra='') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extra)
   const r = await page.evaluate(() => { const h = document.querySelector('#hero').getBoundingClientRect(); return { x: h.x + h.width/2, y: h.y + h.height/2 }; });
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x, y: r.y, id: 1 }] });
+  let peak = 0;
   for (let i = 1; i <= 8; i++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + i * 25, y: r.y + i * 4, id: 1 }] });
     await page.waitForTimeout(20);
+    peak = Math.max(peak, await page.evaluate(() => window.__mock.state().speed));
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(120);
   const after = await page.evaluate(() => window.__mock.state().heroX);
   ok('平板触屏无 pointercancel', cancels === 0, 'cancels=' + cancels);
-  ok('平板跟手位移 150~210px', after - before > 140 && after - before < 220, 'dx=' + (after - before).toFixed(1));
+  ok('平板跟手且速度受控（不瞬移）', after - before > 55 && after - before < 200 && peak <= 430,
+    `dx=${(after - before).toFixed(1)} peak=${peak}`);
+  // 点按远处目标：也走限速 + 柔和加速，不瞬移
+  const m0 = await page.evaluate(() => window.__mock.state().heroX);
+  await page.evaluate(() => window.__mock.moveTo(900));
+  await page.waitForTimeout(80);
+  const m1 = await page.evaluate(() => window.__mock.state());
+  ok('点按远处目标受限速（80ms 内不瞬移）', m1.heroX - m0 < 50 && m1.speed <= 430,
+    `dx=${(m1.heroX - m0).toFixed(1)} speed=${m1.speed}`);
   await ctx.close();
 }
 
@@ -47,7 +57,7 @@ const ok = (n, v, extra='') => { console.log((v ? 'PASS ' : 'FAIL ') + n, extra)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(120);
   const after = await page.evaluate(() => window.__mock.state().heroX);
-  ok('老 WebView(无 PointerEvent) touch 跟手', after - before > 140, 'dx=' + (after - before).toFixed(1));
+  ok('老 WebView(无 PointerEvent) touch 跟手', after - before > 55 && after - before < 200, 'dx=' + (after - before).toFixed(1));
   await ctx.close();
 }
 

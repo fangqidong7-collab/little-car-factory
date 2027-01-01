@@ -34,9 +34,27 @@ export const FARM_ANIMALS = {
     care: ['feed_cat', 'litter', 'wash', 'pet'],
     harvest: { good: 'fish', daily: 2, growMin: 20, action: 'pet' },
     art: 'farm/art/cat-orange.png',
+    states: {
+      eat: 'farm/art/states/cat-orange-eat.png',
+      sleep: 'farm/art/states/cat-orange-sleep.png',
+      happy: 'farm/art/states/cat-orange-happy.png',
+      sad: 'farm/art/states/cat-orange-sad.png',
+    },
     variants: [
-      { id: 'orange', name: '橘猫',   art: 'farm/art/cat-orange.png' },
-      { id: 'gray',   name: '灰白猫', art: 'farm/art/cat-gray.png' },
+      { id: 'orange', name: '橘猫',   art: 'farm/art/cat-orange.png',
+        states: {
+          eat: 'farm/art/states/cat-orange-eat.png',
+          sleep: 'farm/art/states/cat-orange-sleep.png',
+          happy: 'farm/art/states/cat-orange-happy.png',
+          sad: 'farm/art/states/cat-orange-sad.png',
+        } },
+      { id: 'gray',   name: '灰白猫', art: 'farm/art/cat-gray.png',
+        states: {
+          eat: 'farm/art/states/cat-gray-eat.png',
+          sleep: 'farm/art/states/cat-gray-sleep.png',
+          happy: 'farm/art/states/cat-gray-happy.png',
+          sad: 'farm/art/states/cat-gray-sad.png',
+        } },
     ],
   },
   sheep: {
@@ -44,6 +62,12 @@ export const FARM_ANIMALS = {
     care: ['feed_grass', 'wash', 'shear'],
     harvest: { good: 'wool', daily: 2, growMin: 25, action: 'shear' },
     art: 'farm/art/sheep.png',
+    states: {
+      eat: 'farm/art/states/sheep-eat.png',
+      sleep: 'farm/art/states/sheep-sleep.png',
+      happy: 'farm/art/states/sheep-happy.png',
+      sad: 'farm/art/states/sheep-sad.png',
+    },
     optionalArt: { woolly: 'farm/art/sheep-woolly.png' },
   },
   cow: {
@@ -51,6 +75,12 @@ export const FARM_ANIMALS = {
     care: ['feed_grass', 'wash', 'milk'],
     harvest: { good: 'milk', daily: 2, growMin: 20, action: 'milk' },
     art: 'farm/art/cow.png',
+    states: {
+      eat: 'farm/art/states/cow-eat.png',
+      sleep: 'farm/art/states/cow-sleep.png',
+      happy: 'farm/art/states/cow-happy.png',
+      sad: 'farm/art/states/cow-sad.png',
+    },
   },
 };
 
@@ -110,6 +140,22 @@ export const animalArt = (id, variant) => {
   const d = FARM_ANIMALS[id];
   if (!d) return '';
   return d.variants?.find((v) => v.id === variant)?.art || d.art;
+};
+// 状态素材：eat 吃东西 / sleep 睡觉 / happy 开心 / sad 难过；无对应状态时回退默认站立图
+export const animalStateArt = (id, variant, state) => {
+  const d = FARM_ANIMALS[id];
+  if (!d || !state) return '';
+  const v = d.variants?.find((x) => x.id === variant);
+  return (v?.states || d.states)?.[state] || '';
+};
+// 由真实照顾状态推导显示哪张状态图；行为态（a.state）优先，其次淋雨/脏/饿/心情
+export const animalStateOf = (a, wet = false) => {
+  if (!a) return '';
+  if (['eat', 'sleep', 'happy', 'sad'].includes(a.state)) return a.state;
+  if (wet || clamp100(a.clean) < 25 || clamp100(a.mood) < 25) return 'sad';
+  if (clamp100(a.full) < 25) return 'eat';
+  if (clamp100(a.mood) >= 80) return 'happy';
+  return '';
 };
 export const goodDef = (id) => FARM_GOODS[id] || null;
 export const actionDef = (id) => FARM_ACTIONS[id] || null;

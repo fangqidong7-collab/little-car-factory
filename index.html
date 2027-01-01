@@ -211,12 +211,15 @@
       <button id="siteMove" type="button">搬房子</button>
     </div>
     <div id="siteZoomBar" hidden>
-      <button id="siteZoomIn" type="button" aria-label="放大">＋</button>
-      <button id="siteZoomOut" type="button" aria-label="缩小">－</button>
-      <div class="rotRow">
-        <button id="siteRotL" type="button" aria-label="向左转小镇">↶</button>
-        <button id="siteRotR" type="button" aria-label="向右转小镇">↷</button>
-        <button id="siteRot0" type="button" aria-label="回正视角">正</button>
+      <div class="miniStack">
+        <button id="siteZoomIn" type="button" aria-label="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="siteZoomOut" type="button" aria-label="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      </div>
+      <button id="siteCamBtn" class="camBtn" type="button" aria-label="视角设置" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path class="solid" d="m15.5 8.5-2 5-5 2 2-5z"/></svg></button>
+      <div class="popRot" hidden>
+        <button id="siteRotL" type="button" aria-label="向左转小镇"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7a8 8 0 1 1-1.6 9"/><path d="M3 4v4h4"/></svg></button>
+        <button id="siteRot0" type="button" aria-label="回正视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/></svg></button>
+        <button id="siteRotR" type="button" aria-label="向右转小镇"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7a8 8 0 1 0 1.6 9"/><path d="M21 4v4h-4"/></svg></button>
       </div>
     </div>
     <div id="siteRoadBox" hidden>

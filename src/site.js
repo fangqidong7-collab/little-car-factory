@@ -22,6 +22,8 @@ const TASK_STARS = 1; // 每完成一个工程任务拿 1 颗星，盖房和修�
 const HINT_AFTER = 5; // 几秒没动就用小手演示一次
 const MAX_CRUISE = 5; // 小镇里同时逛街的车最多几辆
 const CAR_GAP = 14; // 上路时和已有车至少隔这么远
+const LANE_OFF = 1.35; // 靠右行驶的车道偏移（米）
+const U_TURN_WAIT = 0.55; // 死路掉头先原地转身，不倒车
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const dirYaw = (dx, dz) => dx > 0 ? 0 : dx < 0 ? Math.PI : dz > 0 ? -Math.PI / 2 : Math.PI / 2;
 const RING_BUILT = 1.5; // 房子刚盖好，回到地图很快就有电话
@@ -224,11 +226,24 @@ export class Site {
     // 工具栏：点亮能扩张的格子，让孩子自己选
     $('#siteAdd').onclick = () => { sfx.pop(); this.beginAdd('lot'); };
     $('#siteRoad').onclick = () => { sfx.pop(); this.beginAdd('road'); };
+    // 视角控件：罗盘展开/收起旋转三连，选完或点空白处自动收起
+    const camBtn = $('#siteCamBtn');
+    const popRot = $('#siteZoomBar .popRot');
+    this.closeRot = () => { popRot.hidden = true; camBtn.setAttribute('aria-expanded', 'false'); };
+    camBtn.onclick = () => {
+      const open = popRot.hidden;
+      popRot.hidden = !open;
+      camBtn.setAttribute('aria-expanded', String(open));
+      sfx.click();
+    };
+    document.addEventListener('pointerdown', (e) => {
+      if (!popRot.hidden && !$('#siteZoomBar').contains(e.target)) this.closeRot();
+    });
     $('#siteZoomIn').onclick = () => { this.zoomTo = clamp(this.zoomTo * 0.8, ZOOM_MIN, ZOOM_MAX); this.touch(); sfx.click(); };
     $('#siteZoomOut').onclick = () => { this.zoomTo = clamp(this.zoomTo * 1.25, ZOOM_MIN, ZOOM_MAX); this.touch(); sfx.click(); };
-    $('#siteRotL').onclick = () => { this.yawTo += Math.PI / 4; this.touch(); sfx.click(); };
-    $('#siteRotR').onclick = () => { this.yawTo -= Math.PI / 4; this.touch(); sfx.click(); };
-    $('#siteRot0').onclick = () => { this.yawTo = 0; this.touch(); sfx.click(); };
+    $('#siteRotL').onclick = () => { this.yawTo += Math.PI / 4; this.touch(); sfx.click(); this.closeRot(); };
+    $('#siteRotR').onclick = () => { this.yawTo -= Math.PI / 4; this.touch(); sfx.click(); this.closeRot(); };
+    $('#siteRot0').onclick = () => { this.yawTo = 0; this.touch(); sfx.click(); this.closeRot(); };
     $('#siteMove').onclick = () => {
       const on = !this.moving;
       if (on) this.setMode(null);
@@ -901,7 +916,8 @@ export class Site {
     const dirs = this.roadDirs(start.gx, start.gz).filter(([dx, dz]) => !this.outOfView((start.gx + dx) * CELL, (start.gz + dz) * CELL));
     if (!dirs.length) return;
     const [dx, dz] = mix(dirs)[0];
-    const x = start.x - dz * 1.35, z = start.z + dx * 1.35;
+    const ox = -dz * LANE_OFF, oz = dx * LANE_OFF;
+    const x = start.x + ox, z = start.z + oz;
     if (this.traffic.some((c) => Math.hypot(c.x - x, c.z - z) < CAR_GAP)) return;
     for (let n = 0; n < VEHICLES.length; n++) {
       const i = this.turn++ % VEHICLES.length;
@@ -915,7 +931,7 @@ export class Site {
       this.map.add(rig.root);
       const yaw = dirYaw(dx, dz);
       rig.root.rotation.set(0, yaw, 0);
-      this.traffic.push({ i, rig, k, gx: start.gx, gz: start.gz, dx, dz, t: 0, x, z, yaw, speed: 5 + Math.random() * 1.6, hurt: brokenParts(id).length > 0, hop: 0 });
+      this.traffic.push({ i, rig, k, gx: start.gx, gz: start.gz, dx, dz, t: 0, x, z, ox, oz, turnWait: 0, yaw, speed: 5 + Math.random() * 1.6, hurt: brokenParts(id).length > 0, hop: 0 });
       return;
     }
   }
@@ -929,10 +945,19 @@ export class Site {
     // 出去逛街的车，停车楼里就先空着
     this.tower.userData.slots.children.forEach((m) => { m.visible = !this.traffic.some((c) => c.i === m.userData.car); });
     for (const c of [...this.traffic]) {
-      const v = dt * c.speed;
+      // 死路掉头时先原地转 180°，车头转过来再起步，绝不倒着走
+      let v = dt * c.speed;
+      if (c.turnWait > 0) {
+        c.turnWait = Math.max(0, c.turnWait - dt);
+        v = 0;
+      }
+      const prevT = c.t;
       c.t += v / CELL;
       let gone = false;
       while (c.t >= 1) {
+        // 用上一帧中心做转向锚点，保证路口转向时本帧不往回退
+        const oldX = (c.gx + c.dx * prevT) * CELL;
+        const oldZ = (c.gz + c.dz * prevT) * CELL;
         c.t -= 1;
         c.gx += c.dx; c.gz += c.dz;
         if (!isRoad(c.gx, c.gz) || this.outOfView(c.gx * CELL, c.gz * CELL)) { gone = true; break; }
@@ -941,17 +966,35 @@ export class Site {
         const turns = dirs.filter(([dx, dz]) => dx !== -c.dx || dz !== -c.dz); // 只有死路才掉头
         let pick = straight;
         if (!straight || Math.random() > 0.62) pick = turns.length ? mix(turns)[0] : (straight || dirs[0]);
-        if (pick) { c.dx = pick[0]; c.dz = pick[1]; }
+        if (pick) {
+          const changed = pick[0] !== c.dx || pick[1] !== c.dz;
+          if (pick[0] === -c.dx && pick[1] === -c.dz) c.turnWait = U_TURN_WAIT;
+          c.dx = pick[0]; c.dz = pick[1];
+          // 转向时保持世界坐标连续，路口不跳变、不倒退
+          if (changed) c.t = c.dx ? (oldX - c.gx * CELL) / (c.dx * CELL) : (oldZ - c.gz * CELL) / (c.dz * CELL);
+        }
       }
       if (gone) {
         this.traffic.splice(this.traffic.indexOf(c), 1);
         this.reset(c.rig);
         continue;
       }
-      c.x = (c.gx + c.dx * c.t) * CELL - c.dz * 1.35;
-      c.z = (c.gz + c.dz * c.t) * CELL + c.dx * 1.35;
+      // 车道偏移平顺贴合，且每帧横移不超过前进距离的一半：连续转弯也绝不倒退
+      const kOff = 1 - Math.exp(-dt * (c.turnWait > 0 ? 8 : (c.speed / LANE_OFF) * 0.8));
+      let dox = (-c.dz * LANE_OFF - c.ox) * kOff;
+      let doz = (c.dx * LANE_OFF - c.oz) * kOff;
+      const offLen = Math.hypot(dox, doz);
+      const offCap = (c.turnWait > 0 ? 8 : c.speed * 0.5) * dt;
+      if (offLen > offCap) { dox = dox / offLen * offCap; doz = doz / offLen * offCap; }
+      // 偏移贴道不得把车往行驶反方向拽
+      const cx = (c.gx + c.dx * c.t) * CELL, cz = (c.gz + c.dz * c.t) * CELL;
+      const along = (cx + c.ox + dox - c.x) * c.dx + (cz + c.oz + doz - c.z) * c.dz;
+      if (along < 0) { dox -= along * c.dx; doz -= along * c.dz; }
+      c.ox += dox; c.oz += doz;
+      c.x = cx + c.ox;
+      c.z = cz + c.oz;
       const want = dirYaw(c.dx, c.dz);
-      c.yaw += Math.atan2(Math.sin(want - c.yaw), Math.cos(want - c.yaw)) * Math.min(1, dt * 8);
+      c.yaw += Math.atan2(Math.sin(want - c.yaw), Math.cos(want - c.yaw)) * Math.min(1, dt * (c.turnWait > 0 ? 12 : 11));
       c.hop = Math.max(0, c.hop - dt * 1.6);
       c.rig.root.position.set(c.x, Math.abs(Math.sin(c.hop * Math.PI * 2)) * 0.7, c.z);
       c.rig.root.rotation.y = c.yaw;
@@ -2541,6 +2584,7 @@ export class Site {
     const busy = this.phase !== 'map' || rescueBookOpen() || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden;
     $('#siteStreet').hidden = busy;
     $('#siteZoomBar').hidden = busy;
+    if (busy) this.closeRot?.();
     $('#siteTask').hidden = busy;
     const hand = $('#siteHand');
     if (!busy) {

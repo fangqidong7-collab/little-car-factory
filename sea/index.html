@@ -535,6 +535,12 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   let frozen = false;
   let hurtT = 0;
   let heroX = 26, heroY = 0, heroDir = 1;
+  // 手感对齐抓水果：手指给目标，角色以受限速度 + 柔和加减速追过去，不贴手瞬移
+  const HERO_SPEED = 420;       // 最高 px/s（原来 2400，一甩手就飞过看不清）
+  const HERO_HURT_SPEED = 150;  // 撞障碍后先慢一下
+  const HERO_SOFT = 9;          // 加减速柔和度，对齐抓水果 TUNE.turnSoft
+  const HERO_NEAR = 10;         // 手指贴身时忽略微抖，不乱抽
+  let heroVx = 0, heroVy = 0;
   let tgt = null;
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -800,7 +806,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     let dx = 0, dy = 0, running = false;
 
     if (dragId !== null && dragLocal) {
-      // 手指在哪，车就贴到哪：车中心跟着手指走（按在车身上时保留抓取偏移，不跳）
+      // 手指在哪，车就往哪跑：按在车身上时保留抓取偏移，但速度受限、不贴手瞬移
       const gx = dragGrab ? dragGrab.x : 0;
       const gy = dragGrab ? dragGrab.y : 0;
       const tx = clamp(dragLocal.x + gx + camX - 130 * k, 4, WW - 236 * k - 8);
@@ -808,11 +814,10 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       dx = tx - heroX;
       dy = ty - heroY;
       const dist = Math.hypot(dx, dy);
-      if (dist > 0.4) {
-        running = true;
-        const s = Math.min(dist, (hurtT > 0 ? 280 : 2400) * dt); // 几乎即时贴到手指；撞到障碍后先顿一下再跟手
-        dx = dx / dist * s;
-        dy = dy / dist * s;
+      if (dist > HERO_NEAR) {
+        const v = hurtT > 0 ? HERO_HURT_SPEED : HERO_SPEED;
+        dx = dx / dist * v;
+        dy = dy / dist * v;
       } else {
         dx = 0; dy = 0;
       }
@@ -821,15 +826,21 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
       const ddx = tgt.x - (heroX + 130 * k);
       const ddy = tgt.y - heroY;
       const dist = Math.hypot(ddx, ddy);
-      if (dist > 2.5) {
-        running = true;
-        const v = hurtT > 0 ? 110 : 330;
-        const s = Math.min(dist, v * dt);
-        dx = (ddx / dist) * s;
-        dy = (ddy / dist) * s;
+      if (dist > HERO_NEAR) {
+        const v = hurtT > 0 ? HERO_HURT_SPEED : HERO_SPEED;
+        dx = (ddx / dist) * v;
+        dy = (ddy / dist) * v;
       }
     }
 
+    // 柔和加减速（对齐抓水果方向盘手感）：松手自然滑停，急甩也不瞬移
+    const ease = 1 - Math.exp(-dt * HERO_SOFT);
+    heroVx += (dx - heroVx) * ease;
+    heroVy += (dy - heroVy) * ease;
+    if (Math.hypot(heroVx, heroVy) < 3) { heroVx = 0; heroVy = 0; }
+    dx = heroVx;
+    dy = heroVy;
+    running = Math.hypot(dx, dy) > 6;
     if (running) {
       if (Math.abs(dx) > 0.4 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
       setPetBack(dy < -0.6 && Math.abs(dy) > Math.abs(dx));
@@ -845,7 +856,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     want = clamp(want, 0, WW - L.W);
     camX += (want - camX) * Math.min(1, dt * 6);
     if (Math.abs(want - camX) < 0.3) camX = want;
-    return { dx, dy };
+    return { dx: heroVx * dt, dy: heroVy * dt };
   }
 
   // 小车前沿碰到海产就收，撞到障碍就掉海产
@@ -925,6 +936,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   function finish() {
     ended = true;
     tgt = null;
+    heroVx = heroVy = 0;
     dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
     hero.classList.remove('moving');
     // 扇贝/虾 4 只 1★、寄居蟹/螃蟹 3 只 1★，单局最多带回 30 颗星
@@ -961,6 +973,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     heroX = Math.round(L.W * 0.14);
     heroY = L.lanes[1];
     heroDir = 1;
+    heroVx = heroVy = 0;
     tgt = null;
     buildBeach();
 
@@ -1195,7 +1208,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     pickOpen() { openPick(); },
     pickClose() { closePick(); },
     petName() { return petKind; },
-    state() { return { heroX, heroY, camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir, washRound, washStats: { ...washStats } }; },
+    state() { return { heroX, heroY, speed: Math.round(Math.hypot(heroVx, heroVy)), camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir, washRound, washStats: { ...washStats } }; },
     bads() { return objects.filter((o) => !o.dead && o.kind === 'bad' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
     goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type, dropped: !!o.dropped })); },
     count() { return objects.filter((o) => !o.dead).length; },

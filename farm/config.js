@@ -24,9 +24,11 @@ export const targetCareNetOf = (points) => {
   const p = Math.max(0, Number(points) || 0);
   return Math.max(FARM_CARE_MIN_NET, Math.min(FARM_CARE_MAX_NET, Math.round(1.97 * p)));
 };
-// 照顾报酬 = 目标净收益 − 本轮产出 + 4h 补货
-export const carePayOf = (points) => Math.max(0, Math.min(50,
-  targetCareNetOf(points) - outputUnitsOf(points) + restockUnitsOf(points)));
+// 照顾报酬 = 目标净收益 − 本轮产出（★）+ 4h 补货（★）
+// 产出★由调用方按「每只动物每 2h 产出 ceil(体型/4) 份 × 售价」汇总后传入，保证 pay + 产出 − 补货 = 目标净收益。
+// 不传时退回按总点数的近似口径（仅用于配置层单测与向后兼容）。
+export const carePayOf = (points, outputStars = outputUnitsOf(points)) => Math.max(0, Math.min(50,
+  targetCareNetOf(points) - outputStars + restockUnitsOf(points)));
 
 /* ---------- 耗材与产出 ---------- */
 export const FARM_GOODS = {
@@ -56,9 +58,9 @@ export const FARM_ACTIONS = {
   pet:         { id: 'pet',         name: '摸摸',     gesture: 'stroke',       cost: {},             care: { mood: 20 }, bond: 6 },
   wash:        { id: 'wash',        name: '洗澡',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 50, mood: 5 }, bond: 6,
     steps: [
-      { name: '打泡泡', gesture: 'scrub_bubbles', icon: '泡', hint: '拿海绵在小动物身上来回擦，搓出软软的泡泡', fx: 'bubble' },
-      { name: '冲水',   gesture: 'drag_to_bowl',  icon: '冲', hint: '把花洒拖到小动物身上，把泡泡冲干净', fx: 'water' },
-      { name: '擦干',   gesture: 'stroke',        icon: '擦', hint: '用毛巾顺着毛轻轻擦干，别着凉啦', fx: 'sparkle' },
+      { name: '打泡泡', gesture: 'scrub_bubbles', icon: '泡', toolKind: 'sponge', hint: '拿海绵在小动物身上来回擦，搓出软软的泡泡', fx: 'bubble' },
+      { name: '冲水',   gesture: 'drag_to_bowl',  icon: '冲', toolKind: 'shower', hint: '把花洒拖到小动物身上，把泡泡冲干净', fx: 'water' },
+      { name: '擦干',   gesture: 'stroke',        icon: '擦', toolKind: 'dry',    hint: '用毛巾顺着毛轻轻擦干，别着凉啦', fx: 'sparkle' },
     ] },
   play:        { id: 'play',        name: '陪它玩',   gesture: 'stroke',       cost: {},             care: { mood: 22 }, bond: 6 },
   shear:       { id: 'shear',       name: '剪羊毛',   gesture: 'drag_shears',  cost: {},             care: { clean: 5 },  harvest: true, bond: 3 },

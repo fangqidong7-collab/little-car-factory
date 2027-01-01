@@ -195,6 +195,11 @@ export function farmSave(data) {
       claimed: Array.isArray(d.claimed)
         ? [...new Set(d.claimed.filter((x) => typeof x === 'string' && x.length <= 24))].slice(0, 8)
         : [],
+      earn: d.earn && typeof d.earn === 'object'
+        ? Object.fromEntries(Object.entries(d.earn)
+          .filter(([k, v]) => /^[a-z]{2,20}$/.test(k) && Number.isFinite(Number(v)))
+          .slice(0, 12).map(([k, v]) => [k, Math.max(0, Math.min(3, Math.floor(Number(v))))]))
+        : {},
     };
   }
   farmTodaySync();

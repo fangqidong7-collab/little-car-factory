@@ -852,7 +852,9 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     const seaMin = seaMinY();
     const minX = 4, maxX = WW - 236 * k - 8, maxY = L.lanes[2] + 18;
 
-    steerTo(wantAngle(), dt);
+    // 手指进入近身死区时更快收住残余角速度，避免车开近后还顺惯性左右摆
+    const to = wantAngle();
+    steerTo(to, dt, to === null ? SEA_TUNE.turnSoft * 2.2 : SEA_TUNE.turnSoft);
     // 贴到沙滩四边时顺边拐进场地继续开（对齐抓水果 fence()），不会卡住或原地抖
     const ox = (heroX <= minX + 4 && Math.cos(heroAngle) < 0) || (heroX >= maxX - 4 && Math.cos(heroAngle) > 0);
     const oy = (heroY <= seaMin + 4 && Math.sin(heroAngle) < 0) || (heroY >= maxY - 4 && Math.sin(heroAngle) > 0);

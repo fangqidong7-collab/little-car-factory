@@ -61,17 +61,10 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 #yardStrip { position: absolute; left: 5%; right: 5%; bottom: 10%; height: 14%; border-radius: 18px; pointer-events: none;
   background: repeating-linear-gradient(100deg, rgba(247,238,209,.82) 0 26px, rgba(236,222,183,.82) 26px 28px);
   border: 2px solid rgba(197,160,106,.65); }
-/* 地块只作分区指示；遮雨顶棚全农场只有一座，宽度随覆盖点数变大 */
-#yardPlotBar { position: absolute; left: 9%; right: 9%; top: calc(24% + 14px); height: 46%; display: flex; gap: 0; z-index: 5; pointer-events: none; }
-.yardPlot { position: relative; flex: 1; height: 100%; pointer-events: auto; cursor: pointer; }
-.yardPlot.roofed { background: none; }
-.yardPlot.roofed::after { content: none; }
-.yardPlot.selected { outline: 3px dashed #d96b5a; outline-offset: 2px; border-radius: 10px; }
-.yardPlot .plotTag { position: absolute; left: 4px; top: 138px; padding: 2px 8px; border-radius: 99px;
-  background: #fff8e6; border: 2px solid #b5823a; font-size: 12px; font-weight: 900; white-space: nowrap; }
-.yardPlot.selected .plotTag { background: var(--sun); border-color: var(--ink); }
-.yardPlot .roofTag, .yardPlot .wetTag { display: none; }
-.yardPlot .plotLegs { display: none; }
+/* 全农场已合并成一座大院子：不再按第几块地选中或高亮，只有统一总览 */
+#yardPlotBar { position: absolute; left: 9%; right: 9%; top: calc(24% + 14px); height: 46%; display: flex; z-index: 4; pointer-events: none; }
+.yardPlot { position: relative; flex: 1; height: 100%; pointer-events: none; }
+.yardPlot .plotTag { display: none; }
 #yardRoof { position: absolute; z-index: 7; pointer-events: none; transform: translateX(-50%);
   width: var(--roofW, 30%); height: var(--roofH, 132px); top: calc(24% + 14px); left: 50%;
   background: url('art/scene/prop-roof-tall.webp') center top / 100% 100% no-repeat;
@@ -87,7 +80,8 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 .yardZone .zoneTag { position: absolute; left: 6px; top: -13px; padding: 1px 8px; border-radius: 99px;
   background: #fff8e6; border: 2px solid #8fb974; font-size: 11px; font-weight: 900; white-space: nowrap; }
 .yardZone .zoneResize { display: none; }
-body.layoutMode .yardZone { pointer-events: auto; cursor: grab; border-color: #d99b3a; }
+body.layoutMode #yardZones { z-index: 12; }
+body.layoutMode .yardZone { pointer-events: auto; cursor: grab; border-color: #d99b3a; background: rgba(255, 232, 180, .28); }
 body.layoutMode .yardZone .zoneResize { display: block; position: absolute; right: -8px; bottom: -8px;
   width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); background: var(--sun);
   font-size: 13px; font-weight: 900; line-height: 18px; text-align: center; cursor: nwse-resize; }
@@ -219,7 +213,9 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
 .hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .badgeLine { display: inline-block; padding: 4px 10px; border-radius: 99px; border: 2px solid var(--ink);
   background: #fff2cc; font-size: 13px; font-weight: 900; }
-.item { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 2px dashed var(--line); }
+.storeDispatch { margin: 8px 0 10px; }
+.storeDispatch button { width: 100%; }
+.item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 0; border-bottom: 2px dashed var(--line); }
 .item:last-child { border-bottom: 0; }
 .item .txt { flex: 1; min-width: 0; }
 .item .txt b { display: block; font-size: 14px; }
@@ -241,15 +237,18 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
 .gestureCard h2 { margin: 0 0 4px; font-size: 20px; }
 .gestureCard p { margin: 0 0 10px; font-size: 14px; color: var(--muted); font-weight: 900; }
 .gestureStage { position: relative; height: 220px; border: 3px solid var(--line); border-radius: 18px; overflow: hidden;
-  background: linear-gradient(180deg, #e6f5d5, #cbe9b0); touch-action: none; }
+  background: url('art/scene/grass.webp') center / 100% 100% no-repeat, linear-gradient(180deg, #e6f5d5, #cbe9b0); touch-action: none; }
 .gestureStage, .gestureStage * { touch-action: none; -webkit-user-drag: none; }
 .gestureTarget { position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%); width: 150px; height: 150px;
-  border: 3px dashed #7aa85f; border-radius: 50%; display: grid; place-items: center;
-  font-size: 22px; font-weight: 900; color: var(--ink); }
+  border: 3px dashed rgba(122, 168, 95, .85); border-radius: 50%; background: rgba(255, 250, 232, .42);
+  display: grid; place-items: center; font-size: 22px; font-weight: 900; color: var(--ink); }
 .gestureTarget img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
 .gestureTool { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); width: 64px; height: 64px;
   border: 3px solid var(--ink); border-radius: 18px; background: #fff6d8; display: grid; place-items: center;
   font-size: 34px; cursor: grab; will-change: transform; }
+.gestureTool.photo { width: 104px; height: 104px; border: 0; border-radius: 0; background: none; }
+.gestureTool.photo img { width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+  filter: drop-shadow(0 5px 6px rgba(60, 45, 25, .28)); }
 .gestureTool.drop { left: auto; right: 24px; }
 #gestureFx { position: absolute; inset: 0; pointer-events: none; }
 .fxDot { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.9);

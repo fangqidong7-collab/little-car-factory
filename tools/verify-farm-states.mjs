@@ -77,7 +77,8 @@ const before = await page.evaluate(() => ({
   stars: window.__farm.state().stars,
   text: [...document.querySelectorAll('#panel button')].find((b) => b.textContent.includes('一键收取全部'))?.textContent || '',
 }));
-const expectOut = Math.floor((2 + 4 + 4 + 8 + 1) / 4);
+// 每只动物按 ceil(体型点数/4) 产出，2 点/4 点/8 点/1 点分别为 1/1/2/1 份
+const expectOut = 1 + 1 + 1 + 2 + 1;
 ok(`面板提示 2 小时可收 ${expectOut} 份产物`,
   before.collectable.reduce((s, x) => s + x.n, 0) === expectOut && before.text.includes(`${expectOut} 份`),
   JSON.stringify({ list: before.collectable, btn: before.text }));

@@ -126,7 +126,7 @@ await page.screenshot({ path: path.join(ROOT, '..', 'ui-proposals', 'landed-site
 
 // 进入农场领养一只新动物再退出，主屏应立刻刷新
 await page.evaluate(() => window.__t.openFarm());
-await page.waitForFunction(() => !!document.querySelector('#farmFrame')?.contentWindow?.__farm, { timeout: 12000 });
+await page.waitForFunction(() => document.querySelector('#farmFrame')?.contentWindow?.__farm?.state().farm.animals.length === 10, { timeout: 12000 });
 await page.evaluate((k1) => {
   const a = JSON.parse(localStorage.getItem('qiaqia_adventure_v1'));
   a.farm.animals.push({ ...a.farm.animals[0], id: 's11', kind: 'horse', plot: k1, slot: 0, name: '新小马' });

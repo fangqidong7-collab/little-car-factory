@@ -282,7 +282,7 @@ function readFarm(raw) {
     facilities: { roof: 0, trough: 0, hay: 0, windmill: 0 },
     zones: [], cycle: { key: '', fed: false, washed: false, scooped: false, paid: false },
     lastRestock: 0, lastOutput: 0,
-    daily: { day: '', care: 0, harvest: 0, happy: 0, claimed: [] },
+    daily: { day: '', care: 0, harvest: 0, happy: 0, claimed: [], earn: {} },
   };
   if (!raw || typeof raw !== 'object') return def;
   const keyRe = /^-?\d+,-?\d+$/;
@@ -312,6 +312,7 @@ function readFarm(raw) {
     gslot: clampInt(a.gslot, 0, 14),
     zone: typeof a.zone === 'string' ? a.zone.slice(0, 24) : '',
     stateUntil: Number.isFinite(a.stateUntil) ? Math.max(0, Math.floor(a.stateUntil)) : 0,
+    bornAt: Number.isFinite(a.bornAt) ? Math.max(0, Math.floor(a.bornAt)) : 0,
   })) : [];
   // 老存档迁移：旧 plot+slot 展开为全局槽位
   for (const a of animals) {
@@ -331,7 +332,7 @@ function readFarm(raw) {
   if (rawFac) {
     for (const id of Object.keys(facilities)) facilities[id] = Math.min(tierMax[id], clampInt(rawFac[id], 0, tierMax[id]));
   }
-  // 小围栏区域：老存档按动物种类自动生成，新存档沿用保存值
+  // 小围栏区域：老存档按动物种类自动生成，v3 存档沿用保存值（空数组代表用户主动删光，不再复活）
   const kinds = [...new Set(animals.map((a) => a.kind))];
   const zones = kinds.map((kind, i) => ({
     id: `z-${kind}`, kind,
@@ -340,14 +341,14 @@ function readFarm(raw) {
     w: Math.round(82 / kinds.length - 2),
     h: 34,
   }));
-  if (Array.isArray(raw.zones) && raw.zones.length) {
+  if (Array.isArray(raw.zones)) {
     const clean = raw.zones.filter((z) => z && typeof z.id === 'string' && /^z-[a-z-]{1,24}$/.test(z.id))
       .slice(0, 9).map((z) => ({
         id: z.id.slice(0, 24), kind: typeof z.kind === 'string' ? z.kind.slice(0, 24) : '',
         x: clampInt(z.x, 5, 90), y: clampInt(z.y, 30, 80),
         w: clampInt(z.w, 10, 90), h: clampInt(z.h, 10, 55),
       }));
-    if (clean.length) zones.splice(0, zones.length, ...clean);
+    zones.splice(0, zones.length, ...clean);
   }
   for (const a of animals) if (!a.zone) a.zone = `z-${a.kind}`;
   const rawLayout = raw.layout && typeof raw.layout === 'object' ? raw.layout : {};
@@ -375,12 +376,19 @@ function readFarm(raw) {
   const claimed = Array.isArray(dailyRaw.claimed)
     ? [...new Set(dailyRaw.claimed.filter((x) => typeof x === 'string' && x.length <= 24))].slice(0, 8)
     : [];
+  const earn = {};
+  if (dailyRaw.earn && typeof dailyRaw.earn === 'object') {
+    for (const [k, v] of Object.entries(dailyRaw.earn).filter(([x]) => /^[a-z]{2,20}$/.test(x)).slice(0, 12)) {
+      earn[k] = clampInt(v, 0, 3);
+    }
+  }
   const daily = {
     day: typeof dailyRaw.day === 'string' ? dailyRaw.day.slice(0, 10) : '',
     care: clampInt(dailyRaw.care, 0, 99),
     harvest: clampInt(dailyRaw.harvest, 0, 99),
     happy: clampInt(dailyRaw.happy, 0, 99),
     claimed,
+    earn,
   };
   return {
     active: raw.active === true,

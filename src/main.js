@@ -23,6 +23,7 @@ import { Delivery } from './delivery.js';
 import { buildHomeStage } from './homeStage.js';
 import { renderGearIcons } from './levels.js';
 import { snapshot } from './snap.js';
+import { farmToolPhotos } from './farmTools.js';
 import { KnowledgeShop, parentWeekLines } from './knowledgeShop.js';
 import { farmReady, farmSave, farmTodaySync, townWeather, setTownWeather } from './farmData.js';
 
@@ -559,6 +560,9 @@ function farmCarPhotos() {
   }
   return out;
 }
+function farmToolPhotoPack() {
+  try { return farmToolPhotos(renderer, photoScene); } catch { return {}; }
+}
 // 阳光农场：独立全屏玩法页，从知识小铺「徽章图鉴」或「出任务」进入，退出回小镇
 function openFarm() {
   leaveFactory();
@@ -586,7 +590,7 @@ window.addEventListener('message', (e) => {
     closeSea();
   } else if (e.data.type === 'farm-hello') {
     farmTodaySync();
-    e.source?.postMessage({ type: 'farm-sync', stars: account.totalStars, farm: account.farm, weather: townWeather(), carPhotos: farmCarPhotos() }, '*');
+    e.source?.postMessage({ type: 'farm-sync', stars: account.totalStars, farm: account.farm, weather: townWeather(), carPhotos: farmCarPhotos(), toolPhotos: farmToolPhotoPack() }, '*');
   } else if (e.data.type === 'farm-delta') {
     const d = Math.trunc(Number(e.data.delta) || 0);
     let ok = true;

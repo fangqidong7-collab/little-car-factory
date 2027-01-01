@@ -168,10 +168,14 @@ await farmFrame.evaluate(() => {
   window.addEventListener('pointercancel', () => window.__cancels++, true);
 });
 const stage = await farmFrame.locator('#gestureStage').boundingBox();
+const tool = await farmFrame.locator('#gestureTool').boundingBox();
+const target = await farmFrame.locator('#gestureTarget').boundingBox();
+const sx = tool.x + tool.width / 2, sy = tool.y + tool.height / 2;
+const tx = target.x + target.width / 2, ty = target.y + target.height / 2;
 const cdp = await ctx.newCDPSession(page);
-await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: stage.x + 40, y: stage.y + 100, id: 1 }] });
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy, id: 1 }] });
 for (let i = 1; i <= 8; i++) {
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: stage.x + 40 + i * 25, y: stage.y + 100 + (i % 2) * 8, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sx + (tx - sx) * i / 8, y: sy + (ty - sy) * i / 8, id: 1 }] });
   await farmFrame.waitForTimeout(20);
 }
 await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

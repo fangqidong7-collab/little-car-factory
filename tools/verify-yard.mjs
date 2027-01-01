@@ -56,7 +56,8 @@ ok('侧边栏收起后院子铺满', collapsed.cls && collapsed.hidden && collap
 await page.screenshot({ path: '/workspace/ui-proposals/landed-yard-collapsed.png' });
 
 // 2) 收起后点动物 = 直接摸摸 + 浮出贴身动作条（不弹全屏手势窗）
-await page.click('#yardAnimals .yardAnimal');
+await page.evaluate(() => window.__farm.moveProp('bed', 88, 42)); // 软窝不遮挡第一只动物
+await page.click('#yardAnimals .yardAnimal[data-id="a1"]');
 const petDirect = await page.evaluate(() => ({
   open: !document.querySelector('#gesture').hidden,
   pop: !document.querySelector('#yardPop').hidden,
@@ -134,18 +135,17 @@ const panel = await page.evaluate(() => ({
 }));
 ok('侧边栏保留数值条与完整动作', panel.bars >= 4 && panel.actions >= 3 && panel.collapsible, JSON.stringify(panel));
 
-// 9) 真实点击院子地块标签：选中地块、自动展开侧栏、购买装饰落到该地块
-await page.evaluate(() => { window.__farm.setLayoutMode(false); window.__farm.toggleSide(true); });
-await page.click('#yardPlotBar .yardPlot[data-plot="-1,-1"]');
+// 9) 全农场统一：点院子空白不再锁定第几块地；设施页可升级唯一档位
+await page.evaluate(() => { window.__farm.setLayoutMode(false); window.__farm.toggleSide(false); });
+await page.click('#yard', { position: { x: 120, y: 120 } });
 const plotPick = await page.evaluate(() => ({
   tab: window.__farm.state().tab,
   sel: window.__farm.state().sel,
-  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
-  sideOpen: !document.querySelector('#main').classList.contains('side-collapsed'),
+  selected: document.querySelectorAll('#yardPlotBar .yardPlot.selected').length,
+  plots: document.querySelectorAll('#yardPlotBar .yardPlot').length,
 }));
-ok('点院子地块标签可选中并自动展开设施页',
-  plotPick.tab === 'facilities' && plotPick.sel?.key === '-1,-1' && plotPick.selected.join() === '-1,-1' && plotPick.sideOpen,
-  JSON.stringify(plotPick));
+ok('点院子空白不再锁定地块', plotPick.selected === 0 && plotPick.plots === 0 && plotPick.sel?.type !== 'plot', JSON.stringify(plotPick));
+await page.click('#tabs button[data-tab="facilities"]');
 const beforeBuy = await page.evaluate(() => ({
   stars: window.__farm.state().stars,
   hay: window.__farm.state().facilities.hay,
@@ -158,17 +158,11 @@ await page.waitForTimeout(100);
 const afterBuy = await page.evaluate(() => ({
   stars: window.__farm.state().stars,
   hay: window.__farm.state().facilities.hay,
-  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
+  selected: document.querySelectorAll('#yardPlotBar .yardPlot.selected').length,
 }));
 ok('扩建设施升级全农场唯一档位并扣星',
-  afterBuy.hay === beforeBuy.hay + 1 && afterBuy.stars === beforeBuy.stars - 28 && afterBuy.selected.join() === '-1,-1',
+  afterBuy.hay === beforeBuy.hay + 1 && afterBuy.stars === beforeBuy.stars - 28 && afterBuy.selected === 0,
   JSON.stringify({ stars: [beforeBuy.stars, afterBuy.stars], hay: [beforeBuy.hay, afterBuy.hay] }));
-await page.click('#yardPlotBar .yardPlot[data-plot="-2,-1"]');
-const sidePick = await page.evaluate(() => ({
-  sel: window.__farm.state().sel,
-  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
-}));
-ok('切换地块标签时院子高亮同步', sidePick.sel?.key === '-2,-1' && sidePick.selected.join() === '-2,-1', JSON.stringify(sidePick));
 
 ok('无页面脚本报错', errs.length === 0, errs.join(' | '));
 await browser.close();

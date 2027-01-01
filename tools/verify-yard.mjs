@@ -118,5 +118,46 @@ const panel = await page.evaluate(() => ({
   collapsible: document.querySelector('#sideCollapse') !== null,
 }));
 ok('侧边栏保留数值条与完整动作', panel.bars >= 4 && panel.actions >= 3 && panel.collapsible, JSON.stringify(panel));
+
+// 9) 真实点击院子地块标签：选中地块、自动展开侧栏、购买装饰落到该地块
+await page.evaluate(() => { window.__farm.setLayoutMode(false); window.__farm.toggleSide(true); });
+await page.click('#yardPlotBar .yardPlot[data-plot="-1,-1"]');
+const plotPick = await page.evaluate(() => ({
+  tab: window.__farm.state().tab,
+  sel: window.__farm.state().sel,
+  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
+  sideOpen: !document.querySelector('#main').classList.contains('side-collapsed'),
+}));
+ok('点院子地块标签可选中并自动展开装饰页',
+  plotPick.tab === 'decor' && plotPick.sel?.key === '-1,-1' && plotPick.selected.join() === '-1,-1' && plotPick.sideOpen,
+  JSON.stringify(plotPick));
+const beforeBuy = await page.evaluate(() => ({
+  stars: window.__farm.state().stars,
+  decor1: [...window.__farm.state().farm.plots[1].decor],
+}));
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('#panel button')].find((x) => x.textContent.includes('★15'));
+  b?.click();
+});
+await page.waitForTimeout(100);
+const afterBuy = await page.evaluate(() => ({
+  stars: window.__farm.state().stars,
+  decor0: window.__farm.state().farm.plots[0].decor,
+  decor1: window.__farm.state().farm.plots[1].decor,
+  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
+}));
+ok('选地块后购买装饰落到对应地块',
+  afterBuy.decor1.includes('hay') && !beforeBuy.decor1.includes('hay') && afterBuy.stars === beforeBuy.stars - 15 && afterBuy.selected.join() === '-1,-1',
+  JSON.stringify({ stars: [beforeBuy.stars, afterBuy.stars], decor1: afterBuy.decor1 }));
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('#panel button')].find((x) => x.textContent === '第 1 块地');
+  b?.click();
+});
+const sidePick = await page.evaluate(() => ({
+  sel: window.__farm.state().sel,
+  selected: [...document.querySelectorAll('#yardPlotBar .yardPlot.selected')].map((n) => n.dataset.plot),
+}));
+ok('侧栏切地块时院子高亮同步', sidePick.sel?.key === '-2,-1' && sidePick.selected.join() === '-2,-1', JSON.stringify(sidePick));
+
 ok('无页面脚本报错', errs.length === 0, errs.join(' | '));
 await browser.close();

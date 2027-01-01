@@ -266,6 +266,33 @@ function renderScatter() {
     return im;
   }));
 }
+/* 左右侧视栏杆：同一根栏杆立柱按「近大远小」沿纵深排布，配两道透视横木 */
+const SIDE_POSTS = [
+  { top: 0,  s: .46, left: 4.5 },
+  { top: 18, s: .58, left: 3.4 },
+  { top: 38, s: .72, left: 2.2 },
+  { top: 60, s: .86, left: 1.0 },
+  { top: 82, s: 1,   left: 0 },
+];
+const SIDE_RAILS = '<svg class="sideRails" viewBox="0 0 100 1000" preserveAspectRatio="none">' +
+  '<polygon points="0,1000 14,1000 20,0 11,0" fill="#e8c68e" stroke="#4b2b1e" stroke-width="2"/>' +
+  '<polygon points="28,1000 42,1000 38,0 28,0" fill="#f0d4a2" stroke="#4b2b1e" stroke-width="2"/></svg>';
+function renderSideFences() {
+  for (const id of ['#yardSideL', '#yardSideR']) {
+    const box = $(id);
+    if (!box) continue;
+    box.innerHTML = SIDE_RAILS;
+    for (const p of SIDE_POSTS) {
+      const im = el('img', 'sidePost');
+      im.src = SCENE + 'fence-post.webp';
+      im.alt = '';
+      im.style.top = `${p.top}%`;
+      im.style.left = `${p.left}%`;
+      im.style.setProperty('--s', String(p.s));
+      box.append(im);
+    }
+  }
+}
 function propEl(p) {
   const d = el('div', `yardProp${p.act === 'feed' || p.act === 'litter' ? ' badge' : ''}`);
   d.dataset.prop = p.id;
@@ -330,18 +357,24 @@ function renderYard() {
   bar.replaceChildren(...(farm.plots || []).map((pl, idx) => {
     const roofed = (pl.decor || []).includes('roof');
     const wet = weather === 'rain' && !roofed;
-    const d = el('div', `yardPlot${roofed ? ' roofed' : ''}${wet ? ' wet' : ''}`);
+    const selected = sel?.type === 'plot' && sel.key === pl.key;
+    const d = el('div', `yardPlot${roofed ? ' roofed' : ''}${wet ? ' wet' : ''}${selected ? ' selected' : ''}`);
     d.dataset.plot = pl.key;
     d.append(el('span', 'plotTag', `第 ${idx + 1} 块地 · ${FARM_UNITS_PER_PLOT} 格`));
     if (roofed) d.append(el('span', 'roofTag', '☂ 有顶棚 · 下雨不淋湿'));
     if (wet) d.append(el('span', 'wetTag', '淋雨中'));
     d.append(el('span', 'plotLegs'));
-    if (layoutMode && roofed) {
-      d.style.pointerEvents = 'auto';
-      d.style.cursor = 'pointer';
-      d.title = '点顶棚再点另一块地，即可把顶棚挪过去';
-      d.addEventListener('click', () => moveRoofTo(pl.key));
-    }
+    d.title = layoutMode && roofed ? '点顶棚再点另一块地，即可把顶棚挪过去' : `点选第 ${idx + 1} 块地，给它添装饰`;
+    d.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (layoutMode && roofed) { moveRoofTo(pl.key); return; }
+      sel = { type: 'plot', key: pl.key };
+      adopt = null;
+      tab = 'decor';
+      setSideCollapsed(false);
+      render();
+      toast(`已选中第 ${idx + 1} 块地，可以给这块地添装饰啦`);
+    });
     return d;
   }));
   $('#yardProps').replaceChildren(...yardProps().map(propEl));
@@ -767,7 +800,7 @@ function renderStore(p) {
 function renderDecor(p) {
   const card = el('div', 'card');
   card.append(el('h3', '', '给农场添装饰'));
-  card.append(el('p', '', '装饰按「房子位」购买。下雨时，有遮雨顶棚的那一块地不会淋湿小动物；点「布置院子」可拖动摆放，顶棚也能挪到别的地块。'));
+  card.append(el('p', '', '点院子里的地块标签，或点下面的按钮选中地块后添装饰。下雨时，有遮雨顶棚的那一块地不会淋湿小动物；点「布置院子」可拖动摆放，顶棚也能挪到别的地块。'));
   const pick = el('div', 'row');
   if (!sel || sel.type !== 'plot' || !plotByKey(sel.key)) sel = { type: 'plot', key: farm.plots?.[0]?.key };
   for (let i = 0; i < (farm.plots || []).length; i++) {
@@ -1157,12 +1190,13 @@ $('#exit').addEventListener('click', () => {
 bindGesture();
 bindLayout();
 renderScatter();
+renderSideFences();
 setSideCollapsed(window.innerWidth <= 900);
 setInterval(stepAnimals, 1600);
 
 // 测试钩子（供自动化回归）
 window.__farm = {
-  state: () => ({ stars, weather, tab, daily: dailySync(), careDays: Number(farm.careDays) || 0, farm: JSON.parse(JSON.stringify(farm)) }),
+  state: () => ({ stars, weather, tab, sel, daily: dailySync(), careDays: Number(farm.careDays) || 0, farm: JSON.parse(JSON.stringify(farm)) }),
   sync: (s, f) => { stars = s; if (f) farm = f; render(); },
   adopt: (kind, variant, plot, slot) => { adopt = { kind, variant, plot, slot }; tab = 'care'; render(); },
   doAction: (id, actionId) => doAction(animalById(id), actionId),

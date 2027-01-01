@@ -39,29 +39,35 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 #yardWrap { flex: 1; min-width: 0; position: relative; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 #yard { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 4px solid var(--ink); border-radius: 20px;
   background: #e9f5df; touch-action: none; }
-#yardSky { position: absolute; left: 0; right: 0; top: 0; height: 34%; pointer-events: none;
+#yardSky { position: absolute; left: 0; right: 0; top: 0; height: 30%; pointer-events: none;
   background: url('art/scene/sky.webp') center top / 100% 100% no-repeat; }
 #yard.rain #yardSky, #yard.rain #yardGround, #yard.rain #yardScatter { filter: saturate(.7) brightness(.88) hue-rotate(-10deg); }
 #yard.rain::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 14;
   background-image: repeating-linear-gradient(104deg, rgba(228,244,254,.55) 0 2px, transparent 2px 24px);
   background-size: 100% 120px; animation: farmRain .6s linear infinite; }
 @keyframes farmRain { from { background-position: 0 0; } to { background-position: -28px 120px; } }
-#yardFenceTop, #yardFenceBottom { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 6;
-  background-repeat: repeat-x; background-position: center; }
-#yardFenceTop { top: 24%; height: 30px; background-image: url('art/scene/fence-top.webp'); background-size: auto 100%; }
-#yardFenceBottom { bottom: 0; height: 64px; background-image: url('art/scene/fence-bottom.webp'); background-size: auto 100%; }
-#yardGround { position: absolute; left: 2.5%; right: 2.5%; top: 25%; bottom: 3%;
+#yardFenceBack, #yardFenceBottom { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 6;
+  background: url('art/scene/fence-long.webp') left bottom / auto 100% repeat-x; }
+#yardFenceBack { top: 24%; height: 26px; opacity: .88; }
+#yardFenceBottom { bottom: 0; height: 70px; }
+.yardSide { position: absolute; top: 24%; bottom: 0; width: 9%; z-index: 6; pointer-events: none; }
+#yardSideL { left: 0; } #yardSideR { right: 0; transform: scaleX(-1); }
+.yardSide .sideRails { position: absolute; inset: 0; width: 100%; height: 100%; }
+.yardSide .sidePost { position: absolute; height: calc(70px * var(--s)); width: auto; }
+#yardGround { position: absolute; left: 0; right: 0; top: 24%; bottom: 0;
   background: url('art/scene/grass.webp') center / 100% 100% no-repeat; }
 #yardScatter { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 #yardScatter img { position: absolute; height: var(--sh, 30px); width: auto; opacity: .92; }
 #yardStrip { position: absolute; left: 5%; right: 5%; bottom: 10%; height: 14%; border-radius: 18px; pointer-events: none;
   background: repeating-linear-gradient(100deg, rgba(247,238,209,.82) 0 26px, rgba(236,222,183,.82) 26px 28px);
   border: 2px solid rgba(197,160,106,.65); }
-#yardPlotBar { position: absolute; left: 3%; right: 3%; top: 28%; display: flex; gap: 10px; z-index: 5; pointer-events: none; }
-.yardPlot { position: relative; flex: 1; height: 74px; }
-.yardPlot.roofed { background: url('art/scene/prop-roof-wide.webp') center / 100% 100% no-repeat; }
+#yardPlotBar { position: absolute; left: 3%; right: 3%; top: 26%; display: flex; gap: 10px; z-index: 5; pointer-events: none; }
+.yardPlot { position: relative; flex: 1; height: 74px; pointer-events: auto; cursor: pointer; }
+.yardPlot.roofed { height: 132px; background: url('art/scene/prop-roof-tall.webp') center / 100% 100% no-repeat; }
+.yardPlot.selected { outline: 3px dashed #d96b5a; outline-offset: 2px; border-radius: 10px; }
 .yardPlot .plotTag { position: absolute; left: 4px; bottom: 4px; padding: 2px 8px; border-radius: 99px;
   background: #fff8e6; border: 2px solid #b5823a; font-size: 12px; font-weight: 900; white-space: nowrap; }
+.yardPlot.selected .plotTag { background: var(--sun); border-color: var(--ink); }
 .yardPlot .roofTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
   background: #fff8e6; border: 2px solid #b5823a; font-size: 11px; font-weight: 900; }
 .yardPlot .wetTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
@@ -219,7 +225,9 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
         <div id="yardGround"></div>
         <div id="yardScatter"></div>
         <div id="yardStrip"></div>
-        <div id="yardFenceTop"></div>
+        <div id="yardFenceBack"></div>
+        <div id="yardSideL" class="yardSide"></div>
+        <div id="yardSideR" class="yardSide"></div>
         <div id="yardPlotBar"></div>
         <div id="yardProps"></div>
         <div id="yardAnimals"></div>
@@ -231,7 +239,7 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
           <button id="sideToggle" type="button">展开照顾栏</button>
         </div>
       </div>
-      <div id="yardTip" class="fieldTip">点小动物摸摸它，点食盆喂食、点猫砂盆铲屎；「布置院子」可拖动装饰位置。</div>
+      <div id="yardTip" class="fieldTip">点地块标签选地块添装饰，点小动物摸摸它，点食盆喂食、点猫砂盆铲屎；「布置院子」可拖动装饰位置。</div>
     </section>
     <aside id="side">
       <div id="sideHead"><b>照顾面板</b><button id="sideCollapse" type="button" class="soft">收起 ›</button></div>

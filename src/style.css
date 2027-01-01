@@ -494,8 +494,9 @@ body.building #head, body.building #chips, body.building .tools, body.building .
 #siteRoadBox .row button, #siteLotBox .row button, #siteHouseBox .row button, #siteFarmBox .row button { flex: 1; min-height: 64px; padding: 8px 10px; font-size: 22px; font-weight: 900; line-height: 1.2; background: var(--sun); border-radius: 20px; }
 #siteRoadSkip, #siteHouseSkip, #siteFarmBack { background: #d9f0c4 !important; }
 #siteRoadNo, #siteLotNo, #siteHouseNo, #siteFarmNo { position: absolute; top: 8px; right: 10px; min-width: 40px; height: 40px; font-size: 22px; background: var(--paper); }
-#siteFarmBar { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: 92vw; padding: 8px 10px 8px 18px; background: var(--paper); border: 4px solid var(--ink); border-radius: 99px; box-shadow: 0 5px 0 var(--ink); font-size: 20px; font-weight: 900; }
-#siteFarmBar button { min-height: 44px; padding: 0 16px; font-size: 18px; font-weight: 900; background: #d9f0c4; border-radius: 99px; white-space: nowrap; }
+#siteFarmBar { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: 94vw; padding: 8px 10px 8px 18px; background: var(--paper); border: 4px solid var(--ink); border-radius: 24px; box-shadow: 0 5px 0 var(--ink); font-size: 20px; font-weight: 900; }
+#siteFarmTip { flex: 1; min-width: 0; line-height: 1.25; }
+#siteFarmBar button { flex: none; min-height: 44px; padding: 0 16px; font-size: 18px; font-weight: 900; background: #d9f0c4; border-radius: 99px; white-space: nowrap; }
 #sitePick { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: 94vw; max-width: 760px; padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); grid-gap: 12px; background: var(--paper); border: 5px solid var(--ink); border-radius: 28px; box-shadow: 0 8px 0 var(--ink); }
 #sitePick.n5 { max-width: 920px; grid-template-columns: repeat(5, 1fr); }
 #sitePick button { display: block; padding: 6px 4px 8px; background: #d9efe6; font-size: 21px; font-weight: 900; text-align: center; border-radius: 20px; }
@@ -556,8 +557,8 @@ body.building #head, body.building #chips, body.building .tools, body.building .
   #siteRoadBox h2, #siteLotBox h2, #siteHouseBox h2, #siteFarmBox h2 { font-size: 22px; }
   #siteRoadInfo, #siteLotInfo, #siteHouseInfo, #siteFarmInfo { font-size: 17px; }
   #siteRoadBox .row button, #siteLotBox .row button, #siteHouseBox .row button, #siteFarmBox .row button { font-size: 18px; min-height: 56px; }
-  #siteFarmBar { top: 78px; font-size: 16px; padding: 6px 8px 6px 12px; gap: 8px; }
-  #siteFarmBar button { font-size: 15px; min-height: 38px; padding: 0 10px; }
+  #siteFarmBar { top: calc(92px + env(safe-area-inset-top, 0px)); font-size: 14px; line-height: 1.25; padding: 6px 8px 6px 12px; gap: 8px; border-radius: 18px; }
+  #siteFarmBar button { font-size: 14px; min-height: 38px; padding: 0 10px; }
 }
 
 /* 小镇首页：镇长名牌、出任务、取名字 */

@@ -222,7 +222,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   <div id="tip">
     <svg viewBox="0 0 24 24"><path d="M9 11V5.4a1.6 1.6 0 0 1 3.2 0V10m0-1.2a1.6 1.6 0 0 1 3.2 0V11m0-.8a1.6 1.6 0 0 1 3.2 0V15c0 3.6-2.6 6-6.2 6-2.8 0-4.2-1.2-5.4-3.4L6 13.6c-.6-1 .2-2.2 1.4-2 .8.1 1.3.6 1.6 1.4V11z" fill="#ffe4bd" stroke="#5b3e2d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-    <span>按住小车拖，车跟着手指走</span>
+    <span>手指点方向，小车自己慢慢往前开</span>
   </div>
 
   <button id="petBtn" type="button" aria-label="换居民"><span id="petBtnPic"></span><span>换居民</span></button>
@@ -270,8 +270,9 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 
   // ---- 两套布局：竖屏 / 横屏 ----
   const LP = {
-    port: { W: 390, H: 844, horizon: 286, seaB: 394, wetTop: 520, dryTop: 644, lanes: [482, 584, 688], heroX: 14, heroK: 0.9 },
-    land: { W: 1024, H: 640, horizon: 194, seaB: 284, wetTop: 396, dryTop: 484, lanes: [350, 440, 532], heroX: 182, heroK: 0.9 },
+    // 沙滩上沿落在半屏高（wetTop ≈ H/2），天空/海面/浅水整体上移，海产带相对位置不变
+    port: { W: 390, H: 844, horizon: 230, seaB: 318, wetTop: 422, dryTop: 536, lanes: [390, 478, 578], heroX: 14, heroK: 0.9 },
+    land: { W: 1024, H: 640, horizon: 150, seaB: 232, wetTop: 320, dryTop: 404, lanes: [282, 366, 466], heroX: 182, heroK: 0.9 },
   };
   let L, land, lastL = null;
 
@@ -535,15 +536,21 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   let frozen = false;
   let hurtT = 0;
   let heroX = 26, heroY = 0, heroDir = 1;
-  // 手感对齐抓水果：手指给目标，角色以受限速度 + 柔和加减速追过去，不贴手瞬移
-  const HERO_SPEED = 420;       // 最高 px/s（原来 2400，一甩手就飞过看不清）
-  const HERO_HURT_SPEED = 150;  // 撞障碍后先慢一下
-  const HERO_SOFT = 9;          // 加减速柔和度，对齐抓水果 TUNE.turnSoft
-  const HERO_NEAR = 10;         // 手指贴身时忽略微抖，不乱抽
-  let heroVx = 0, heroVy = 0;
-  let tgt = null;
+  // 机制与手感完全对齐抓水果 TUNE：小车匀速慢慢往前开，手指只管方向（转向限速、柔和跟手、近身死区）
+  const SEA_TUNE = {
+    speed: 6.2,       // 抓水果 TUNE.speed：每秒几米（场地宽约 33 米）
+    turn: 2.3,        // 抓水果 TUNE.turn：最快每秒转多少弧度
+    turnSoft: 9,      // 抓水果 TUNE.turnSoft：方向盘跟手的快慢
+    near: 2.0,        // 抓水果 TUNE.near：手指离车头多近就保持方向，防抖
+    hurtFactor: 0.36, // 撞障碍后短暂减速，再慢慢恢复
+  };
+  let HERO_SPEED = 0, HERO_HURT_SPEED = 0, HERO_NEAR = 0;
+  let heroVx = 0, heroVy = 0, heroAngle = 0, heroSpin = 0, heroSide = 1, heroCurSpeed = 0;
+  let tgt = null, holdAim = false, aimMoved = false; // tgt 只决定想去的方向，不追随手指位置
+  const keys = new Set();
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
   function addObj(type, lane, x) {
     const sp = SPEC[type];
@@ -799,56 +806,85 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     return (tide === 'rising' || tide === 'high') ? L.lanes[0] + 44 : L.lanes[0] - 16;
   }
 
-  // 算出本帧位移（不直接改位置，交给 step 按子步走，避免快速跟手时穿过障碍）
+  // 和抓水果 want() 一样：手指只给想去的方向，没有手指就保持当前方向；近身死区防抖
+  function wantAngle() {
+    const k = L.heroK;
+    const cx = heroX + 130 * k, cy = heroY;
+    if (keys.size) {
+      const x = (keys.has('ArrowRight') || keys.has('d') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('a') ? 1 : 0);
+      const y = (keys.has('ArrowDown') || keys.has('s') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('w') ? 1 : 0);
+      return x || y ? Math.atan2(y, x) : null;
+    }
+    let px = null, py = null;
+    if (dragId !== null && dragLocal) {
+      px = dragLocal.x + camX;
+      py = dragLocal.y;
+    } else if (tgt) {
+      px = tgt.x;
+      py = tgt.y;
+    }
+    if (px === null) return null;
+    const dx = px - cx, dy = py - cy;
+    const d = Math.hypot(dx, dy);
+    // 手指主动往前带时立即跟手；手指停着贴身才锁住方向，避免车开近后左右抖
+    if (d < HERO_NEAR) holdAim = !aimMoved;
+    else if (d > HERO_NEAR * (aimMoved ? 1.05 : 1.7)) holdAim = false;
+    aimMoved = false;
+    return holdAim ? null : Math.atan2(dy, dx);
+  }
+
+  // 和抓水果 steer() 一样：角速度受限、柔和跟手，目标在正后方时认准一边转，不来回摆
+  function steerTo(to, dt, soft = SEA_TUNE.turnSoft) {
+    let spin = 0;
+    if (to !== null) {
+      const d = wrap(to - heroAngle);
+      if (Math.abs(d) < 2.6) heroSide = Math.sign(d) || 1;
+      spin = Math.abs(d) < 2.6 ? clamp(d * 4.5, -SEA_TUNE.turn, SEA_TUNE.turn) : heroSide * SEA_TUNE.turn;
+    }
+    heroSpin += (spin - heroSpin) * (1 - Math.exp(-dt * soft));
+    heroAngle = wrap(heroAngle + heroSpin * dt);
+  }
+
+  // 算出本帧位移（不直接改位置，交给 step 按子步走，避免穿过障碍）
   function stepHero(dt) {
     const k = L.heroK;
     const seaMin = seaMinY();
-    let dx = 0, dy = 0, running = false;
+    const minX = 4, maxX = WW - 236 * k - 8, maxY = L.lanes[2] + 18;
 
-    if (dragId !== null && dragLocal) {
-      // 手指在哪，车就往哪跑：按在车身上时保留抓取偏移，但速度受限、不贴手瞬移
-      const gx = dragGrab ? dragGrab.x : 0;
-      const gy = dragGrab ? dragGrab.y : 0;
-      const tx = clamp(dragLocal.x + gx + camX - 130 * k, 4, WW - 236 * k - 8);
-      const ty = clamp(dragLocal.y + gy, seaMin, L.lanes[2] + 18);
-      dx = tx - heroX;
-      dy = ty - heroY;
-      const dist = Math.hypot(dx, dy);
-      if (dist > HERO_NEAR) {
-        const v = hurtT > 0 ? HERO_HURT_SPEED : HERO_SPEED;
-        dx = dx / dist * v;
-        dy = dy / dist * v;
+    steerTo(wantAngle(), dt);
+    // 贴到沙滩四边时顺边拐进场地继续开（对齐抓水果 fence()），不会卡住或原地抖
+    const ox = (heroX <= minX + 4 && Math.cos(heroAngle) < 0) || (heroX >= maxX - 4 && Math.cos(heroAngle) > 0);
+    const oy = (heroY <= seaMin + 4 && Math.sin(heroAngle) < 0) || (heroY >= maxY - 4 && Math.sin(heroAngle) > 0);
+    if (ox || oy) {
+      let to;
+      if (ox) {
+        const atRight = heroX >= maxX - 4;
+        const midY = (seaMin + maxY) / 2;
+        const s = (heroY < seaMin + 70 || heroY > maxY - 70)
+          ? (heroY > midY ? -1 : 1) // 角落往场地中间拐
+          : (Math.sin(heroAngle) >= 0 ? 1 : -1); // 顺着原来的上下趋势
+        to = Math.atan2(s, atRight ? -0.5 : 0.5);
       } else {
-        dx = 0; dy = 0;
+        const atBottom = heroY >= maxY - 4;
+        const s = Math.cos(heroAngle) >= 0 ? 1 : -1;
+        to = Math.atan2(atBottom ? -0.5 : 0.5, s);
       }
-    } else if (tgt) {
-      if (tgt.y < seaMin) tgt = { x: tgt.x, y: seaMin + 24 };
-      const ddx = tgt.x - (heroX + 130 * k);
-      const ddy = tgt.y - heroY;
-      const dist = Math.hypot(ddx, ddy);
-      if (dist > HERO_NEAR) {
-        const v = hurtT > 0 ? HERO_HURT_SPEED : HERO_SPEED;
-        dx = (ddx / dist) * v;
-        dy = (ddy / dist) * v;
-      }
+      steerTo(to, dt, SEA_TUNE.turnSoft * 1.6);
     }
 
-    // 柔和加减速（对齐抓水果方向盘手感）：松手自然滑停，急甩也不瞬移
-    const ease = 1 - Math.exp(-dt * HERO_SOFT);
-    heroVx += (dx - heroVx) * ease;
-    heroVy += (dy - heroVy) * ease;
-    if (Math.hypot(heroVx, heroVy) < 3) { heroVx = 0; heroVy = 0; }
-    dx = heroVx;
-    dy = heroVy;
-    running = Math.hypot(dx, dy) > 6;
-    if (running) {
-      if (Math.abs(dx) > 0.4 && Math.abs(dx) > Math.abs(dy) * 0.2) heroDir = dx > 0 ? 1 : -1;
-      setPetBack(dy < -0.6 && Math.abs(dy) > Math.abs(dx));
-    }
-    hero.classList.toggle('moving', running);
+    // 匀速前进，和抓水果一样只靠转向躲避；撞障碍后短暂减速再柔和恢复
+    const targetSpeed = hurtT > 0 ? HERO_HURT_SPEED : HERO_SPEED;
+    heroCurSpeed += (targetSpeed - heroCurSpeed) * (1 - Math.exp(-dt * SEA_TUNE.turnSoft));
+    const dx = Math.cos(heroAngle) * heroCurSpeed;
+    const dy = Math.sin(heroAngle) * heroCurSpeed;
+    heroVx = dx;
+    heroVy = dy;
+    heroDir = Math.cos(heroAngle) >= 0 ? 1 : -1;
+    setPetBack(dy < -0.6 && Math.abs(dy) > Math.abs(dx));
+    hero.classList.add('moving');
 
-    // 镜头：只在车贴到屏幕左右边缘时卷动沙滩，其他时候镜头不动（车跟手，松手也不会被镜头带走）
-    const margin = 64;
+    // 镜头提前卷动，让角色始终留在屏幕内侧、看得见前方海产
+    const margin = 150 * k;
     const sx = heroX + 130 * k - camX;
     let want = camX;
     if (sx > L.W - margin) want = camX + (sx - (L.W - margin));
@@ -937,7 +973,9 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     ended = true;
     tgt = null;
     heroVx = heroVy = 0;
-    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false;
+    heroSpin = 0; heroCurSpeed = 0;
+    keys.clear(); holdAim = false; aimMoved = false;
+    dragId = null; dragLocal = null; touchRescue = false;
     hero.classList.remove('moving');
     // 扇贝/虾 4 只 1★、寄居蟹/螃蟹 3 只 1★，单局最多带回 30 颗星
     const stars = calcStars();
@@ -962,7 +1000,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     washStats = { goods: 0, bads: 0 };
     counts = { scallop: 0, crab: 0, hermit: 0, shrimp: 0 };
     ended = false;
-    dragId = null; dragLocal = null; dragGrab = null; dragMoved = false; touchRescue = false;
+    dragId = null; dragLocal = null; touchRescue = false;
     hero.classList.remove('moving', 'hurt');
     setPetBack(false);
     hurtT = 0;
@@ -973,8 +1011,14 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     heroX = Math.round(L.W * 0.14);
     heroY = L.lanes[1];
     heroDir = 1;
-    heroVx = heroVy = 0;
+    heroAngle = 0;
+    heroSpin = 0;
+    heroSide = 1;
+    heroCurSpeed = HERO_SPEED;
+    heroVx = HERO_SPEED;
+    heroVy = 0;
     tgt = null;
+    keys.clear(); holdAim = false; aimMoved = false;
     buildBeach();
 
     tide = 'low';
@@ -999,6 +1043,11 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     stage.style.width = L.W + 'px';
     stage.style.height = L.H + 'px';
     stage.style.transform = `scale(${k})`;
+    // 与抓水果同一比例尺：抓水果场地约 33 米宽，换算成当前一屏像素
+    const pxPerM = L.W / 33;
+    HERO_SPEED = SEA_TUNE.speed * pxPerM;
+    HERO_HURT_SPEED = HERO_SPEED * SEA_TUNE.hurtFactor;
+    HERO_NEAR = SEA_TUNE.near * pxPerM;
 
     buildBg();
     buildDeco();
@@ -1017,8 +1066,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     raf = requestAnimationFrame(loop);
   }
 
-  // ---- 输入：手指在哪，小推车就跟到哪（抓取式跟手拖动；触摸与鼠标双轨兼容） ----
-  let dragId = null, dragLocal = null, dragGrab = null, dragMoved = false, touchRescue = false;
+  // ---- 输入：和抓水果一样，手指只指方向，小车自己匀速往前开（触摸与鼠标双轨兼容） ----
+  let dragId = null, dragLocal = null, touchRescue = false;
   function localPt(e) {
     const r = stage.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width * L.W, y: (e.clientY - r.top) / r.height * L.H };
@@ -1026,30 +1075,23 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
   const blocked = (t) => !!(t && t.closest && t.closest('#hud, #result, #petBtn, #pickMask'));
   function startDrag(p, id) {
     if (ended || dragId !== null || !p) return;
-    const k = L.heroK;
-    const cx = heroX + 130 * k - camX; // 车中心当前屏幕位置
-    const near = Math.abs(p.x - cx) < 160 * k && Math.abs(p.y - heroY) < 140 * k;
     dragId = id;
     dragLocal = p;
-    // 按在车身上时保留抓取偏移，车不跳；按在别处时车中心直接跟到手指
-    dragGrab = near ? { x: cx - p.x, y: heroY - p.y } : { x: 0, y: 0 };
-    dragMoved = false;
     tgt = null;
-    setPetBack(false);
+    holdAim = false;
+    aimMoved = true;
   }
   function moveDrag(p, id) {
     if (dragId !== id || !p) return;
-    if (Math.abs(p.x - dragLocal.x) > 0.6 || Math.abs(p.y - dragLocal.y) > 0.6) dragMoved = true;
     dragLocal = p;
+    aimMoved = true;
   }
   function endDrag(id) {
     if (dragId !== id) return;
     dragId = null;
     dragLocal = null;
-    dragGrab = null;
-    dragMoved = false;
-    tgt = null;
-    setPetBack(false);
+    holdAim = false;
+    aimMoved = false;
   }
   stage.addEventListener('pointerdown', (e) => {
     if (blocked(e.target)) return;
@@ -1089,19 +1131,22 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     touchRescue = false;
   }, { passive: false });
 
-  // 键盘（桌面调试）：方向键 / WASD 走一段
+  // 键盘（桌面调试）：方向键 / WASD 只管方向，和抓水果一样
+  const KEY_MAP = {
+    ArrowRight: 'ArrowRight', d: 'ArrowRight', ArrowLeft: 'ArrowLeft', a: 'ArrowLeft',
+    ArrowUp: 'ArrowUp', w: 'ArrowUp', ArrowDown: 'ArrowDown', s: 'ArrowDown',
+  };
   window.addEventListener('keydown', (e) => {
     if (ended) return;
-    const k = L.heroK;
-    const cur = tgt || { x: heroX + 130 * k, y: heroY };
-    const map = {
-      ArrowRight: [130, 0], d: [130, 0], ArrowLeft: [-130, 0], a: [-130, 0],
-      ArrowUp: [0, -64], w: [0, -64], ArrowDown: [0, 64], s: [0, 64],
-    };
-    const m = map[e.key];
-    if (!m) return;
-    tgt = { x: cur.x + m[0], y: cur.y + m[1] };
+    const k = KEY_MAP[e.key];
+    if (!k) return;
+    keys.add(k);
+    tgt = null;
     e.preventDefault();
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = KEY_MAP[e.key];
+    if (k) keys.delete(k);
   });
 
   window.addEventListener('resize', () => {
@@ -1199,16 +1244,24 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
     tide(p) { setTide(p); },
     tideT(n) { tideT = n; },
     time(n) { timeLeft = n; updateHud(); },
-    moveTo(x, y) { tgt = { x, y }; },
-    pointer(x, y) { tgt = { x: x + camX, y }; },
-    stop() { tgt = null; },
+    moveTo(x, y) { tgt = { x, y: y ?? heroY }; aimMoved = true; },   // 指向某个世界坐标（只定方向，不追随位置）
+    pointer(x, y) { tgt = { x: x + camX, y: y ?? heroY }; aimMoved = true; },
+    aim(angle) { heroAngle = wrap(angle); heroSpin = 0; tgt = null; aimMoved = false; },
+    place(x, y, angle = 0) {
+      heroX = x; heroY = y; heroAngle = wrap(angle); heroSpin = 0;
+      heroCurSpeed = HERO_SPEED; heroVx = Math.cos(heroAngle) * HERO_SPEED; heroVy = Math.sin(heroAngle) * HERO_SPEED;
+      tgt = null; holdAim = false; aimMoved = false;
+      camX = clamp(x - L.W * 0.5, 0, WW - L.W);
+      layoutHero();
+    },
+    stop() { tgt = null; holdAim = false; aimMoved = false; },        // 松手保持当前方向继续匀速开
     pet(kind) { applyPet(kind); },
     petBack(v) { setPetBack(v); },
     petSrc() { return $('#heroRefImg').style.display !== 'none' ? $('#heroRefImg').getAttribute('href') : $('#heroPetImg').getAttribute('href'); },
     pickOpen() { openPick(); },
     pickClose() { closePick(); },
     petName() { return petKind; },
-    state() { return { heroX, heroY, speed: Math.round(Math.hypot(heroVx, heroVy)), camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir, washRound, washStats: { ...washStats } }; },
+    state() { return { heroX, heroY, speed: Math.round(Math.hypot(heroVx, heroVy)), angle: heroAngle, spin: heroSpin, maxSpeed: Math.round(HERO_SPEED), near: Math.round(HERO_NEAR), camX, cnt, stars: calcStars(), counts: { ...counts }, dropped: objects.filter((o) => !o.dead && o.dropped).length, timeLeft, ended, dir: heroDir, washRound, washStats: { ...washStats }, layout: { W: L.W, H: L.H, horizon: L.horizon, seaB: L.seaB, wetTop: L.wetTop, dryTop: L.dryTop, lanes: [...L.lanes] } }; },
     bads() { return objects.filter((o) => !o.dead && o.kind === 'bad' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type })); },
     goods() { return objects.filter((o) => !o.dead && o.kind === 'good' && o.x - camX > 0 && o.x - camX < L.W).map((o) => ({ x: Math.round(o.x - camX), y: Math.round(o.y), type: o.type, dropped: !!o.dropped })); },
     count() { return objects.filter((o) => !o.dead).length; },

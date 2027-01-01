@@ -84,8 +84,8 @@ await farmFrame.waitForFunction(() => window.__farm.state().weather === 'rain' &
 let fs = await farmFrame.evaluate(() => window.__farm.state());
 const byId = (id) => fs.farm.animals.find((a) => a.id === id);
 const rainUi = await farmFrame.evaluate(() => ({
-  field: document.querySelector('#field').classList.contains('rain'),
-  wrap: document.querySelector('#fieldWrap').classList.contains('rain'),
+  field: document.querySelector('#yard').classList.contains('rain'),
+  wrap: !!document.querySelector('#yard'),
   weather: document.querySelector('#weather').textContent,
   wetTags: [...document.querySelectorAll('.wetTag')].map((n) => n.textContent),
 }));

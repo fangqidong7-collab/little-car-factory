@@ -1,6 +1,6 @@
 // 阳光农场独立玩法页：动物、耗材、装饰全由 config.js 驱动；新增动物只需加配置与透明底素材
 import {
-  FARM_GOODS, FARM_ACTIONS, FARM_ANIMALS, FARM_DECOR, FARM_UNITS_PER_PLOT,
+  FARM_GOODS, FARM_ACTIONS, FARM_ANIMALS, FARM_DECOR, FARM_UNITS_PER_PLOT, FARM_CAP_PER_UNIT, capLabel, farmCapUsed,
   FARM_CARE_DECAY, FARM_DAILY_BOND_CAP, FARM_DAILY_GOALS,
   animalDef, animalArt, animalStateArt, animalStateOf, goodDef, actionDef, farmSlotsOf, farmCanPlace, todayKey, hasRoof,
   clamp100, bondOf, bondLevel, animalMood,
@@ -384,7 +384,10 @@ function renderYard() {
   (farm.plots || []).forEach((pl, plotIdx) => {
     for (let s = 0; s < FARM_UNITS_PER_PLOT; s++) {
       if (!Object.values(FARM_ANIMALS).some((d) => farmCanPlace(d.id, pl.key, s, animals))) continue;
-      const add = el('div', 'yardAdd', '＋ 领养');
+      const used = farmCapUsed(pl.key, animals);
+      const total = FARM_UNITS_PER_PLOT * FARM_CAP_PER_UNIT;
+      const left = total - used.reduce((x, y) => x + y, 0);
+      const add = el('div', 'yardAdd', `＋ 领养 · 空 ${left}/${total}`);
       add.style.left = `${Math.min(86, 22 + plotIdx * 44)}%`;
       add.style.top = '42%';
       add.addEventListener('click', (e) => {
@@ -677,7 +680,7 @@ function renderCare(p) {
   title.style.cssText = 'flex:1;';
   title.append(el('b', '', a.name || def?.name || a.kind));
   const vname = def?.variants?.find((v) => v.id === a.variant)?.name;
-  title.append(el('small', '', `${vname ? vname + ' · ' : ''}占 ${def?.size || 1} 格 · 第 ${(farm.plots || []).findIndex((pl) => pl.key === a.plot) + 1} 块地`));
+  title.append(el('small', '', `${vname ? vname + ' · ' : ''}占 ${capLabel(def?.cap)} · 第 ${(farm.plots || []).findIndex((pl) => pl.key === a.plot) + 1} 块地`));
   head.append(img, title);
   card.append(head);
   const bars = el('div', 'bars');
@@ -745,7 +748,7 @@ function renderAdopt(p) {
   const def = animalDef(adopt.kind);
   const card = el('div', 'card');
   card.append(el('h3', '', `领养 · 第 ${(farm.plots || []).findIndex((pl) => pl.key === adopt.plot) + 1} 块地第 ${adopt.slot + 1} 格`));
-  card.append(el('p', '', '每块地有 3 个单位格：小猫、小羊各占 1 格，小牛占 2 格。'));
+  card.append(el('p', '', `每块地有 ${FARM_UNITS_PER_PLOT} 个单位格，每格可容纳 ${FARM_CAP_PER_UNIT} 点体型：荷兰猪/鹦鹉占 1/4 格，小兔/乌龟占半格，小猫/小狗/小羊占 1 格，小牛/小马占 2 格。`));
   const list = el('div');
   for (const d of Object.values(FARM_ANIMALS)) {
     const can = farmCanPlace(d.id, adopt.plot, adopt.slot, farm.animals);
@@ -756,7 +759,7 @@ function renderAdopt(p) {
     img.src = artPath(animalArt(d.id, d.id === adopt.kind ? adopt.variant : d.variants?.[0]?.id));
     const t = el('div', 'txt');
     t.append(el('b', '', `${d.name} · ★${d.price}`));
-    t.append(el('small', '', `占 ${d.size} 格 · 每天可产出 ${d.harvest?.daily || 0} 次${can ? '' : ' · 这里放不下'}`));
+    t.append(el('small', '', `占 ${capLabel(d.cap)} · 每天可产出 ${d.harvest?.daily || 0} 次${can ? '' : ' · 这里放不下'}`));
     opt.append(img, t);
     opt.onclick = () => { adopt.kind = d.id; adopt.variant = d.variants?.[0]?.id; render(); };
     list.append(opt);

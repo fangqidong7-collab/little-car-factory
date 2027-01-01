@@ -186,7 +186,7 @@ export class Site {
     hold.addEventListener('pointerdown', () => { if (this.phase === 'play' || this.phase === 'road') { this.holding = true; this.touch(); hold.classList.add('on'); } });
     hold.addEventListener('contextmenu', (e) => e.preventDefault()); // 长按不弹系统菜单
     this.canvas.addEventListener('wheel', (e) => {
-      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
+      if (!this.active || this.phase !== 'map' || !$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBox').hidden) return;
       e.preventDefault();
       this.zoomTo = clamp(this.zoomTo * (e.deltaY > 0 ? 1.1 : 0.9), ZOOM_MIN, ZOOM_MAX);
     }, { passive: false });
@@ -629,7 +629,7 @@ export class Site {
   }
   beginAdd(mode) {
     if (this.phase !== 'map') return;
-    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
+    if (!$('#sitePick').hidden || !$('#siteChoose').hidden || !$('#siteDress').hidden || !$('#siteLock').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBox').hidden) return;
     if (this.mode === mode) { this.setMode(null); this.say('site_map', '点空地盖房子，点停车楼看车车！', null); return; }
     this.setMode(mode);
     this.touch();
@@ -650,9 +650,7 @@ export class Site {
       const p = f.plots[Math.floor(f.plots.length / 2)];
       this.lookAtCell(p.gx, p.gz, Math.min(this.zoomTo, 1.15));
     }
-    this.say('site_farm_pick', kind === 'expand'
-      ? `点一块挨着农场的地方，花 ${FARM_PLOT_STARS} 颗星就能拓宽；要是旁边有房子，可以免费请它搬家！`
-      : `点 ${FARM_INITIAL_PLOTS} 块挨在一起的空地圈成农场，每块 ${FARM_PLOT_STARS} 颗星！`, null);
+    // 提示统一走顶部 #siteFarmBar，不再弹大台词气泡遮挡地块
   }
   farmPickTip() {
     const bar = $('#siteFarmBar');
@@ -673,7 +671,7 @@ export class Site {
       }
       return false;
     }
-    if (this.mode === 'farmExpand') return farmNeighbors().includes(cellKey(gx, gz));
+    if (this.mode === 'farmExpand') return farmNeighbors().includes(cellKey(gx, gz)) && (farmFreeCell(gx, gz) || !!houseAt(gx, gz));
     return false;
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
@@ -834,13 +832,14 @@ export class Site {
       rec.kind = 'farm';
       const pl = farm().plots.find((p) => p.key === key);
       const decor = pl?.decor || [];
+      const animals = (farm().animals || []).filter((a) => a.plot === key);
       const openSides = {
         n: gridCode(gx, gz - 1) === 'a',
         s: gridCode(gx, gz + 1) === 'a',
         w: gridCode(gx - 1, gz) === 'a',
         e: gridCode(gx + 1, gz) === 'a',
       };
-      g.add(farmPlot(decor, openSides));
+      g.add(farmPlot(decor, openSides, animals));
     } else if (code === 'l' || code === 'b' || code === 'f') {
       rec.kind = code;
       const h = houseAt(gx, gz);
@@ -1098,7 +1097,7 @@ export class Site {
     // 选房/装扮弹窗打开时，点面板外面就取消，不穿透到地图
     if (!$('#siteChoose').hidden) { this.closeChoose(); return; }
     if (!$('#siteDress').hidden) { this.closeDress(); return; }
-    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBar').hidden || !$('#siteFarmBox').hidden) return;
+    if (this.finger != null || !$('#siteLock').hidden || !$('#sitePick').hidden || !$('#siteRoadBox').hidden || !$('#siteLotBox').hidden || !$('#siteHouseBox').hidden || !$('#siteFarmBox').hidden) return;
     this.finger = id;
     this.touch();
     this.from = [x, y];
@@ -2013,13 +2012,15 @@ export class Site {
   // 手指点到的位置落在哪个平面上：axis 为 y（地面）或 z（竖着的面）
   spot(cx, cy, axis, value) {
     this.camera.updateMatrixWorld();
-    this.ray.setFromCamera(new THREE.Vector2((cx / window.innerWidth) * 2 - 1, 1 - (cy / window.innerHeight) * 2), this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, 1 - ((cy - r.top) / r.height) * 2), this.camera);
     const { origin: o, direction: d } = this.ray.ray;
     return o.clone().addScaledVector(d, (value - o[axis]) / d[axis]);
   }
   screen(v) {
     const p = v.clone().project(this.camera);
-    return [((p.x + 1) / 2) * window.innerWidth, ((1 - p.y) / 2) * window.innerHeight];
+    const r = this.canvas.getBoundingClientRect();
+    return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
   }
   glow(x, y, z, k = 1) { this.ring.visible = true; this.ring.position.set(x, y, z); this.ring.userData.k = k; }
 

@@ -2,6 +2,7 @@
 export const FARM_ACTIVATE_STARS = 30; // 在知识小铺「徽章图鉴」激活畜牧站功能
 export const FARM_PLOT_STARS = 100;    // 拓宽 / 圈一块房子位为农场用地（与 NEW_LOT_STARS 对齐）
 export const FARM_UNITS_PER_PLOT = 3;  // 每个房子位容纳 3 个单位格
+export const FARM_CAP_PER_UNIT = 4;    // 每单位格 4 点体型容量，小型动物可合住一格
 export const FARM_INITIAL_PLOTS = 2;   // 首次申请圈 2 块相邻空地
 export const FARM_ART_BASE = 320;      // 素材统一高度基准（px），实际显示高度 = 320 * scale
 
@@ -13,13 +14,16 @@ export const FARM_GOODS = {
   fish:     { id: 'fish',     name: '小鱼干',   icon: '鱼', buy: 0, sell: 1 },
   wool:     { id: 'wool',     name: '羊毛',     icon: '毛', buy: 0, sell: 1 },
   milk:     { id: 'milk',     name: '牛奶',     icon: '奶', buy: 0, sell: 2 },
+  carrot:   { id: 'carrot',   name: '胡萝卜',   icon: '萝', buy: 0, sell: 1 },
+  egg:      { id: 'egg',      name: '鸟蛋',     icon: '蛋', buy: 0, sell: 2 },
+  apple:    { id: 'apple',    name: '苹果',     icon: '苹', buy: 0, sell: 1 },
 };
 
 // 照顾动作：gesture 决定手势交互，cost 是每次消耗的耗材
 export const FARM_ACTIONS = {
   feed_cat:    { id: 'feed_cat',    name: '喂猫粮',   gesture: 'drag_to_bowl', cost: { catfood: 1 }, care: { full: 30, mood: 5 }, bond: 5 },
   litter:      { id: 'litter',      name: '清猫砂盆', gesture: 'drag_clumps',   cost: {},            care: { clean: 35, mood: 3 }, earn: { litter: 1 }, bond: 5 },
-  pet:         { id: 'pet',         name: '撸猫',     gesture: 'stroke',        cost: {},            care: { mood: 20 }, bond: 6 },
+  pet:         { id: 'pet',         name: '摸摸',     gesture: 'stroke',        cost: {},            care: { mood: 20 }, bond: 6 },
   feed_grass:  { id: 'feed_grass',  name: '喂牧草',   gesture: 'drag_to_bowl', cost: { grass: 1 },   care: { full: 35, mood: 5 }, bond: 5 },
   wash:        { id: 'wash',        name: '洗澡',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 45, mood: 5 }, bond: 6 },
   shear:       { id: 'shear',       name: '剪羊毛',   gesture: 'drag_shears',   cost: {},            care: { clean: 5 },  harvest: true, bond: 3 },
@@ -27,10 +31,16 @@ export const FARM_ACTIONS = {
   dry:         { id: 'dry',         name: '擦干',     gesture: 'scrub_bubbles', cost: {},            care: { clean: 15, mood: 5 }, bond: 5 },
 };
 
-// 动物表：size=单位格数；scale=显示体型比例（猫<羊<牛，卡通化不夸张）；care=可用动作；harvest=产出限次（按自然日重置，不累积）
+// 动物表：cap=体型容量点（每单位格 4 点，小型动物可合住一格）；scale=显示体型比例；care=可用动作；harvest=产出限次（按自然日重置，不累积）
+const statesOf = (name) => ({
+  eat:   `farm/art/states/${name}-eat.png`,
+  sleep: `farm/art/states/${name}-sleep.png`,
+  happy: `farm/art/states/${name}-happy.png`,
+  sad:   `farm/art/states/${name}-sad.png`,
+});
 export const FARM_ANIMALS = {
   cat: {
-    id: 'cat', name: '小猫', size: 1, scale: 0.62, price: 10,
+    id: 'cat', name: '小猫', size: 1, cap: 4, scale: 0.62, price: 10,
     care: ['feed_cat', 'litter', 'wash', 'pet'],
     harvest: { good: 'fish', daily: 2, growMin: 20, action: 'pet' },
     art: 'farm/art/cat-orange.png',
@@ -58,7 +68,7 @@ export const FARM_ANIMALS = {
     ],
   },
   sheep: {
-    id: 'sheep', name: '小羊', size: 1, scale: 0.86, price: 40,
+    id: 'sheep', name: '小羊', size: 1, cap: 4, scale: 0.86, price: 40,
     care: ['feed_grass', 'wash', 'shear'],
     harvest: { good: 'wool', daily: 2, growMin: 25, action: 'shear' },
     art: 'farm/art/sheep.png',
@@ -71,7 +81,7 @@ export const FARM_ANIMALS = {
     optionalArt: { woolly: 'farm/art/sheep-woolly.png' },
   },
   cow: {
-    id: 'cow', name: '小牛', size: 2, scale: 1.0, price: 80,
+    id: 'cow', name: '小牛', size: 2, cap: 8, scale: 1.0, price: 80,
     care: ['feed_grass', 'wash', 'milk'],
     harvest: { good: 'milk', daily: 2, growMin: 20, action: 'milk' },
     art: 'farm/art/cow.png',
@@ -81,6 +91,48 @@ export const FARM_ANIMALS = {
       happy: 'farm/art/states/cow-happy.png',
       sad: 'farm/art/states/cow-sad.png',
     },
+  },
+  'guinea-pig': {
+    id: 'guinea-pig', name: '荷兰猪', size: 1, cap: 1, scale: 0.42, price: 5,
+    care: ['feed_grass', 'wash', 'pet'],
+    harvest: { good: 'carrot', daily: 2, growMin: 15, action: 'pet' },
+    art: 'farm/art/guinea-pig.png',
+    states: statesOf('guinea-pig'),
+  },
+  parrot: {
+    id: 'parrot', name: '鹦鹉', size: 1, cap: 1, scale: 0.44, price: 6,
+    care: ['feed_cat', 'wash', 'pet'],
+    harvest: { good: 'egg', daily: 2, growMin: 20, action: 'pet' },
+    art: 'farm/art/parrot.png',
+    states: statesOf('parrot'),
+  },
+  rabbit: {
+    id: 'rabbit', name: '小兔', size: 1, cap: 2, scale: 0.52, price: 12,
+    care: ['feed_grass', 'wash', 'pet'],
+    harvest: { good: 'carrot', daily: 2, growMin: 20, action: 'pet' },
+    art: 'farm/art/rabbit.png',
+    states: statesOf('rabbit'),
+  },
+  turtle: {
+    id: 'turtle', name: '小乌龟', size: 1, cap: 2, scale: 0.50, price: 12,
+    care: ['feed_grass', 'wash', 'pet'],
+    harvest: { good: 'egg', daily: 1, growMin: 30, action: 'pet' },
+    art: 'farm/art/turtle.png',
+    states: statesOf('turtle'),
+  },
+  dog: {
+    id: 'dog', name: '小狗', size: 1, cap: 4, scale: 0.64, price: 20,
+    care: ['feed_cat', 'litter', 'wash', 'pet'],
+    harvest: { good: 'fish', daily: 2, growMin: 20, action: 'pet' },
+    art: 'farm/art/dog.png',
+    states: statesOf('dog'),
+  },
+  horse: {
+    id: 'horse', name: '小马', size: 2, cap: 8, scale: 1.0, price: 90,
+    care: ['feed_grass', 'wash', 'pet'],
+    harvest: { good: 'apple', daily: 2, growMin: 20, action: 'pet' },
+    art: 'farm/art/horse.png',
+    states: statesOf('horse'),
   },
 };
 
@@ -166,16 +218,40 @@ export const todayKey = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// 占格校验：size=1 占 1 个 slot，size=2 占同块地内连续 2 个 slot（不跨房子位）
+// 体型容量：每单位格 4 点；1 猫/狗/羊 = 2 兔/乌龟 = 4 荷兰猪/鹦鹉，1 牛 = 1 马
+export const capOf = (kind) => animalDef(kind)?.cap || FARM_CAP_PER_UNIT;
+export const capLabel = (cap) => (cap === 1 ? '1/4 格' : cap === 2 ? '半格' : `${cap / FARM_CAP_PER_UNIT} 格`);
+// 各格已用容量（按动物 slot 顺序依次填充，不跨房子位）
+export function farmCapUsed(plotKey, animals) {
+  const used = Array(FARM_UNITS_PER_PLOT).fill(0);
+  for (const a of animals || []) {
+    if (a.plot !== plotKey) continue;
+    let left = capOf(a.kind);
+    for (let s = Math.max(0, Number(a.slot) || 0); s < FARM_UNITS_PER_PLOT && left > 0; s++) {
+      const take = Math.min(left, FARM_CAP_PER_UNIT - used[s]);
+      used[s] += take;
+      left -= take;
+    }
+  }
+  return used;
+}
+// 兼容旧接口：按容量返回实际跨到的格位
 export const farmSlotsOf = (a) => {
-  const size = animalDef(a?.kind)?.size || 1;
-  return size > 1 ? [a.slot, a.slot + 1] : [a.slot];
+  const out = [];
+  let left = capOf(a?.kind);
+  for (let s = Math.max(0, Number(a?.slot) || 0); s < FARM_UNITS_PER_PLOT && left > 0; s++) {
+    out.push(s);
+    left -= FARM_CAP_PER_UNIT;
+  }
+  return out;
 };
+// 从 slot 起能否放下：小型动物fill进单格剩余容量，牛/马需连续 2 个空位（不跨房子位）
 export function farmCanPlace(kind, plotKey, slot, animals) {
-  const size = animalDef(kind)?.size || 1;
-  if (!size || slot < 0 || slot + size > FARM_UNITS_PER_PLOT) return false;
-  const occupied = new Set();
-  for (const a of animals || []) if (a.plot === plotKey) farmSlotsOf(a).forEach((s) => occupied.add(s));
-  for (let s = slot; s < slot + size; s++) if (occupied.has(s)) return false;
-  return true;
+  const cap = capOf(kind);
+  if (!cap || slot < 0 || slot >= FARM_UNITS_PER_PLOT) return false;
+  const used = farmCapUsed(plotKey, animals);
+  if (cap <= FARM_CAP_PER_UNIT) return cap <= FARM_CAP_PER_UNIT - used[slot];
+  const need = Math.ceil(cap / FARM_CAP_PER_UNIT);
+  if (slot + need > FARM_UNITS_PER_PLOT) return false;
+  return used.slice(slot, slot + need).every((v) => v === 0);
 }

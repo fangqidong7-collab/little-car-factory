@@ -5,6 +5,7 @@ import { model, storyCard } from './road.js';
 import { ART_SKY } from './art.js';
 import { CELL } from './account.js';
 import { CIVIC, CIVIC_ORDER, civicPiece, civicProps, decorPiece } from './civicProps.js';
+import { animalDef, animalArt, animalStateArt, animalStateOf } from '../farm/config.js';
 
 // 5 种外墙颜色和 5 种小装饰（1 颗星换一次 / 加一件）
 export const WALLS = {
@@ -507,9 +508,68 @@ export function lotSign(img, lock) {
   return s;
 }
 
-// 阳光农场的一块地：绿草地 + 木围栏 + 三格土垄；相邻农场格之间不设栏杆，连成一大片农场
-// decor：这一位买下的装饰（顶棚 / 饮水槽 / 草垛 / 小风车）；openSides：哪几边连着别的农场格
-export function farmPlot(decor = [], openSides = {}) {
+// 小镇农场动物立牌：与农场页共用状态图，按地块与单位格摆出水彩缩略图
+const animalTexCache = new Map();
+function animalTex(path, onReady) {
+  let tex = animalTexCache.get(path);
+  if (!tex) {
+    tex = new THREE.Texture();
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData = { ready: false, waiters: [] };
+    animalTexCache.set(path, tex);
+    new THREE.TextureLoader().load(path, (loaded) => {
+      tex.image = loaded.image;
+      tex.needsUpdate = true;
+      tex.userData.ready = true;
+      for (const fn of tex.userData.waiters) fn(tex);
+      tex.userData.waiters.length = 0;
+    });
+  }
+  if (tex.userData.ready) onReady?.(tex);
+  else if (onReady) tex.userData.waiters.push(onReady);
+  return tex;
+}
+
+function farmAnimals(animals = []) {
+  const group = new THREE.Group();
+  const bySlot = [[], [], []];
+  for (const a of animals.slice(0, 48)) {
+    const slot = Math.max(0, Math.min(2, Number(a.slot) || 0));
+    bySlot[slot].push(a);
+  }
+  bySlot.forEach((list, slot) => {
+    const cx = -2.9 + slot * 2.9; // 与三格土垄对齐
+    const n = Math.min(list.length, 4); // 每单位格最多 4 只小型动物
+    for (let i = 0; i < n; i++) {
+      const a = list[i];
+      const def = animalDef(a.kind);
+      if (!def) continue;
+      const path = animalStateArt(a.kind, a.variant, animalStateOf(a, a.wet)) || animalArt(a.kind, a.variant);
+      if (!path) continue;
+      const h = 2.0 * (def.scale || 0.6); // 体型差异一眼可见，且始终低于顶棚
+      const col = i % 2, row = Math.floor(i / 2);
+      const sx = n <= 2 ? (i - 0.5) * 0.55 : (col - 0.5) * 1.25;
+      const sz = n <= 2 ? (i - 0.5) * 1.25 : (row - 0.5) * 1.25;
+      const tex = animalTex(path);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      sp.scale.set(h * 1.1, h, 1);
+      // 纹理就绪后按原图宽高比修正（缓存命中时会立即回调，所以要在 sp 建好后再绑定）
+      animalTex(path, (t) => {
+        const r = (t.image?.width || 320) / (t.image?.height || 320);
+        sp.scale.set(h * Math.max(0.7, Math.min(1.9, r)), h, 1);
+      });
+      sp.position.set(cx + sx, h / 2 + 0.08, sz + 0.6);
+      sp.renderOrder = 6;
+      sp.userData.farmAnimal = { id: a.id, kind: a.kind, variant: a.variant || '', name: a.name || def.name, art: path };
+      group.add(sp);
+    }
+  });
+  return group;
+}
+
+// 阳光农场的一块地：绿草地 + 木围栏 + 三格土垄 + 养在这里的小动物；相邻农场格之间不设栏杆，连成一大片农场
+// decor：这一位买下的装饰（顶棚 / 饮水槽 / 草垛 / 小风车）；openSides：哪几边连着别的农场格；animals：这一位养的小动物
+export function farmPlot(decor = [], openSides = {}, animals = []) {
   const g = new THREE.Group();
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 9.8), new THREE.MeshBasicMaterial({ color: 0x9cd67a }));
   pad.rotation.x = -Math.PI / 2;
@@ -539,7 +599,6 @@ export function farmPlot(decor = [], openSides = {}) {
     if (!openSides.e) fence(4.6, -4.6, 4.6, 4.6);
     if (has('roof')) {
       [[-4.2, -4.2], [4.2, -4.2], [-4.2, 4.2], [4.2, 4.2]].forEach(([x, z]) => b.cyl('y', 0.16, 3.3, 0xb48455, x, 1.65, z, { ink: 0.035 }));
-      b.box(9.4, 0.22, 9.4, 0xa9daf0, 0, 3.35, 0, { r: 0.05, ink: 0.03 });
     }
     if (has('trough')) b.box(1.4, 0.5, 2.4, 0x8fc9e8, 3.5, 0.3, -3.2, { r: 0.04, ink: 0.03 });
     if (has('hay')) {
@@ -552,6 +611,23 @@ export function farmPlot(decor = [], openSides = {}) {
       b.box(2.4, 0.16, 0.5, 0xf5f0df, 3.6, 3.5, 3.65, { r: 0.03, ink: 0.025 });
     }
   }));
+  if (has('roof')) {
+    // 半透明棚顶：既能看出遮雨棚，俯视镜头下也看得见棚下的小动物
+    const roof = new THREE.Mesh(
+      new THREE.PlaneGeometry(9.4, 9.4),
+      new THREE.MeshBasicMaterial({ color: 0xa9daf0, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide })
+    );
+    roof.rotation.x = -Math.PI / 2;
+    roof.position.y = 3.35;
+    g.add(roof);
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0x6aa9d4, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    for (const [w, d, x, z] of [[9.4, 0.18, 0, -4.61], [9.4, 0.18, 0, 4.61], [0.18, 9.4, -4.61, 0], [0.18, 9.4, 4.61, 0]]) {
+      const rim = new THREE.Mesh(new THREE.PlaneGeometry(w, d), rimMat);
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.set(x, 3.36, z);
+      g.add(rim);
+    }
+  }
   if (!openSides.s) {
     const sign = new THREE.Sprite(new THREE.SpriteMaterial({
       map: canvasTex(256, 128, (c) => {
@@ -567,6 +643,7 @@ export function farmPlot(decor = [], openSides = {}) {
     sign.renderOrder = 8;
     g.add(sign);
   }
+  g.add(farmAnimals(animals));
   return g;
 }
 

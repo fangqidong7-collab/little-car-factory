@@ -181,23 +181,28 @@ function renderTop() {
 }
 
 /* ---------------- 院子场景：自由活动 + 可直接互动 + 可拖动布置 ---------------- */
+/* 场景统一使用水彩描边插画素材（farm/art/scene/），不再用内联 SVG 或 CSS 渐变画道具 */
+const SCENE = 'art/scene/';
 const DEFAULT_PROPS = {
-  bowl:      { x: 14, y: 87, w: 64, h: 52, label: '猫粮碗 · 喂食', act: 'feed' },
-  litterBox: { x: 43, y: 87, w: 58, h: 30, label: '猫砂盆 · 铲屎', act: 'litter' },
-  bed:       { x: 29, y: 79, w: 84, h: 44, label: '软窝 · 睡觉', act: 'bed' },
-  trough:    { x: 80, y: 87, w: 72, h: 28, label: '饮水槽 · 心情慢掉', act: 'trough' },
-  hay:       { x: 62, y: 85, w: 64, h: 46, label: '草垛 · 休息角', act: 'hay' },
-  windmill:  { x: 10, y: 56, w: 74, h: 118, label: '小风车', act: 'windmill', img: '../art/props/windmill.webp' },
-  tree:      { x: 89, y: 56, w: 88, h: 128, label: '苹果树', act: 'tree' },
+  bowl:      { x: 14, y: 87, w: 72, h: 58, label: '猫粮碗 · 喂食', act: 'feed', img: SCENE + 'prop-bowl.webp' },
+  litterBox: { x: 43, y: 87, w: 70, h: 54, label: '猫砂盆 · 铲屎', act: 'litter', img: SCENE + 'prop-litter-box.webp' },
+  bed:       { x: 29, y: 79, w: 92, h: 66, label: '软窝 · 睡觉', act: 'bed', img: SCENE + 'prop-bed.webp' },
+  trough:    { x: 80, y: 87, w: 80, h: 54, label: '饮水槽 · 心情慢掉', act: 'trough', img: SCENE + 'prop-trough.webp' },
+  hay:       { x: 62, y: 85, w: 74, h: 54, label: '草垛 · 休息角', act: 'hay', img: SCENE + 'prop-hay.webp' },
+  windmill:  { x: 14, y: 62, w: 74, h: 112, label: '小风车', act: 'windmill', img: SCENE + 'windmill.webp' },
+  tree:      { x: 89, y: 56, w: 88, h: 132, label: '苹果树', act: 'tree', img: SCENE + 'apple-tree.webp' },
 };
-const PROP_SVG = {
-  bowl: '<svg viewBox="0 0 80 60"><ellipse cx="40" cy="48" rx="28" ry="7" fill="#e6d6b0"/><path d="M14 28h52l-6 22H20z" fill="#f3eee2" stroke="#4d3a2a" stroke-width="3"/><ellipse cx="40" cy="28" rx="26" ry="7" fill="#fffdf6" stroke="#4d3a2a" stroke-width="3"/><path d="M22 28c4-8 11-11 16-5 4-8 13-7 17 3z" fill="#e8b458" stroke="#9c6b2a" stroke-width="2"/></svg>',
-  litterBox: '<svg viewBox="0 0 70 40"><path d="M8 12h54l-4 22H12z" fill="#fff4d8" stroke="#4d3a2a" stroke-width="3"/><ellipse cx="35" cy="12" rx="27" ry="6" fill="#efe4cc" stroke="#4d3a2a" stroke-width="3"/><circle cx="28" cy="12" r="3" fill="#c8b48a"/><circle cx="42" cy="11" r="3.5" fill="#c8b48a"/></svg>',
-  bed: '<svg viewBox="0 0 90 50"><ellipse cx="45" cy="35" rx="40" ry="14" fill="#d9a96a" stroke="#4d3a2a" stroke-width="3"/><ellipse cx="45" cy="32" rx="31" ry="10" fill="#f6dca8" stroke="#c58e4f" stroke-width="2"/></svg>',
-  trough: '<svg viewBox="0 0 88 36"><path d="M8 10h72l-6 20H14z" fill="#b9dff2" stroke="#4d3a2a" stroke-width="3"/><ellipse cx="44" cy="10" rx="36" ry="6" fill="#e1f4fc" stroke="#4d3a2a" stroke-width="3"/></svg>',
-  hay: '<svg viewBox="0 0 80 56"><ellipse cx="40" cy="44" rx="34" ry="10" fill="#e3b866" stroke="#4d3a2a" stroke-width="3"/><path d="M14 42c2-20 16-30 26-30s24 10 26 30z" fill="#f1cb7c" stroke="#4d3a2a" stroke-width="3"/><path d="M28 22l8 18M44 16l4 24M56 24l-4 18" stroke="#c9994d" stroke-width="2"/></svg>',
-  tree: '<svg viewBox="0 0 100 140"><path d="M46 136V76h10v60z" fill="#a86f3f" stroke="#4d3a2a" stroke-width="3"/><circle cx="50" cy="52" r="38" fill="#8fc468" stroke="#4d3a2a" stroke-width="3"/><circle cx="32" cy="52" r="6" fill="#e26a5c"/><circle cx="64" cy="42" r="6" fill="#e26a5c"/><circle cx="54" cy="72" r="6" fill="#e26a5c"/><circle cx="72" cy="64" r="5" fill="#e26a5c"/><circle cx="40" cy="30" r="5" fill="#e26a5c"/></svg>',
-};
+/* 纯氛围小花小草（同套素材，不参与交互、不写存档） */
+const SCATTER = [
+  { art: 'flower-white',      x: 7,  y: 45, h: 34 },
+  { art: 'tuft-a',            x: 20, y: 39, h: 24 },
+  { art: 'flower-pink',       x: 34, y: 36, h: 30 },
+  { art: 'tuft-b',            x: 50, y: 43, h: 22 },
+  { art: 'flower-pink-grass', x: 70, y: 38, h: 34 },
+  { art: 'tuft-big',          x: 84, y: 70, h: 34 },
+  { art: 'mushroom',          x: 95, y: 64, h: 22 },
+  { art: 'flower-white',      x: 57, y: 68, h: 26 },
+];
 
 const clampPos = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
 function layout() {
@@ -250,10 +255,16 @@ function nearestAnimal(id) {
   }, null)?.a || null;
 }
 
-function propSvg(id) {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = PROP_SVG[id] || '';
-  return wrap.firstElementChild || el('span', '', '·');
+function renderScatter() {
+  $('#yardScatter')?.replaceChildren(...SCATTER.map((s) => {
+    const im = el('img');
+    im.src = SCENE + s.art + '.webp';
+    im.alt = '';
+    im.style.left = `${s.x}%`;
+    im.style.top = `${s.y}%`;
+    im.style.setProperty('--sh', `${s.h}px`);
+    return im;
+  }));
 }
 function propEl(p) {
   const d = el('div', `yardProp${p.act === 'feed' || p.act === 'litter' ? ' badge' : ''}`);
@@ -262,8 +273,10 @@ function propEl(p) {
   d.style.top = `${p.y}%`;
   d.style.setProperty('--pw', `${p.w}px`);
   d.style.setProperty('--ph', `${p.h}px`);
-  if (p.img) { const im = el('img', 'propImg'); im.src = p.img; im.alt = ''; d.append(im); }
-  else d.append(propSvg(p.id));
+  const im = el('img', 'propImg');
+  im.src = p.img || SCENE + 'prop-hay.webp';
+  im.alt = '';
+  d.append(im);
   d.append(el('span', 'propLabel', p.label));
   return d;
 }
@@ -1143,6 +1156,7 @@ $('#exit').addEventListener('click', () => {
 });
 bindGesture();
 bindLayout();
+renderScatter();
 setSideCollapsed(window.innerWidth <= 900);
 setInterval(stepAnimals, 1600);
 

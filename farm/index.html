@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>阳光农场 · 车车小镇</title>
 <style>
-:root { --ink: #4d3a2a; --paper: #fffaf0; --sun: #f6c15a; --red: #d96b5a; --green: #7fbf67; --grass: #b9e29b; --line: #d8c7a5; --muted: #7d6a55; }
+:root { --ink: #4b2b1e; --paper: #fffaf0; --sun: #f6c15a; --red: #d96b5a; --green: #7fbf67; --grass: #b9e29b; --line: #d8c7a5; --muted: #7d6a55; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -38,47 +38,44 @@ button.iconBtn { width: 40px; height: 40px; padding: 0; font-size: 24px; line-he
 #main { flex: 1; min-height: 0; display: flex; }
 #yardWrap { flex: 1; min-width: 0; position: relative; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 #yard { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 4px solid var(--ink); border-radius: 20px;
-  background: linear-gradient(180deg, #dff2f8 0%, #f3f8e3 22%, #cde9b0 30%, #bfe3a1 100%); touch-action: none; }
-#yard.rain { background: linear-gradient(180deg, #aec5d1 0%, #c6d7cd 26%, #aecf9b 100%); }
+  background: #e9f5df; touch-action: none; }
+#yardSky { position: absolute; left: 0; right: 0; top: 0; height: 34%; pointer-events: none;
+  background: url('art/scene/sky.webp') center top / 100% 100% no-repeat; }
+#yard.rain #yardSky, #yard.rain #yardGround, #yard.rain #yardScatter { filter: saturate(.7) brightness(.88) hue-rotate(-10deg); }
 #yard.rain::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 14;
   background-image: repeating-linear-gradient(104deg, rgba(228,244,254,.55) 0 2px, transparent 2px 24px);
   background-size: 100% 120px; animation: farmRain .6s linear infinite; }
 @keyframes farmRain { from { background-position: 0 0; } to { background-position: -28px 120px; } }
-#yardClouds { position: absolute; left: 0; right: 0; top: 2%; height: 18%; pointer-events: none; }
-.cloud { position: absolute; width: 88px; height: 28px; border-radius: 99px; background: rgba(255,255,255,.85); }
-.cloud::before { content: ''; position: absolute; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,.85); left: 16px; top: -18px; }
-#yardFenceTop, #yardFenceBottom { position: absolute; left: 0; right: 0; height: 18px; pointer-events: none; z-index: 3;
-  background: repeating-linear-gradient(90deg, #deb574 0 12px, #f0d09c 12px 22px, #c99a5d 22px 26px, transparent 26px 42px);
-  border-top: 3px solid #a97a45; border-bottom: 3px solid #a97a45; }
-#yardFenceTop { top: 22%; }
-#yardFenceBottom { bottom: 0; }
-#yardGround { position: absolute; left: 2.5%; right: 2.5%; top: 24%; bottom: 2.5%; border-radius: 6px;
-  background: linear-gradient(180deg, #cfecaf 0%, #c3e6a2 62%, #d8edbb 100%);
-  border-left: 10px solid #d5a86d; border-right: 10px solid #d5a86d; box-shadow: inset 0 6px 18px rgba(90,120,60,.08); }
-#yard.rain #yardGround { background: linear-gradient(180deg, #bdd7a8 0%, #b0cf9b 100%); }
-#yardStrip { position: absolute; left: 5%; right: 5%; bottom: 11%; height: 14%; border-radius: 18px; pointer-events: none;
-  background: repeating-linear-gradient(100deg, #f0e6c4 0 26px, #e9dcb6 26px 28px); border: 2px solid #d5c49a; opacity: .9; }
-#yardPlotBar { position: absolute; left: 3%; right: 3%; top: 19%; display: flex; gap: 10px; z-index: 5; pointer-events: none; }
-.yardPlot { position: relative; flex: 1; height: 48px; border-radius: 12px 12px 0 0; }
-.yardPlot.roofed { height: 72px; background: linear-gradient(180deg, #f7d68a, #efb95b);
-  border: 3px solid #b5823a; box-shadow: inset 0 0 0 4px rgba(255,255,255,.22); }
-.yardPlot .plotTag { position: absolute; left: 4px; bottom: 6px; padding: 2px 8px; border-radius: 99px;
-  background: #fff8e6; border: 2px solid #c69b5c; font-size: 12px; font-weight: 900; white-space: nowrap; }
-.yardPlot .roofTag { position: absolute; right: 6px; top: 8px; padding: 2px 8px; border-radius: 99px;
-  background: #fff8e6; border: 2px solid #c69b5c; font-size: 11px; font-weight: 900; }
-.yardPlot .wetTag { position: absolute; right: 6px; top: 8px; padding: 2px 8px; border-radius: 99px;
+#yardFenceTop, #yardFenceBottom { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 6;
+  background-repeat: repeat-x; background-position: center; }
+#yardFenceTop { top: 24%; height: 30px; background-image: url('art/scene/fence-top.webp'); background-size: auto 100%; }
+#yardFenceBottom { bottom: 0; height: 64px; background-image: url('art/scene/fence-bottom.webp'); background-size: auto 100%; }
+#yardGround { position: absolute; left: 2.5%; right: 2.5%; top: 25%; bottom: 3%;
+  background: url('art/scene/grass.webp') center / 100% 100% no-repeat; }
+#yardScatter { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#yardScatter img { position: absolute; height: var(--sh, 30px); width: auto; opacity: .92; }
+#yardStrip { position: absolute; left: 5%; right: 5%; bottom: 10%; height: 14%; border-radius: 18px; pointer-events: none;
+  background: repeating-linear-gradient(100deg, rgba(247,238,209,.82) 0 26px, rgba(236,222,183,.82) 26px 28px);
+  border: 2px solid rgba(197,160,106,.65); }
+#yardPlotBar { position: absolute; left: 3%; right: 3%; top: 28%; display: flex; gap: 10px; z-index: 5; pointer-events: none; }
+.yardPlot { position: relative; flex: 1; height: 74px; }
+.yardPlot.roofed { background: url('art/scene/prop-roof-wide.webp') center / 100% 100% no-repeat; }
+.yardPlot .plotTag { position: absolute; left: 4px; bottom: 4px; padding: 2px 8px; border-radius: 99px;
+  background: #fff8e6; border: 2px solid #b5823a; font-size: 12px; font-weight: 900; white-space: nowrap; }
+.yardPlot .roofTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
+  background: #fff8e6; border: 2px solid #b5823a; font-size: 11px; font-weight: 900; }
+.yardPlot .wetTag { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 99px;
   background: #dfe6e8; border: 2px solid #7b9096; color: #455d63; font-size: 11px; font-weight: 900; }
-.yardPlot .plotLegs::before, .yardPlot .plotLegs::after { content: ''; position: absolute; top: 100%; width: 8px; height: 44px; background: #b5823a; }
-.yardPlot .plotLegs::before { left: 8px; } .yardPlot .plotLegs::after { right: 8px; }
+.yardPlot .plotLegs { display: none; }
 
-#yardProps, #yardAnimals, #yardFx { position: absolute; inset: 0; pointer-events: none; }
+#yardProps, #yardAnimals, #yardFx { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
 .yardProp { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; touch-action: none; }
 .yardProp .propImg { display: block; width: var(--pw, 90px); height: var(--ph, 70px); object-fit: contain;
   filter: drop-shadow(0 3px 3px rgba(70,55,30,.16)); pointer-events: none; }
 .yardProp svg { width: var(--pw, 90px); height: var(--ph, 70px); display: block; pointer-events: none; }
 .yardProp .propLabel { margin-top: -4px; padding: 1px 7px; border-radius: 99px; background: rgba(255,250,238,.94);
-  border: 2px solid #d8c7a5; font-size: 11px; font-weight: 900; white-space: nowrap; pointer-events: none; }
+  border: 2px solid #b5823a; font-size: 11px; font-weight: 900; white-space: nowrap; pointer-events: none; }
 .yardProp.badge .propLabel { background: #fff2cc; border-color: #d9a64a; }
 body.layoutMode .yardProp { cursor: grab; }
 body.layoutMode .yardProp.dragging { cursor: grabbing; z-index: 30; }
@@ -99,7 +96,7 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
   background: var(--paper); font-size: 12px; font-weight: 900; white-space: nowrap; }
 .yardAnimal.sel .nameTag { background: var(--sun); }
 .yardAnimal .moodBubble { position: absolute; bottom: calc(100% - 6px); left: 50%; transform: translateX(-50%);
-  padding: 2px 9px; border-radius: 99px; background: #fffdf6; border: 2px solid #d8c7a5; font-size: 12px; font-weight: 900;
+  padding: 2px 9px; border-radius: 99px; background: #fffdf6; border: 2px solid #b5823a; font-size: 12px; font-weight: 900;
   white-space: nowrap; pointer-events: none; }
 .yardAnimal .moodBubble.sleep { background: #e6f0ff; border-color: #9db9dd; color: #4a6f9c; }
 .yardAnimal .moodBubble.eat { background: #fff3d8; border-color: #d9a64a; }
@@ -218,10 +215,11 @@ body.layoutMode #yardGround { background-image: linear-gradient(rgba(255,255,255
   <main id="main">
     <section id="yardWrap">
       <div id="yard">
-        <div id="yardClouds"><span class="cloud" style="left:13%;top:14%"></span><span class="cloud" style="left:72%;top:6%;transform:scale(.8)"></span></div>
-        <div id="yardFenceTop"></div>
+        <div id="yardSky"></div>
         <div id="yardGround"></div>
+        <div id="yardScatter"></div>
         <div id="yardStrip"></div>
+        <div id="yardFenceTop"></div>
         <div id="yardPlotBar"></div>
         <div id="yardProps"></div>
         <div id="yardAnimals"></div>

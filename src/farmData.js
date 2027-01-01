@@ -1,7 +1,7 @@
 // 阳光农场存档与小镇地块操作（主程序侧；农场页通过 postMessage 同步）
 import {
   account, persistAccount, spendStars, addStars,
-  cellKey, inGrid, isLot, isFarmCell, houseAt, isFactoryGround, isOrderShopCell,
+  cellKey, inGrid, isLot, isRoad, gridCode, isFarmCell, houseAt, isFactoryGround, isOrderShopCell,
 } from './account.js';
 import {
   FARM_ACTIVATE_STARS, FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_DECOR, todayKey,
@@ -63,6 +63,21 @@ export function farmFreeCell(gx, gz) {
   return inGrid(gx, gz) && !isFactoryGround(gx, gz) && !isOrderShopCell(gx, gz) && isLot(gx, gz) && !houseAt(gx, gz);
 }
 
+// 能不能圈成农场用地：已有的空地块，或者小镇边缘还没开发的空地（和「开新地块」一个规矩：挨着路 / 地块 / 农场 / 房子）
+export function farmPickable(gx, gz) {
+  if (!inGrid(gx, gz) || isFactoryGround(gx, gz) || isOrderShopCell(gx, gz) || isFarmCell(gx, gz)) return false;
+  if (gx === -2 && gz === -2) return false; // 知识小铺占着的角
+  if (houseAt(gx, gz)) return false;
+  if (isLot(gx, gz)) return true;
+  if (gridCode(gx, gz)) return false; // 马路等其它已占格
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dz) continue;
+    const x = gx + dx, z = gz + dz;
+    if (isRoad(x, z) || isLot(x, z) || isFarmCell(x, z) || houseAt(x, z)) return true;
+  }
+  return false;
+}
+
 // 首次申请：选 N 块相邻空地，花 100★/位圈下来
 export function farmClaim(keys) {
   const f = account.farm;
@@ -70,7 +85,7 @@ export function farmClaim(keys) {
   const uniq = [...new Set(Array.isArray(keys) ? keys : [])];
   if (uniq.length !== FARM_INITIAL_PLOTS) return false;
   const pts = uniq.map(parseKey);
-  if (pts.some((p) => !p || !farmFreeCell(p[0], p[1]))) return false;
+  if (pts.some((p) => !p || !farmPickable(p[0], p[1]))) return false;
   if (!adjacent(pts[0], pts[1])) return false;
   if (!spendStars(FARM_PLOT_STARS * uniq.length)) return false;
   for (let i = 0; i < uniq.length; i++) {
@@ -87,7 +102,7 @@ export function farmExpand(key) {
   const f = account.farm;
   if (!f.active || !f.plots.length) return false;
   const p = parseKey(key);
-  if (!p || !farmFreeCell(p[0], p[1])) return false;
+  if (!p || !farmPickable(p[0], p[1])) return false;
   if (!f.plots.some((pl) => adjacent([pl.gx, pl.gz], p))) return false;
   if (!spendStars(FARM_PLOT_STARS)) return false;
   account.townGrid[key] = 'a';

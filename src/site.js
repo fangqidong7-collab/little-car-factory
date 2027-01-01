@@ -9,7 +9,7 @@ import { storyCard, faceCamera } from './road.js';
 import { PIT, PATH, ROOFS, WALLS, DECORS, HOUSES, HOUSE_ORDER, CIVIC_HOUSE_ORDER, defaultRoof, SLAB, residents, piecesOf, roofPiece, extras, fullHouse, yardPath, dashFrame, sandHeap, scoopHeap, gravelHeaps, buildYard, buildTown, makePath, lotPad, lotSign, farmPlot, parkingTower, fillTower, roadTile, TOWER_AT } from './siteProps.js';
 import { RoadWork, HELPERS, NOT, SELF, mix } from './roadWork.js';
 import { snapshot } from './snap.js';
-import { farm, farmFreeCell, farmClaim, farmExpand, farmNeighbors, townWeather, setTownWeather, weatherAutoStep } from './farmData.js';
+import { farm, farmReady, farmPickable, farmClaim, farmExpand, farmNeighbors, townWeather, setTownWeather, weatherAutoStep } from './farmData.js';
 import { FARM_PLOT_STARS, FARM_INITIAL_PLOTS, FARM_UNITS_PER_PLOT } from '../farm/config.js';
 import { buildKnowledgeShopModel } from './knowledgeShop.js';
 import { buildOrderShops, buildDeliveryTruck } from './orderShops.js';
@@ -63,8 +63,8 @@ const TEXT = {
 };
 
 export class Site {
-  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery }) {
-    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery });
+  constructor({ renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery, onFarm }) {
+    Object.assign(this, { renderer, canvas, rigOf, photos, onFactory, onTask, onRepair, openRescue, onShop, onDelivery, onFarm });
     this.active = false;
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.5, 220);
     this.look = new THREE.Vector3(0, 1.6, 0);
@@ -649,6 +649,17 @@ export class Site {
     if (kind === 'expand' && f.plots.length) {
       const p = f.plots[Math.floor(f.plots.length / 2)];
       this.lookAtCell(p.gx, p.gz, Math.min(this.zoomTo, 1.15));
+    } else if (kind === 'claim') {
+      // 镜头里要是没有能圈的地（比如小镇盖满了），自动挪到最近的一片能圈的地
+      const vr = this.viewRange();
+      let seen = false;
+      for (let gz = vr.minGz; gz <= vr.maxGz && !seen; gz++) for (let gx = vr.minGx; gx <= vr.maxGx; gx++) {
+        if (this.canFarmPick(gx, gz)) { seen = true; break; }
+      }
+      if (!seen) {
+        const p = this.nearestFarmPickable();
+        if (p) this.lookAtCell(p.gx, p.gz, Math.min(this.zoomTo, 1.15));
+      }
     }
     // 提示统一走顶部 #siteFarmBar，不再弹大台词气泡遮挡地块
   }
@@ -661,17 +672,32 @@ export class Site {
     } else { bar.hidden = true; return; }
     bar.hidden = false;
   }
+  // 离镜头最近的一块能圈作农场的地（用来把镜头带过去）
+  nearestFarmPickable() {
+    const vr = this.viewRange();
+    const cx = (vr.minGx + vr.maxGx) / 2, cz = (vr.minGz + vr.maxGz) / 2;
+    let best = null, bd = Infinity;
+    for (let gz = Math.max(-40, Math.floor(cz) - 28); gz <= Math.min(40, Math.ceil(cz) + 28); gz++) {
+      for (let gx = Math.max(-70, Math.floor(cx) - 30); gx <= Math.min(70, Math.ceil(cx) + 30); gx++) {
+        if (!this.canFarmPick(gx, gz)) continue;
+        const d = Math.hypot(gx - cx, gz - cz);
+        if (d < bd) { bd = d; best = { gx, gz }; }
+      }
+    }
+    return best;
+  }
   // 首次圈地：挨着路 / 空地 / 房子的空地都能选
   canFarmPick(gx, gz) {
     if (this.mode === 'farmClaim') {
-      if (!farmFreeCell(gx, gz)) return false;
+      // 已有空地块、或小镇边缘还没开发的空地都能圈，和「开新地块」一个规矩
+      if (!farmPickable(gx, gz)) return false;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dz) continue;
         if (isRoad(gx + dx, gz + dz) || isLot(gx + dx, gz + dz) || houseAt(gx + dx, gz + dz)) return true;
       }
       return false;
     }
-    if (this.mode === 'farmExpand') return farmNeighbors().includes(cellKey(gx, gz)) && (farmFreeCell(gx, gz) || !!houseAt(gx, gz));
+    if (this.mode === 'farmExpand') return farmNeighbors().includes(cellKey(gx, gz)) && (farmPickable(gx, gz) || !!houseAt(gx, gz));
     return false;
   }
   // 新地块：还没开发的空格，旁边挨着路、空地或者房子，就能开成新地
@@ -1217,6 +1243,19 @@ export class Site {
     const cell = this.cellAt(cx, cy);
     const rec = cell && this.blocks.get(cellKey(cell.gx, cell.gz));
     if (!rec) return;
+    if (rec.kind === 'farm') { // 点已经圈好的农场用地：直接进农场照顾小动物
+      if (this.moving) return;
+      sfx.ding();
+      rec.hop = 1;
+      this.puff(cell.x, 1.2, cell.z, 10, 0xa8e58a, 0.7);
+      if (!farmReady()) {
+        this.say('site_farm_guide', '农场用地还差一块，去「知识小铺 → 徽章图鉴」申请吧！', null);
+        return;
+      }
+      this.close();
+      this.onFarm?.();
+      return;
+    }
     if (rec.h) { // 点一点盖好的房子：市政楼进救援档案室，普通房子换颜色加装饰
       sfx.pop();
       rec.hop = 1;
@@ -1289,7 +1328,13 @@ export class Site {
   tapFarm(cell) {
     if (!cell) return;
     const key = cellKey(cell.gx, cell.gz);
-    if (!this.canFarmPick(cell.gx, cell.gz)) { sfx.nope(); return; }
+    if (!this.canFarmPick(cell.gx, cell.gz)) {
+      sfx.nope();
+      this.say('site_farm_bad', this.mode === 'farmClaim'
+        ? '要点发亮的空地哦，两块还要挨在一起！'
+        : '要挨着农场的地方才行，点发亮的那几格试试！', null);
+      return;
+    }
     if (this.mode === 'farmClaim') {
       const at = this.farmPickKeys.indexOf(key);
       if (at >= 0) {
@@ -1385,7 +1430,7 @@ export class Site {
       this.showStars();
       this.setMode(null);
       sfx.badge();
-      this.say('site_farm_done', '阳光农场围好啦！点「出任务」→「阳光农场」，就能去照顾小猫、小羊和小牛咯！', null);
+      this.say('site_farm_done', '阳光农场围好啦！点一下农场的地，或者「出任务」→「阳光农场」，就能去照顾小动物咯！', null);
       return;
     }
     if (cfg.kind === 'move') {

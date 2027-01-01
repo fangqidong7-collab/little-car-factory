@@ -455,6 +455,10 @@ function goTown(quiet = false) {
   site ||= new Site({
     renderer, canvas, rigOf, photos,
     onFactory: () => { goFactory(); say('town_garage'); },
+    onFarm: () => {
+      if (!farmReady()) { openShop('badges'); return; }
+      openFarm();
+    },
     onTask: (act) => {
       site.quietPhone(20); // 正在选去哪儿，电话先别响
       if (act === 'fruit') { site.close(); openFruit(); return; }

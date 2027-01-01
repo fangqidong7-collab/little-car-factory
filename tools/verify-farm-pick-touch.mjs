@@ -127,7 +127,104 @@ await page.waitForTimeout(250);
 st = await page.evaluate(() => ({ plots: window.__t.account.farm.plots.length, stars: window.__t.account.totalStars, mode: window.__t.site.mode }));
 ok('圈地成功扣 30★激活 + 200★圈地并得到 2 块地', st.plots === 2 && st.stars === 270 && st.mode === null, JSON.stringify(st));
 
-// 3) 提示条显示期间，地图拖动依然可用（提示条不是模态弹窗）
+// 3) 小镇边缘还没开发的空地也能圈（和「开新地块」一个规矩），不用先买地
+await page.evaluate(() => {
+  const a = window.__t.account, s = window.__t.site;
+  a.farm.plots = [];
+  a.farm.active = false;
+  for (const k of Object.keys(a.townGrid)) if (a.townGrid[k] === 'a') delete a.townGrid[k];
+  a.totalStars = 500;
+  s.setMode(null);
+  for (const k of Object.keys(a.townGrid)) s.bumpCell(...k.split(',').map(Number));
+});
+await page.waitForTimeout(400);
+await page.evaluate(() => window.__t.openShop('badges'));
+await page.waitForTimeout(150);
+const act2 = page.locator('#shopBody button', { hasText: '激活畜牧站功能' });
+if (await act2.count()) await act2.tap();
+await page.waitForTimeout(150);
+await page.locator('#shopBody button', { hasText: '申请农场用地' }).tap();
+await page.waitForTimeout(500);
+const frontier = await page.evaluate(() => {
+  const a = window.__t.account, s = window.__t.site;
+  for (let gz = -14; gz <= 14; gz++) for (let gx = -14; gx <= 14; gx++) {
+    if (a.townGrid[gx + ',' + gz] !== undefined) continue; // 只能是还没开发的空地
+    if (a.townGrid[(gx + 1) + ',' + gz] !== undefined) continue;
+    if (!s.canFarmPick(gx, gz) || !s.canFarmPick(gx + 1, gz)) continue;
+    s.lookAtCell(gx, gz, 1.15);
+    return { gx, gz };
+  }
+  return null;
+});
+ok('小镇边缘没开发的空地也能被选作农场用地', !!frontier, JSON.stringify(frontier));
+// 等镜头停稳再换算屏幕坐标（镜头有缓动），连两次坐标一致才点
+async function stablePair(f) {
+  let prev = null;
+  for (let i = 0; i < 40; i++) {
+    const cur = await page.evaluate((f) => {
+      const s = window.__t.site;
+      const pt = (x, z) => { const v = s.camera.position.clone().set(x * 10, 0, z * 10); return s.screen(v); };
+      return { a: pt(f.gx, f.gz), b: pt(f.gx + 1, f.gz), w: window.innerWidth, h: window.innerHeight };
+    }, f);
+    if (prev && Math.abs(cur.a[0] - prev.a[0]) < 1 && Math.abs(cur.a[1] - prev.a[1]) < 1) return cur;
+    prev = cur;
+    await page.waitForTimeout(120);
+  }
+  return prev;
+}
+const fpts = await stablePair(frontier);
+ok('边缘空地在视口内可点', [fpts.a, fpts.b].every((p) => p[0] > 0 && p[0] < fpts.w && p[1] > 0 && p[1] < fpts.h), JSON.stringify(fpts));
+await page.touchscreen.tap(fpts.a[0], fpts.a[1]);
+await page.waitForTimeout(200);
+await page.touchscreen.tap(fpts.b[0], fpts.b[1]);
+await page.waitForTimeout(200);
+st = await page.evaluate(() => ({ picked: window.__t.site.farmPickKeys.length, box: !document.querySelector('#siteFarmBox').hidden }));
+ok('真实触屏在边缘空地圈地会弹确认框', st.picked === 2 && st.box, JSON.stringify(st));
+await page.locator('#siteFarmOk').tap();
+await page.waitForTimeout(400);
+st = await page.evaluate((f) => {
+  const a = window.__t.account;
+  return { plots: a.farm.plots.length, cells: [a.townGrid[f.gx + ',' + f.gz], a.townGrid[(f.gx + 1) + ',' + f.gz]], stars: a.totalStars };
+}, frontier);
+ok('边缘空地成功圈成农场并扣星', st.plots === 2 && st.cells.every((c) => c === 'a') && st.stars === 270, JSON.stringify(st));
+
+// 拓宽时，挨着农场的未开发空地也能直接选（不用先买地）
+st = await page.evaluate((f) => {
+  const a = window.__t.account, s = window.__t.site;
+  s.beginFarmPick('expand');
+  const key = (x, z) => x + ',' + z;
+  const n = [[f.gx, f.gz - 1], [f.gx + 1, f.gz - 1], [f.gx - 1, f.gz], [f.gx + 2, f.gz]]
+    .find(([x, z]) => a.townGrid[key(x, z)] === undefined && s.canFarmPick(x, z));
+  const res = { n, mode: s.mode };
+  s.setMode(null);
+  return res;
+}, frontier);
+ok('拓宽时挨着农场的未开发空地也可选', !!st.n && st.mode === 'farmExpand', JSON.stringify(st));
+
+// 4) 点已经圈好的农场用地：直接进农场（不用绕去「出任务」）
+let farmPt = null;
+for (let i = 0; i < 30; i++) {
+  const cur = await page.evaluate((f) => {
+    const s = window.__t.site;
+    const v = s.camera.position.clone().set(f.gx * 10, 0, f.gz * 10);
+    const [x, y] = s.screen(v);
+    return { x, y, w: window.innerWidth, h: window.innerHeight };
+  }, frontier);
+  if (farmPt && Math.abs(cur.x - farmPt.x) < 1 && Math.abs(cur.y - farmPt.y) < 1) { farmPt = cur; break; }
+  farmPt = cur;
+  await page.waitForTimeout(120);
+}
+await page.touchscreen.tap(farmPt.x, farmPt.y);
+await page.waitForTimeout(900);
+st = await page.evaluate(() => ({ active: window.__t.farmActive, ui: !document.querySelector('#farmUI').hidden, frame: !!document.querySelector('#farmFrame') }));
+ok('点小镇上的农场用地直接进入阳光农场', st.active && st.ui && st.frame, JSON.stringify(st));
+await page.evaluate(() => window.postMessage({ type: 'farm-exit' }, '*'));
+await page.waitForTimeout(700);
+st = await page.evaluate(() => ({ active: window.__t.farmActive, ui: !document.querySelector('#farmUI').hidden, body: document.body.className }));
+ok('退出农场回到小镇', !st.active && !st.ui && st.body.includes('building'), JSON.stringify(st));
+
+// 5) 提示条显示期间，地图拖动依然可用（提示条不是模态弹窗）
+await page.waitForTimeout(400);
 await page.evaluate(() => window.__t.site.beginFarmPick('expand'));
 await page.waitForTimeout(200);
 const beforePan = await page.evaluate(() => [window.__t.site.pxTo, window.__t.site.pzTo]);
